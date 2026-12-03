@@ -1,0 +1,6 @@
+{
+  "name": "AnimateStudio Pro",
+  "description": "Professional 2D vector animation studio, timeline keyframing, onion skinning, sprite creator, and AI-powered storyboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
