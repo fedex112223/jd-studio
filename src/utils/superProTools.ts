@@ -1686,3 +1686,26 @@ export function applyCanvasUtilityLayerOperation(
   ctx.putImageData(imgData, 0, 0);
   return makeBitmapElement(layerId, 'util', out);
 }
+
+export function flipLayerInverse(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[],
+  axis: 'horizontal' | 'vertical' | 'both'
+): CanvasElement {
+  const srcCanvas = renderLayerToCanvas(width, height, layerId, elements);
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext('2d');
+  if (!ctx) return makeBitmapElement(layerId, 'flipinv', srcCanvas);
+
+  ctx.save();
+  ctx.translate(axis === 'horizontal' || axis === 'both' ? width : 0, axis === 'vertical' || axis === 'both' ? height : 0);
+  ctx.scale(axis === 'horizontal' || axis === 'both' ? -1 : 1, axis === 'vertical' || axis === 'both' ? -1 : 1);
+  ctx.drawImage(srcCanvas, 0, 0);
+  ctx.restore();
+
+  return makeBitmapElement(layerId, 'flipinv', out);
+}

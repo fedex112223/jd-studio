@@ -85,7 +85,9 @@ export type ToolType =
   | 'canvas-posterize-tones'
   | 'canvas-vignette-frame'
   | 'canvas-film-grain'
-  | 'canvas-soft-glow';
+  | 'canvas-soft-glow'
+  | 'flip-reverse-h'
+  | 'flip-reverse-v';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';

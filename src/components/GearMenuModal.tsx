@@ -404,6 +404,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'split-wipe-compare', label: 'Comparar Split', icon: SplitSquareVertical, highlight: true },
     { id: 'smart-cutout-rect', label: 'Recorte Rápido', icon: Crop, highlight: true },
     { id: 'flip-rotate-layer', label: 'Espejo y Giro', icon: FlipHorizontal, highlight: true },
+    { id: 'flip-reverse-h', label: 'Espejo Der<->Izq', icon: FlipHorizontal2, highlight: true },
+    { id: 'flip-reverse-v', label: 'Espejo Ar<->Ab', icon: ArrowUp, highlight: true },
     { id: 'auto-shadow-drop', label: 'Sombra Suelo', icon: CloudSun, highlight: true },
     { id: 'motion-smear', label: 'Smear Acción', icon: Activity, highlight: true },
     { id: 'camera-shake-fx', label: 'Temblor Cámara', icon: Camera, highlight: true },
