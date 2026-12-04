@@ -13,19 +13,27 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'anime-hair-shine', name: 'Brillo Pelo Anime', category: 'Anime y Caricatura', defaultTaperStart: 0.2, defaultTaperEnd: 0.2 },
   { id: 'sakuga-smear', name: 'Barrido Smear Sakuga', category: 'Anime y Caricatura', defaultTaperStart: 0.15, defaultTaperEnd: 0.15 },
   { id: 'manga-screentone', name: 'Trama Anime / Manga', category: 'Anime y Caricatura', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },
-  { id: 'dbz-ink', name: 'Tinta Shonen (Dragon Ball)', category: 'Anime y Caricatura', defaultTaperStart: 0.12, defaultTaperEnd: 0.06 },
-  { id: 'dbz-ki-aura', name: 'Aura Ki / Super Saiyajin', category: 'Anime y Caricatura', defaultTaperStart: 0.25, defaultTaperEnd: 0.12 },
-  { id: 'dbz-spark-lightning', name: 'Rayos Ki / Energía', category: 'Anime y Caricatura', defaultTaperStart: 0.25, defaultTaperEnd: 0.15 },
-  { id: 'dbz-impact-cross', name: 'Achurado Batalla Shonen', category: 'Anime y Caricatura', defaultTaperStart: 0.6, defaultTaperEnd: 0.4 },
-  { id: 'simpsons-monoline', name: 'Monolínea TV (Simpson)', category: 'Anime y Caricatura', defaultTaperStart: 1.0, defaultTaperEnd: 1.0 },
+  { id: 'dbz-hair-spike', name: 'Mechón en Pico', category: 'Anime y Caricatura', defaultTaperStart: 1.0, defaultTaperEnd: 0.0 },
+  { id: 'aura-kaioken-mist', name: 'Aura Dual Carmesí', category: 'Anime y Caricatura', defaultTaperStart: 0.3, defaultTaperEnd: 0.25 },
+  { id: 'aura-rose-flame', name: 'Llama Estilizada', category: 'Anime y Caricatura', defaultTaperStart: 0.35, defaultTaperEnd: 0.2 },
+  { id: 'aura-ultra-instinct', name: 'Plasma Astral', category: 'Anime y Caricatura', defaultTaperStart: 0.3, defaultTaperEnd: 0.2 },
+  { id: 'aura-cosmic-particles', name: 'Polvo Estelar', category: 'Anime y Caricatura', defaultTaperStart: 0.6, defaultTaperEnd: 0.6 },
+  { id: 'dbz-ink', name: 'Tinta Acción Manga', category: 'Anime y Caricatura', defaultTaperStart: 0.12, defaultTaperEnd: 0.06 },
+  { id: 'dbz-ki-aura', name: 'Aura Dorada / Energía', category: 'Anime y Caricatura', defaultTaperStart: 0.25, defaultTaperEnd: 0.12 },
+  { id: 'dbz-spark-lightning', name: 'Rayos de Energía', category: 'Anime y Caricatura', defaultTaperStart: 0.25, defaultTaperEnd: 0.15 },
+  { id: 'dbz-impact-cross', name: 'Achurado de Impacto', category: 'Anime y Caricatura', defaultTaperStart: 0.6, defaultTaperEnd: 0.4 },
+  { id: 'simpsons-monoline', name: 'Monolínea TV Clásica', category: 'Anime y Caricatura', defaultTaperStart: 1.0, defaultTaperEnd: 1.0 },
   { id: 'cartoon-cel-wobble', name: 'Tinta Caricatura 90s', category: 'Anime y Caricatura', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },
   { id: 'cartoon-squash-line', name: 'Trazo Cartoon Elástico', category: 'Anime y Caricatura', defaultTaperStart: 0.5, defaultTaperEnd: 0.45 },
-  { id: 'totaldrama-vector', name: 'Vector Flash (Drama Total)', category: 'Anime y Caricatura', defaultTaperStart: 0.75, defaultTaperEnd: 0.7 },
+  { id: 'totaldrama-vector', name: 'Vector Cut-Out', category: 'Anime y Caricatura', defaultTaperStart: 0.75, defaultTaperEnd: 0.7 },
   { id: 'totaldrama-bold-rim', name: 'Contorno Grueso Cut-Out', category: 'Anime y Caricatura', defaultTaperStart: 0.9, defaultTaperEnd: 0.9 },
   { id: 'cel-shadow-hard', name: 'Sombra Cel Dura', category: 'Anime y Caricatura', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },
   { id: 'rim-light-edge', name: 'Luz de Borde Anime', category: 'Anime y Caricatura', defaultTaperStart: 0.2, defaultTaperEnd: 0.15 },
+  { id: 'manga-speed-brush', name: 'Trazo Ráfaga Manga', category: 'Anime y Caricatura', defaultTaperStart: 0.25, defaultTaperEnd: 0.0 },
+  { id: 'anime-cloud-puff', name: 'Nube Cel Anime', category: 'Anime y Caricatura', defaultTaperStart: 0.5, defaultTaperEnd: 0.45 },
+  { id: 'neon-laser-double', name: 'Láser Dual Plasma', category: 'Anime y Caricatura', defaultTaperStart: 0.3, defaultTaperEnd: 0.2 },
 
-  // Tinta y Cómic (10)
+  // Tinta y Cómic (12)
   { id: 'gpen', name: 'Pluma G', category: 'Tinta y Cómic', defaultTaperStart: 0.35, defaultTaperEnd: 0.12 },
   { id: 'ink', name: 'Tinta China', category: 'Tinta y Cómic', defaultTaperStart: 0.25, defaultTaperEnd: 0.08 },
   { id: 'marupen', name: 'Pluma Maru', category: 'Tinta y Cómic', defaultTaperStart: 0.2, defaultTaperEnd: 0.08 },
@@ -36,8 +44,10 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'roughink', name: 'Tinta Rugosa', category: 'Tinta y Cómic', defaultTaperStart: 0.4, defaultTaperEnd: 0.2 },
   { id: 'doubleink', name: 'Doble Trazo', category: 'Tinta y Cómic', defaultTaperStart: 0.75, defaultTaperEnd: 0.75 },
   { id: 'outlineglow', name: 'Contorno Cómic', category: 'Tinta y Cómic', defaultTaperStart: 0.8, defaultTaperEnd: 0.8 },
+  { id: 'stipple-engraving', name: 'Grabado / Pluma Talla', category: 'Tinta y Cómic', defaultTaperStart: 0.35, defaultTaperEnd: 0.25 },
+  { id: 'wet-ink-bleed', name: 'Tinta Húmeda Japón', category: 'Tinta y Cómic', defaultTaperStart: 0.35, defaultTaperEnd: 0.15 },
 
-  // Lápices y Carboncillo (10)
+  // Lápices y Carboncillo (11)
   { id: 'pencil', name: 'Lápiz Grafito', category: 'Lápices y Carboncillo', defaultTaperStart: 0.45, defaultTaperEnd: 0.35 },
   { id: 'mechanical', name: 'Portaminas', category: 'Lápices y Carboncillo', defaultTaperStart: 0.9, defaultTaperEnd: 0.85 },
   { id: 'charcoal', name: 'Carboncillo', category: 'Lápices y Carboncillo', defaultTaperStart: 0.5, defaultTaperEnd: 0.4 },
@@ -48,6 +58,7 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'pastel-chalk', name: 'Tiza Pastel', category: 'Lápices y Carboncillo', defaultTaperStart: 0.65, defaultTaperEnd: 0.6 },
   { id: 'conte-crayon', name: 'Crayón Conté', category: 'Lápices y Carboncillo', defaultTaperStart: 0.75, defaultTaperEnd: 0.7 },
   { id: 'sketch-multi', name: 'Boceto Múltiple', category: 'Lápices y Carboncillo', defaultTaperStart: 0.45, defaultTaperEnd: 0.45 },
+  { id: 'oil-pastel-textured', name: 'Óleo Pastel Cremoso', category: 'Lápices y Carboncillo', defaultTaperStart: 0.75, defaultTaperEnd: 0.65 },
 
   // Pintura y Acuarela (10)
   { id: 'watercolor', name: 'Acuarela', category: 'Pintura y Acuarela', defaultTaperStart: 0.65, defaultTaperEnd: 0.55 },
@@ -61,7 +72,7 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'tempera', name: 'Témpera Suave', category: 'Pintura y Acuarela', defaultTaperStart: 0.75, defaultTaperEnd: 0.7 },
   { id: 'blend-smear', name: 'Veladura Suave', category: 'Pintura y Acuarela', defaultTaperStart: 0.5, defaultTaperEnd: 0.5 },
 
-  // Marcadores y Caligrafía (10)
+  // Marcadores y Caligrafía (11)
   { id: 'marker', name: 'Rotulador', category: 'Marcadores y Caligrafía', defaultTaperStart: 1.0, defaultTaperEnd: 1.0 },
   { id: 'calligraphy', name: 'Caligrafía', category: 'Marcadores y Caligrafía', defaultTaperStart: 0.2, defaultTaperEnd: 0.2 },
   { id: 'highlighter', name: 'Subrayador Neón', category: 'Marcadores y Caligrafía', defaultTaperStart: 1.0, defaultTaperEnd: 1.0 },
@@ -72,8 +83,9 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'copperplate', name: 'Caligrafía Inglesa', category: 'Marcadores y Caligrafía', defaultTaperStart: 0.2, defaultTaperEnd: 0.15 },
   { id: 'italic-pen', name: 'Pluma Itálica', category: 'Marcadores y Caligrafía', defaultTaperStart: 0.5, defaultTaperEnd: 0.45 },
   { id: 'neon-marker', name: 'Rotulador Fluorescente', category: 'Marcadores y Caligrafía', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },
+  { id: 'ribbon-fold-brush', name: 'Cinta / Tela 3D', category: 'Marcadores y Caligrafía', defaultTaperStart: 0.8, defaultTaperEnd: 0.7 },
 
-  // Texturas y Efectos (10)
+  // Texturas y Efectos (13)
   { id: 'airbrush', name: 'Aerógrafo', category: 'Texturas y Efectos', defaultTaperStart: 0.8, defaultTaperEnd: 0.8 },
   { id: 'spray', name: 'Pincel Textura', category: 'Texturas y Efectos', defaultTaperStart: 0.75, defaultTaperEnd: 0.75 },
   { id: 'halftone-dots', name: 'Trama Semitono', category: 'Texturas y Efectos', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },
@@ -84,6 +96,9 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'sparkle-trail', name: 'Estela de Destellos', category: 'Texturas y Efectos', defaultTaperStart: 0.6, defaultTaperEnd: 0.6 },
   { id: 'smoke-wisp', name: 'Humo / Niebla', category: 'Texturas y Efectos', defaultTaperStart: 0.4, defaultTaperEnd: 0.35 },
   { id: 'rainbow-prism', name: 'Arcoíris Prisma', category: 'Texturas y Efectos', defaultTaperStart: 0.7, defaultTaperEnd: 0.7 },
+  { id: 'sakura-petals', name: 'Pétalos al Viento', category: 'Texturas y Efectos', defaultTaperStart: 0.75, defaultTaperEnd: 0.65 },
+  { id: 'chain-links', name: 'Cadena Metálica', category: 'Texturas y Efectos', defaultTaperStart: 0.9, defaultTaperEnd: 0.9 },
+  { id: 'glitter-shimmer', name: 'Destellos Mágicos', category: 'Texturas y Efectos', defaultTaperStart: 0.65, defaultTaperEnd: 0.65 },
 ];
 
 export const CANVAS_PRESETS: CanvasPreset[] = [
@@ -197,8 +212,8 @@ export const ANIMATION_STYLE_PRESETS: AnimationStylePreset[] = [
   },
   {
     id: 'dragon-ball',
-    name: 'Dragon Ball / Shonen',
-    subtitle: 'Contornos marcados, sombras duras, aura Ki y energía eléctrica',
+    name: 'Acción Manga / Impacto',
+    subtitle: 'Contornos marcados, sombras duras, aura y energía eléctrica',
     badgeColor: '#f97316',
     recommendedBrush: 'dbz-ink',
     brushSize: 8,
@@ -217,7 +232,7 @@ export const ANIMATION_STYLE_PRESETS: AnimationStylePreset[] = [
   },
   {
     id: 'simpsons',
-    name: 'Los Simpson (TV 90s)',
+    name: 'Caricatura TV 90s',
     subtitle: 'Monolínea uniforme redonda · Colores planos vibrantes · 24 FPS',
     badgeColor: '#eab308',
     recommendedBrush: 'simpsons-monoline',
@@ -237,7 +252,7 @@ export const ANIMATION_STYLE_PRESETS: AnimationStylePreset[] = [
   },
   {
     id: 'total-drama',
-    name: 'Drama Total (Flash)',
+    name: 'Vector Flash Cut-Out',
     subtitle: 'Trazo geométrico cortante · Contorno grueso cut-out · Vector limpio',
     badgeColor: '#10b981',
     recommendedBrush: 'totaldrama-vector',

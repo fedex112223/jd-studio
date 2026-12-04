@@ -1,35 +1,48 @@
 import React, { useState } from 'react';
 import {
+  Aperture,
+  Award,
   Box,
   Check,
   ChevronDown,
   ChevronUp,
   CircleDot,
+  CloudRain,
+  CloudSnow,
   Contrast,
+  Copy,
   Droplet,
   Film,
   Flame,
   Grid,
+  Infinity as InfinityIcon,
   Layers,
   Monitor,
+  Moon,
   MoveRight,
   Palette,
+  Pause,
   PenTool,
+  Play,
+  Rainbow,
   RefreshCw,
   RotateCcw,
+  ShieldAlert,
   Sliders,
   Snowflake,
   Sparkles,
   Square,
   Sun,
+  Thermometer,
+  Trash2,
   Tv,
   Waves,
   Wind,
   X,
   Zap,
 } from 'lucide-react';
-import { FrameScopeMode, LayerEffectsConfig } from '../types/animation';
-import { createDefaultEffectsConfig } from '../utils/layerEffects';
+import { EffectLoopConfig, FrameScopeMode, LayerEffectsConfig } from '../types/animation';
+import { createDefaultEffectsConfig, hasAnyLoopingEffect } from '../utils/layerEffects';
 
 const GLOW_SWATCHES = ['#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#a78bfa', '#ef4444', '#ffffff', '#0f172a'];
 
@@ -37,6 +50,9 @@ type EffectTabId =
   | 'outerGlow'
   | 'electricAura'
   | 'fireAura'
+  | 'kaiokenAura'
+  | 'roseFlameAura'
+  | 'ultraInstinctAura'
   | 'innerGlow'
   | 'dropShadow'
   | 'outline'
@@ -58,7 +74,22 @@ type EffectTabId =
   | 'heatWave'
   | 'frostedGlass'
   | 'blur'
-  | 'pixelate';
+  | 'pixelate'
+  | 'glitchRgbBlocks'
+  | 'prismRefraction'
+  | 'mirrorEcho'
+  | 'neonEdgeTrace'
+  | 'vignetteDramatic'
+  | 'filmGrainCinema'
+  | 'sepiaVintage'
+  | 'thermalVision'
+  | 'negativeInvert'
+  | 'rainStreaks'
+  | 'snowfallSoft'
+  | 'godRays'
+  | 'watercolorEdge'
+  | 'goldFoil'
+  | 'kaleidoMirror';
 
 interface EffectsPanelProps {
   config: LayerEffectsConfig;
@@ -74,6 +105,11 @@ interface EffectsPanelProps {
   onToggleCustomFrame: (idx: number) => void;
   onApply: () => void;
   onCancel: () => void;
+  hasLiveOnLayer?: boolean;
+  isLoopPreviewPlaying?: boolean;
+  onToggleLoopPreview?: () => void;
+  onActivateLive?: () => void;
+  onClearLive?: () => void;
 }
 
 export const EffectsPanel: React.FC<EffectsPanelProps> = ({
@@ -90,6 +126,11 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   onToggleCustomFrame,
   onApply,
   onCancel,
+  hasLiveOnLayer = false,
+  isLoopPreviewPlaying = true,
+  onToggleLoopPreview,
+  onActivateLive,
+  onClearLive,
 }) => {
   const [activeTab, setActiveTab] = useState<EffectTabId>('outerGlow');
   const [collapsed, setCollapsed] = useState(false);
@@ -104,6 +145,9 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     { id: 'outerGlow', label: 'Resp. Exterior', enabled: config.outerGlow.enabled, icon: Sun },
     { id: 'electricAura', label: 'Borde Eléctrico', enabled: config.electricAura.enabled, icon: Zap },
     { id: 'fireAura', label: 'Aura de Fuego', enabled: config.fireAura.enabled, icon: Flame },
+    { id: 'kaiokenAura', label: 'Dual Carmesí', enabled: config.kaiokenAura.enabled, icon: Flame },
+    { id: 'roseFlameAura', label: 'Llama Estilizada', enabled: config.roseFlameAura.enabled, icon: Flame },
+    { id: 'ultraInstinctAura', label: 'Aura Astral', enabled: config.ultraInstinctAura.enabled, icon: Sparkles },
     { id: 'innerGlow', label: 'Resp. Interior', enabled: config.innerGlow.enabled, icon: Sparkles },
     { id: 'dropShadow', label: 'Sombra', enabled: config.dropShadow.enabled, icon: Layers },
     { id: 'outline', label: 'Contorno', enabled: config.outline.enabled, icon: Square },
@@ -126,12 +170,31 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     { id: 'frostedGlass', label: 'Cristal Hielo', enabled: config.frostedGlass.enabled, icon: Snowflake },
     { id: 'blur', label: 'Desenfoque', enabled: config.blur.enabled, icon: Droplet },
     { id: 'pixelate', label: 'Pixelado', enabled: config.pixelate.enabled, icon: Grid },
+    { id: 'glitchRgbBlocks', label: 'Bloques Glitch', enabled: config.glitchRgbBlocks.enabled, icon: Tv },
+    { id: 'prismRefraction', label: 'Prisma Arcoíris', enabled: config.prismRefraction.enabled, icon: Rainbow },
+    { id: 'mirrorEcho', label: 'Eco Ghost', enabled: config.mirrorEcho.enabled, icon: Copy },
+    { id: 'neonEdgeTrace', label: 'Trazo Neón', enabled: config.neonEdgeTrace.enabled, icon: Zap },
+    { id: 'vignetteDramatic', label: 'Viñeta Cine', enabled: config.vignetteDramatic.enabled, icon: Moon },
+    { id: 'filmGrainCinema', label: 'Grano 35mm', enabled: config.filmGrainCinema.enabled, icon: Film },
+    { id: 'sepiaVintage', label: 'Sepia Clásico', enabled: config.sepiaVintage.enabled, icon: Award },
+    { id: 'thermalVision', label: 'Visión Térmica', enabled: config.thermalVision.enabled, icon: Thermometer },
+    { id: 'negativeInvert', label: 'Negativo Impacto', enabled: config.negativeInvert.enabled, icon: ShieldAlert },
+    { id: 'rainStreaks', label: 'Lluvia Cinética', enabled: config.rainStreaks.enabled, icon: CloudRain },
+    { id: 'snowfallSoft', label: 'Nieve Suave', enabled: config.snowfallSoft.enabled, icon: CloudSnow },
+    { id: 'godRays', label: 'Rayos de Luz', enabled: config.godRays.enabled, icon: Sun },
+    { id: 'watercolorEdge', label: 'Borde Acuarela', enabled: config.watercolorEdge.enabled, icon: Droplet },
+    { id: 'goldFoil', label: 'Oro Metálico', enabled: config.goldFoil.enabled, icon: Sparkles },
+    { id: 'kaleidoMirror', label: 'Caleidoscopio', enabled: config.kaleidoMirror.enabled, icon: Aperture },
   ];
 
   const applyPreset = (
     presetId:
+      | 'kaiokenLive'
+      | 'roseLive'
+      | 'uiLive'
       | 'electric'
       | 'fire'
+      | 'fireHeatLive'
       | 'neon'
       | 'aura'
       | 'comic'
@@ -149,7 +212,94 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   ) => {
     const base = createDefaultEffectsConfig();
     base.outerGlow.enabled = false;
-    if (presetId === 'electric') {
+    if (presetId === 'kaiokenLive') {
+      base.kaiokenAura = {
+        enabled: true,
+        outerColor: '#ef0022',
+        innerColor: '#8b5cf6',
+        spread: 38,
+        turbulence: 1.15,
+        intensity: 1.2,
+        particles: 44,
+        seed: 3,
+        loop: { enabled: true, speed: 1.2 },
+      };
+      base.heatWave = {
+        enabled: true,
+        intensity: 7,
+        frequency: 4,
+        turbulence: 0.45,
+        seed: 2,
+        loop: { enabled: true, speed: 1.2 },
+      };
+      setActiveTab('kaiokenAura');
+    } else if (presetId === 'roseLive') {
+      base.roseFlameAura = {
+        enabled: true,
+        color: '#e879f9',
+        haloColor: '#23162d',
+        height: 46,
+        detail: 1.15,
+        intensity: 1.15,
+        seed: 5,
+        loop: { enabled: true, speed: 1.1 },
+      };
+      base.bloom = {
+        enabled: true,
+        radius: 10,
+        intensity: 0.4,
+        loop: { enabled: true, speed: 1.0 },
+      };
+      setActiveTab('roseFlameAura');
+    } else if (presetId === 'uiLive') {
+      base.ultraInstinctAura = {
+        enabled: true,
+        coreColor: '#ffffff',
+        energyColor: '#38bdf8',
+        outerColor: '#9333ea',
+        spread: 42,
+        intensity: 1.25,
+        particles: 54,
+        darkSparks: true,
+        seed: 7,
+        loop: { enabled: true, speed: 1.15 },
+      };
+      base.bloom = {
+        enabled: true,
+        radius: 14,
+        intensity: 0.55,
+        loop: { enabled: true, speed: 1.1 },
+      };
+      setActiveTab('ultraInstinctAura');
+    } else if (presetId === 'fireHeatLive') {
+      base.fireAura = {
+        enabled: true,
+        color: '#f97316',
+        innerColor: '#fde047',
+        height: 38,
+        turbulence: 1.2,
+        intensity: 1.2,
+        density: 28,
+        seed: 1,
+        loop: { enabled: true, speed: 1.2 },
+      };
+      base.heatWave = {
+        enabled: true,
+        intensity: 14,
+        frequency: 4.5,
+        turbulence: 0.65,
+        seed: 1,
+        loop: { enabled: true, speed: 1.2 },
+      };
+      base.outerGlow = {
+        enabled: true,
+        color: '#fb923c',
+        radius: 24,
+        intensity: 0.9,
+        loop: { enabled: true, speed: 1.1 },
+      };
+      setActiveTab('heatWave');
+    } else if (presetId === 'electric') {
       base.electricAura = {
         enabled: true,
         color: '#38bdf8',
@@ -159,6 +309,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
         density: 24,
         thickness: 2.4,
         seed: Math.floor(Math.random() * 90) + 1,
+        loop: { enabled: true, speed: 1 },
       };
       setActiveTab('electricAura');
     } else if (presetId === 'fire') {
@@ -248,17 +399,60 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     onChangeConfig(next);
   };
 
+  const getTabLoop = (tabId: EffectTabId): EffectLoopConfig => {
+    const entry = config[tabId] as { loop?: EffectLoopConfig };
+    return {
+      enabled: Boolean(entry?.loop?.enabled),
+      speed: typeof entry?.loop?.speed === 'number' ? entry.loop.speed : 1,
+    };
+  };
+
+  const updateTabLoop = (tabId: EffectTabId, patch: Partial<EffectLoopConfig>, autoEnable = true) => {
+    const prevLoop = getTabLoop(tabId);
+    const nextLoop: EffectLoopConfig = {
+      enabled: patch.enabled ?? prevLoop.enabled,
+      speed: patch.speed ?? prevLoop.speed,
+    };
+    const next = { ...config };
+    next[tabId] = {
+      ...next[tabId],
+      ...(autoEnable && nextLoop.enabled ? { enabled: true } : {}),
+      loop: nextLoop,
+    } as never;
+    onChangeConfig(next);
+  };
+
+  const anyLoopActive = hasAnyLoopingEffect(config);
+
+  const toggleAllActiveLoops = () => {
+    const enabledKeys = (Object.keys(config) as EffectTabId[]).filter((k) => config[k].enabled);
+    if (enabledKeys.length === 0) {
+      updateTabLoop(activeTab, { enabled: true }, true);
+      return;
+    }
+    const allLooping = enabledKeys.every((k) => Boolean(config[k].loop?.enabled));
+    const next = { ...config };
+    enabledKeys.forEach((k) => {
+      const prevLoop = getTabLoop(k);
+      next[k] = {
+        ...next[k],
+        loop: { ...prevLoop, enabled: !allLooping },
+      } as never;
+    });
+    onChangeConfig(next);
+  };
+
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
       className="fixed bottom-3 left-2 right-2 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-40 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
     >
       {/* Top Action Header */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center justify-between gap-1.5 px-3 py-2 border-b border-slate-800">
+        <div className="flex items-center gap-1.5 min-w-0">
           <Sparkles className="w-4 h-4 text-blue-400 shrink-0" />
           <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap truncate">
-            Panel de Efectos
+            Efectos
           </span>
           <button
             onClick={() => setCollapsed((c) => !c)}
@@ -267,37 +461,73 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           >
             {collapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>
+          {anyLoopActive && onToggleLoopPreview && (
+            <button
+              onClick={onToggleLoopPreview}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 min-h-[34px] ${
+                isLoopPreviewPlaying
+                  ? 'bg-cyan-600/30 border border-cyan-400/60 text-cyan-200'
+                  : 'bg-slate-800 text-slate-300'
+              }`}
+              title={isLoopPreviewPlaying ? 'Pausar bucle en vivo' : 'Reanudar bucle en vivo'}
+            >
+              {isLoopPreviewPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           {!isDrawingOnly && totalFrames > 1 && (
             <button
               onClick={() => setScopeOpen((s) => !s)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[38px] flex items-center gap-1 ${
+              className={`px-2 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[38px] flex items-center gap-1 ${
                 scopeOpen || scopeMode !== 'current'
                   ? 'bg-blue-600/25 border-blue-500 text-blue-200'
                   : 'bg-slate-800 border-slate-700 text-slate-200'
               }`}
-              title="Elegir en qué fotogramas aplicar"
+              title="Elegir en qué fotogramas hornear"
             >
               <Film className="w-3.5 h-3.5" />
               <span className="font-mono tabular-nums">{scopeLabel()}</span>
             </button>
           )}
 
+          {hasLiveOnLayer && onClearLive && (
+            <button
+              onClick={onClearLive}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-red-600/30 text-red-300 text-xs font-semibold min-h-[38px] flex items-center justify-center"
+              title="Quitar efecto en tiempo real de esta capa"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           <button
             onClick={onCancel}
-            className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 hover:text-red-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 hover:text-red-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            title="Cerrar"
           >
             <X className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Cancelar</span>
           </button>
+
+          {onActivateLive && (
+            <button
+              onClick={onActivateLive}
+              className="px-2.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-cyan-600/20"
+              title="Mantener efectos activos en tiempo real en la capa (ideal para bucles y Mover Objeto)"
+            >
+              <InfinityIcon className="w-3.5 h-3.5" />
+              <span>En Vivo</span>
+            </button>
+          )}
 
           <button
             onClick={onApply}
-            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            title="Hornear efecto estático en los fotogramas"
           >
-            <Check className="w-3.5 h-3.5" /> Aplicar
+            <Check className="w-3.5 h-3.5" />
+            <span className="hidden xs:inline">Hornear</span>
           </button>
         </div>
       </div>
@@ -385,8 +615,23 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
         <div className="p-3 space-y-2.5">
           {/* Quick 1-Tap Presets */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              onClick={toggleAllActiveLoops}
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1 ${
+                anyLoopActive
+                  ? 'bg-cyan-600 border-cyan-400 text-white'
+                  : 'bg-slate-800 border-slate-700 text-cyan-300 hover:bg-slate-700'
+              }`}
+              title="Activar o desactivar bucle en tiempo real para todos los efectos activos"
+            >
+              <InfinityIcon className="w-3.5 h-3.5" /> Bucle en Activos
+            </button>
             {(
               [
+                { id: 'kaiokenLive', label: 'Dual Carmesí Vivo' },
+                { id: 'roseLive', label: 'Llama Estilizada Vivo' },
+                { id: 'uiLive', label: 'Aura Astral Vivo' },
+                { id: 'fireHeatLive', label: 'Aura Calor Vivo' },
                 { id: 'electric', label: 'Aura Eléctrica' },
                 { id: 'fire', label: 'Aura Fuego' },
                 { id: 'neon', label: 'Neón Azul' },
@@ -407,7 +652,17 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <button
                 key={preset.id}
                 onClick={() => applyPreset(preset.id)}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px]"
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] ${
+                  preset.id === 'kaiokenLive'
+                    ? 'bg-red-600/25 border border-red-500/50 hover:bg-red-600/40 text-red-200'
+                    : preset.id === 'roseLive'
+                    ? 'bg-fuchsia-600/25 border border-fuchsia-500/50 hover:bg-fuchsia-600/40 text-fuchsia-200'
+                    : preset.id === 'uiLive'
+                    ? 'bg-sky-600/25 border border-sky-400/50 hover:bg-sky-600/40 text-sky-100'
+                    : preset.id === 'fireHeatLive'
+                    ? 'bg-orange-600/25 border border-orange-500/50 hover:bg-orange-600/40 text-orange-200'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                }`}
               >
                 {preset.label}
               </button>
@@ -426,6 +681,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {effectTabs.map((t) => {
               const Icon = t.icon;
               const isSelected = activeTab === t.id;
+              const isLoop = Boolean(config[t.id]?.loop?.enabled);
               return (
                 <button
                   key={t.id}
@@ -446,6 +702,9 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   {t.enabled && (
                     <span className="text-[10px] font-mono text-emerald-300">ON</span>
                   )}
+                  {t.enabled && isLoop && (
+                    <InfinityIcon className="w-3 h-3 text-cyan-300" />
+                  )}
                 </button>
               );
             })}
@@ -453,21 +712,59 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
           {/* Active Effect Controls */}
           <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-white">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white truncate">
                 {effectTabs.find((t) => t.id === activeTab)?.label}
               </span>
-              <button
-                onClick={() => toggleTabEnabled(activeTab)}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold min-h-[32px] ${
-                  config[activeTab].enabled
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-slate-800 text-slate-400'
-                }`}
-              >
-                {config[activeTab].enabled ? 'Activado' : 'Desactivado'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() =>
+                    updateTabLoop(activeTab, { enabled: !getTabLoop(activeTab).enabled }, true)
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] flex items-center gap-1 border ${
+                    getTabLoop(activeTab).enabled
+                      ? 'bg-cyan-600 border-cyan-400 text-white'
+                      : 'bg-slate-900 border-slate-700 text-cyan-300 hover:bg-slate-800'
+                  }`}
+                  title="Activar animación en bucle en tiempo real para este efecto"
+                >
+                  <InfinityIcon className="w-3.5 h-3.5" />
+                  <span>{getTabLoop(activeTab).enabled ? 'Bucle ON' : 'Bucle OFF'}</span>
+                </button>
+                <button
+                  onClick={() => toggleTabEnabled(activeTab)}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold min-h-[32px] ${
+                    config[activeTab].enabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {config[activeTab].enabled ? 'Activado' : 'Desactivado'}
+                </button>
+              </div>
             </div>
+
+            {getTabLoop(activeTab).enabled && (
+              <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-cyan-950/35 border border-cyan-500/30">
+                <span className="text-[11px] font-semibold text-cyan-200 whitespace-nowrap">
+                  Vel. Bucle
+                </span>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={3}
+                  step={0.1}
+                  value={getTabLoop(activeTab).speed}
+                  onChange={(e) =>
+                    updateTabLoop(activeTab, { enabled: true, speed: Number(e.target.value) }, true)
+                  }
+                  className="flex-1 studio-slider"
+                />
+                <span className="text-[11px] font-mono tabular-nums text-cyan-300 w-9 text-right">
+                  {getTabLoop(activeTab).speed.toFixed(1)}x
+                </span>
+              </div>
+            )}
 
             {activeTab === 'outerGlow' && (
               <div className="space-y-2.5">
@@ -1284,6 +1581,413 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         onChangeConfig({
                           ...config,
                           fireAura: { ...config.fireAura, enabled: true, density: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'kaiokenAura' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 overflow-x-auto">
+                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                      Borde
+                      <input
+                        type="color"
+                        value={config.kaiokenAura.outerColor}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            kaiokenAura: { ...config.kaiokenAura, enabled: true, outerColor: e.target.value },
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                      Centro
+                      <input
+                        type="color"
+                        value={config.kaiokenAura.innerColor}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            kaiokenAura: { ...config.kaiokenAura, enabled: true, innerColor: e.target.value },
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    onClick={() =>
+                      onChangeConfig({
+                        ...config,
+                        kaiokenAura: {
+                          ...config.kaiokenAura,
+                          enabled: true,
+                          seed: Math.floor(Math.random() * 999) + 1,
+                        },
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Variar
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Amplitud</span>
+                      <span className="font-mono text-rose-400">{config.kaiokenAura.spread}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={12}
+                      max={72}
+                      value={config.kaiokenAura.spread}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          kaiokenAura: { ...config.kaiokenAura, enabled: true, spread: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Turbulencia</span>
+                      <span className="font-mono text-rose-400">{Math.round(config.kaiokenAura.turbulence * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={2.2}
+                      step={0.05}
+                      value={config.kaiokenAura.turbulence}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          kaiokenAura: { ...config.kaiokenAura, enabled: true, turbulence: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Intensidad</span>
+                      <span className="font-mono text-rose-400">{Math.round(config.kaiokenAura.intensity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={2.0}
+                      step={0.05}
+                      value={config.kaiokenAura.intensity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          kaiokenAura: { ...config.kaiokenAura, enabled: true, intensity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Partículas</span>
+                      <span className="font-mono text-rose-400">{config.kaiokenAura.particles}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={80}
+                      value={config.kaiokenAura.particles}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          kaiokenAura: { ...config.kaiokenAura, enabled: true, particles: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'roseFlameAura' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 overflow-x-auto">
+                    {['#e879f9', '#f472b6', '#c084fc', '#fb7185', '#38bdf8', '#facc15'].map((hex) => (
+                      <button
+                        key={hex}
+                        onClick={() =>
+                          onChangeConfig({
+                            ...config,
+                            roseFlameAura: { ...config.roseFlameAura, enabled: true, color: hex },
+                          })
+                        }
+                        style={{ backgroundColor: hex }}
+                        className={`w-6 h-6 rounded-full border-2 shrink-0 ${
+                          config.roseFlameAura.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-slate-700'
+                        }`}
+                      />
+                    ))}
+                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                      Llama
+                      <input
+                        type="color"
+                        value={config.roseFlameAura.color}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            roseFlameAura: { ...config.roseFlameAura, enabled: true, color: e.target.value },
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                      Humo
+                      <input
+                        type="color"
+                        value={config.roseFlameAura.haloColor}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            roseFlameAura: { ...config.roseFlameAura, enabled: true, haloColor: e.target.value },
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    onClick={() =>
+                      onChangeConfig({
+                        ...config,
+                        roseFlameAura: {
+                          ...config.roseFlameAura,
+                          enabled: true,
+                          seed: Math.floor(Math.random() * 999) + 1,
+                        },
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-fuchsia-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Forma
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Altura Llama</span>
+                      <span className="font-mono text-fuchsia-400">{config.roseFlameAura.height}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={16}
+                      max={80}
+                      value={config.roseFlameAura.height}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          roseFlameAura: { ...config.roseFlameAura, enabled: true, height: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Vetas / Lenguas</span>
+                      <span className="font-mono text-fuchsia-400">{Math.round(config.roseFlameAura.detail * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={1.8}
+                      step={0.05}
+                      value={config.roseFlameAura.detail}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          roseFlameAura: { ...config.roseFlameAura, enabled: true, detail: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Intensidad</span>
+                      <span className="font-mono text-fuchsia-400">{Math.round(config.roseFlameAura.intensity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={1.6}
+                      step={0.05}
+                      value={config.roseFlameAura.intensity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          roseFlameAura: { ...config.roseFlameAura, enabled: true, intensity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'ultraInstinctAura' && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 overflow-x-auto">
+                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                      Núcleo
+                      <input
+                        type="color"
+                        value={config.ultraInstinctAura.coreColor}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, coreColor: e.target.value },
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                      Plasma
+                      <input
+                        type="color"
+                        value={config.ultraInstinctAura.energyColor}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, energyColor: e.target.value },
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      />
+                    </label>
+                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                      Nebulosa
+                      <input
+                        type="color"
+                        value={config.ultraInstinctAura.outerColor}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, outerColor: e.target.value },
+                          })
+                        }
+                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() =>
+                        onChangeConfig({
+                          ...config,
+                          ultraInstinctAura: {
+                            ...config.ultraInstinctAura,
+                            enabled: true,
+                            darkSparks: !config.ultraInstinctAura.darkSparks,
+                          },
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[30px] border ${
+                        config.ultraInstinctAura.darkSparks
+                          ? 'bg-slate-800 border-indigo-500/60 text-indigo-200'
+                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      Rayos Oscuros {config.ultraInstinctAura.darkSparks ? 'ON' : 'OFF'}
+                    </button>
+                    <button
+                      onClick={() =>
+                        onChangeConfig({
+                          ...config,
+                          ultraInstinctAura: {
+                            ...config.ultraInstinctAura,
+                            enabled: true,
+                            seed: Math.floor(Math.random() * 999) + 1,
+                          },
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 text-[11px] font-semibold flex items-center gap-1 min-h-[30px]"
+                    >
+                      <RefreshCw className="w-3 h-3" /> Cosmos
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Expansión</span>
+                      <span className="font-mono text-sky-400">{config.ultraInstinctAura.spread}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={14}
+                      max={76}
+                      value={config.ultraInstinctAura.spread}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, spread: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Intensidad</span>
+                      <span className="font-mono text-sky-400">{Math.round(config.ultraInstinctAura.intensity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={2.0}
+                      step={0.05}
+                      value={config.ultraInstinctAura.intensity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, intensity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Estrellas</span>
+                      <span className="font-mono text-sky-400">{config.ultraInstinctAura.particles}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={90}
+                      value={config.ultraInstinctAura.particles}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, particles: Number(e.target.value) },
                         })
                       }
                       className="w-full studio-slider"
@@ -2533,6 +3237,1033 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       className="w-full studio-slider"
                     />
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'glitchRgbBlocks' && (
+              <div className="space-y-2.5">
+                <div className="flex justify-end">
+                  <button
+                    onClick={() =>
+                      onChangeConfig({
+                        ...config,
+                        glitchRgbBlocks: {
+                          ...config.glitchRgbBlocks,
+                          enabled: true,
+                          seed: Math.floor(Math.random() * 999) + 1,
+                        },
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Semilla Glitch
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Intensidad</span>
+                      <span className="font-mono text-blue-400">
+                        {Math.round(config.glitchRgbBlocks.intensity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={config.glitchRgbBlocks.intensity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          glitchRgbBlocks: { ...config.glitchRgbBlocks, enabled: true, intensity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Tamaño Bloque</span>
+                      <span className="font-mono text-blue-400">{config.glitchRgbBlocks.blockSize}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={6}
+                      max={64}
+                      value={config.glitchRgbBlocks.blockSize}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          glitchRgbBlocks: { ...config.glitchRgbBlocks, enabled: true, blockSize: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'prismRefraction' && (
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Separación</span>
+                    <span className="font-mono text-blue-400">{config.prismRefraction.spread}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={48}
+                    value={config.prismRefraction.spread}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        prismRefraction: { ...config.prismRefraction, enabled: true, spread: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Ángulo</span>
+                    <span className="font-mono text-blue-400">{config.prismRefraction.angle}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    step={5}
+                    value={config.prismRefraction.angle}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        prismRefraction: { ...config.prismRefraction, enabled: true, angle: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Opacidad</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.prismRefraction.opacity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={config.prismRefraction.opacity}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        prismRefraction: { ...config.prismRefraction, enabled: true, opacity: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'mirrorEcho' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto">
+                  {GLOW_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      onClick={() =>
+                        onChangeConfig({
+                          ...config,
+                          mirrorEcho: { ...config.mirrorEcho, enabled: true, tintColor: hex },
+                        })
+                      }
+                      style={{ backgroundColor: hex }}
+                      className={`w-6 h-6 rounded-full border-2 shrink-0 ${
+                        config.mirrorEcho.tintColor.toLowerCase() === hex ? 'border-blue-400 scale-110' : 'border-slate-700'
+                      }`}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={config.mirrorEcho.tintColor}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        mirrorEcho: { ...config.mirrorEcho, enabled: true, tintColor: e.target.value },
+                      })
+                    }
+                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Copias</span>
+                      <span className="font-mono text-blue-400">{config.mirrorEcho.copies}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={8}
+                      value={config.mirrorEcho.copies}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          mirrorEcho: { ...config.mirrorEcho, enabled: true, copies: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Desplaz. X</span>
+                      <span className="font-mono text-blue-400">{config.mirrorEcho.offsetX}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-60}
+                      max={60}
+                      value={config.mirrorEcho.offsetX}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          mirrorEcho: { ...config.mirrorEcho, enabled: true, offsetX: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Desplaz. Y</span>
+                      <span className="font-mono text-blue-400">{config.mirrorEcho.offsetY}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-60}
+                      max={60}
+                      value={config.mirrorEcho.offsetY}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          mirrorEcho: { ...config.mirrorEcho, enabled: true, offsetY: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Opacidad</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.mirrorEcho.opacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={config.mirrorEcho.opacity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          mirrorEcho: { ...config.mirrorEcho, enabled: true, opacity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'neonEdgeTrace' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-1.5 overflow-x-auto">
+                  {GLOW_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      onClick={() =>
+                        onChangeConfig({
+                          ...config,
+                          neonEdgeTrace: { ...config.neonEdgeTrace, enabled: true, color: hex },
+                        })
+                      }
+                      style={{ backgroundColor: hex }}
+                      className={`w-6 h-6 rounded-full border-2 shrink-0 ${
+                        config.neonEdgeTrace.color.toLowerCase() === hex ? 'border-blue-400 scale-110' : 'border-slate-700'
+                      }`}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={config.neonEdgeTrace.color}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        neonEdgeTrace: { ...config.neonEdgeTrace, enabled: true, color: e.target.value },
+                      })
+                    }
+                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Grosor Borde</span>
+                      <span className="font-mono text-blue-400">{config.neonEdgeTrace.thickness}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={8}
+                      value={config.neonEdgeTrace.thickness}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          neonEdgeTrace: { ...config.neonEdgeTrace, enabled: true, thickness: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Brillo Neón</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.neonEdgeTrace.glow * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={2}
+                      step={0.1}
+                      value={config.neonEdgeTrace.glow}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          neonEdgeTrace: { ...config.neonEdgeTrace, enabled: true, glow: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'vignetteDramatic' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-300">Tinte:</span>
+                  <input
+                    type="color"
+                    value={config.vignetteDramatic.color}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        vignetteDramatic: { ...config.vignetteDramatic, enabled: true, color: e.target.value },
+                      })
+                    }
+                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Oscuridad</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.vignetteDramatic.intensity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={config.vignetteDramatic.intensity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          vignetteDramatic: { ...config.vignetteDramatic, enabled: true, intensity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Apertura</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.vignetteDramatic.radius * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={0.9}
+                      step={0.05}
+                      value={config.vignetteDramatic.radius}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          vignetteDramatic: { ...config.vignetteDramatic, enabled: true, radius: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'filmGrainCinema' && (
+              <div className="space-y-2.5">
+                <div className="flex justify-end">
+                  <button
+                    onClick={() =>
+                      onChangeConfig({
+                        ...config,
+                        filmGrainCinema: {
+                          ...config.filmGrainCinema,
+                          enabled: true,
+                          seed: Math.floor(Math.random() * 999) + 1,
+                        },
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Nuevo Grano
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Cantidad Grano</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.filmGrainCinema.amount * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={0.8}
+                      step={0.05}
+                      value={config.filmGrainCinema.amount}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          filmGrainCinema: { ...config.filmGrainCinema, enabled: true, amount: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Calidez 35mm</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.filmGrainCinema.warmth * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={config.filmGrainCinema.warmth}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          filmGrainCinema: { ...config.filmGrainCinema, enabled: true, warmth: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'sepiaVintage' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Sepia</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.sepiaVintage.intensity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={config.sepiaVintage.intensity}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        sepiaVintage: { ...config.sepiaVintage, enabled: true, intensity: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Deslavado Retro</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.sepiaVintage.fade * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.6}
+                    step={0.05}
+                    value={config.sepiaVintage.fade}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        sepiaVintage: { ...config.sepiaVintage, enabled: true, fade: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'thermalVision' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Intensidad</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.thermalVision.intensity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={config.thermalVision.intensity}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        thermalVision: { ...config.thermalVision, enabled: true, intensity: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Desfase Espectro</span>
+                    <span className="font-mono text-blue-400">{config.thermalVision.shift}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    step={10}
+                    value={config.thermalVision.shift}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        thermalVision: { ...config.thermalVision, enabled: true, shift: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'negativeInvert' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Inversión</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.negativeInvert.intensity * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={config.negativeInvert.intensity}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        negativeInvert: { ...config.negativeInvert, enabled: true, intensity: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Solarización</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.negativeInvert.solarize * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={config.negativeInvert.solarize}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        negativeInvert: { ...config.negativeInvert, enabled: true, solarize: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'rainStreaks' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-slate-300">Color:</span>
+                    <input
+                      type="color"
+                      value={config.rainStreaks.color}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          rainStreaks: { ...config.rainStreaks, enabled: true, color: e.target.value },
+                        })
+                      }
+                      className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                    />
+                  </div>
+                  <button
+                    onClick={() =>
+                      onChangeConfig({
+                        ...config,
+                        rainStreaks: {
+                          ...config.rainStreaks,
+                          enabled: true,
+                          seed: Math.floor(Math.random() * 999) + 1,
+                        },
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Variar Gotas
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Gotas</span>
+                      <span className="font-mono text-blue-400">{config.rainStreaks.count}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={12}
+                      max={160}
+                      value={config.rainStreaks.count}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          rainStreaks: { ...config.rainStreaks, enabled: true, count: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Viento</span>
+                      <span className="font-mono text-blue-400">{config.rainStreaks.angle}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-45}
+                      max={45}
+                      value={config.rainStreaks.angle}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          rainStreaks: { ...config.rainStreaks, enabled: true, angle: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Opacidad</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.rainStreaks.opacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={1}
+                      step={0.05}
+                      value={config.rainStreaks.opacity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          rainStreaks: { ...config.rainStreaks, enabled: true, opacity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'snowfallSoft' && (
+              <div className="space-y-2.5">
+                <div className="flex justify-end">
+                  <button
+                    onClick={() =>
+                      onChangeConfig({
+                        ...config,
+                        snowfallSoft: {
+                          ...config.snowfallSoft,
+                          enabled: true,
+                          seed: Math.floor(Math.random() * 999) + 1,
+                        },
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Variar Copos
+                  </button>
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Copos</span>
+                      <span className="font-mono text-blue-400">{config.snowfallSoft.count}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={140}
+                      value={config.snowfallSoft.count}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          snowfallSoft: { ...config.snowfallSoft, enabled: true, count: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Tamaño</span>
+                      <span className="font-mono text-blue-400">{config.snowfallSoft.size}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={14}
+                      value={config.snowfallSoft.size}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          snowfallSoft: { ...config.snowfallSoft, enabled: true, size: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Opacidad</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.snowfallSoft.opacity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={1}
+                      step={0.05}
+                      value={config.snowfallSoft.opacity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          snowfallSoft: { ...config.snowfallSoft, enabled: true, opacity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'godRays' && (
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-300">Color Luz:</span>
+                  <input
+                    type="color"
+                    value={config.godRays.color}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        godRays: { ...config.godRays, enabled: true, color: e.target.value },
+                      })
+                    }
+                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Brillo</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.godRays.intensity * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={config.godRays.intensity}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          godRays: { ...config.godRays, enabled: true, intensity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Ángulo</span>
+                      <span className="font-mono text-blue-400">{config.godRays.angle}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-90}
+                      max={90}
+                      step={5}
+                      value={config.godRays.angle}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          godRays: { ...config.godRays, enabled: true, angle: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Amplitud</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.godRays.spread * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={1}
+                      step={0.05}
+                      value={config.godRays.spread}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          godRays: { ...config.godRays, enabled: true, spread: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'watercolorEdge' && (
+              <div className="space-y-2.5">
+                <div className="flex justify-end">
+                  <button
+                    onClick={() =>
+                      onChangeConfig({
+                        ...config,
+                        watercolorEdge: {
+                          ...config.watercolorEdge,
+                          enabled: true,
+                          seed: Math.floor(Math.random() * 999) + 1,
+                        },
+                      })
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                  >
+                    <RefreshCw className="w-3 h-3" /> Variar Mancha
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Sangrado</span>
+                      <span className="font-mono text-blue-400">{config.watercolorEdge.bleed}px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={12}
+                      value={config.watercolorEdge.bleed}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          watercolorEdge: { ...config.watercolorEdge, enabled: true, bleed: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] mb-1">
+                      <span className="text-slate-300">Pigmento Borde</span>
+                      <span className="font-mono text-blue-400">{Math.round(config.watercolorEdge.darkness * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={config.watercolorEdge.darkness}
+                      onChange={(e) =>
+                        onChangeConfig({
+                          ...config,
+                          watercolorEdge: { ...config.watercolorEdge, enabled: true, darkness: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'goldFoil' && (
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Brillo Metal</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.goldFoil.shine * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={config.goldFoil.shine}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        goldFoil: { ...config.goldFoil, enabled: true, shine: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Contraste</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.goldFoil.contrast * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1}
+                    step={0.05}
+                    value={config.goldFoil.contrast}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        goldFoil: { ...config.goldFoil, enabled: true, contrast: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Tono Metal</span>
+                    <span className="font-mono text-blue-400">{config.goldFoil.hue}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    step={10}
+                    value={config.goldFoil.hue}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        goldFoil: { ...config.goldFoil, enabled: true, hue: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'kaleidoMirror' && (
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Facetas</span>
+                    <span className="font-mono text-blue-400">{config.kaleidoMirror.segments}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={4}
+                    max={16}
+                    step={2}
+                    value={config.kaleidoMirror.segments}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        kaleidoMirror: { ...config.kaleidoMirror, enabled: true, segments: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Rotación</span>
+                    <span className="font-mono text-blue-400">{config.kaleidoMirror.rotation}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={360}
+                    step={10}
+                    value={config.kaleidoMirror.rotation}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        kaleidoMirror: { ...config.kaleidoMirror, enabled: true, rotation: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
+                </div>
+                <div>
+                  <div className="flex justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Mezcla</span>
+                    <span className="font-mono text-blue-400">{Math.round(config.kaleidoMirror.mix * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1}
+                    step={0.05}
+                    value={config.kaleidoMirror.mix}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        kaleidoMirror: { ...config.kaleidoMirror, enabled: true, mix: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full studio-slider"
+                  />
                 </div>
               </div>
             )}

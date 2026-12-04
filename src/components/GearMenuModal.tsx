@@ -8,7 +8,11 @@ import {
   Expand, Minimize2, PaintRoller, Grid3x3, PersonStanding, Image as ImageIcon, Monitor, Smartphone,
   Spline, Video, Music, Volume2, Compass, Droplet, Contrast, ArrowLeftRight, Type,
   BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan, SlidersHorizontal, Search, Box,
-  Zap, SunMedium
+  Zap, SunMedium, Move, ArrowUp, ArrowDown, GripVertical, Edit3,
+  Ghost, Orbit, Table2, TrendingUp, Palette, Maximize, Disc,
+  SplitSquareVertical, FlipHorizontal, CloudSun, Activity, Camera, Merge, Timer,
+  SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
+  ShieldAlert, Award, Moon, CircleDot
 } from 'lucide-react';
 import {
   ANIMATION_STYLE_PRESETS,
@@ -16,6 +20,7 @@ import {
   PAPER_COLORS,
 } from '../data/presets';
 import { registerCustomBrushCanvas } from '../utils/canvasRenderer';
+import { BrushStrokePreview } from './BrushStrokePreview';
 import {
   AnimationStyleId,
   AnimationStylePreset,
@@ -60,6 +65,7 @@ interface GearMenuModalProps {
   onSelectTool: (t: ToolType) => void;
   brushStyle: BrushStyle;
   onChangeBrushStyle: (style: BrushStyle) => void;
+  brushColor?: string;
   brushSize: number;
   eraserSize: number;
   onChangeToolSize: (size: number) => void;
@@ -95,6 +101,10 @@ interface GearMenuModalProps {
   onDeleteLayer: (id: string) => void;
   onToggleLayerVisible: (id: string) => void;
   onChangeLayerOpacity: (id: string, opacity: number) => void;
+  onCommitLayerOpacity?: () => void;
+  onMoveLayer?: (id: string, direction: 'up' | 'down' | 'top' | 'bottom') => void;
+  onReorderLayer?: (fromIndex: number, toIndex: number) => void;
+  onRenameLayer?: (id: string, name: string) => void;
   // Customizable Floating UI & Materials
   floatingButtons: FloatingButtonConfig[];
   onToggleFloatingButton: (id: FloatingActionId) => void;
@@ -176,6 +186,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onSelectTool,
   brushStyle,
   onChangeBrushStyle,
+  brushColor = '#0f172a',
   brushSize,
   eraserSize,
   onChangeToolSize,
@@ -208,6 +219,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onDeleteLayer,
   onToggleLayerVisible,
   onChangeLayerOpacity,
+  onCommitLayerOpacity,
+  onMoveLayer,
+  onReorderLayer,
+  onRenameLayer,
   floatingButtons,
   onToggleFloatingButton,
   onToggleDockButton,
@@ -255,6 +270,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   const [importOpacity, setImportOpacity] = useState(0.85);
   const [importScale, setImportScale] = useState(1);
   const [importFitMode, setImportFitMode] = useState<'fit' | 'original'>('fit');
+  const [draggedLayerIdx, setDraggedLayerIdx] = useState<number | null>(null);
+  const [dragOverLayerIdx, setDragOverLayerIdx] = useState<number | null>(null);
+  const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
+  const [editingLayerName, setEditingLayerName] = useState<string>('');
   const backdropPointerDownRef = useRef(false);
 
   const [aiPrompt, setAiPrompt] = useState('Un personaje saltando con anticipación y rebote');
@@ -334,6 +353,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'fill', label: 'Relleno', icon: PaintBucket },
     { id: 'auto-fill', label: 'Relleno Auto', icon: PaintRoller, highlight: true },
     { id: 'lasso-fill', label: 'Relleno Lazo', icon: Highlighter },
+    { id: 'move-object', label: 'Mover Objeto', icon: Move, highlight: true },
     { id: 'transform', label: 'Transformar', icon: Maximize2, highlight: true },
     { id: 'mesh-warp', label: 'Deform. Malla', icon: Grid3x3, highlight: true },
     { id: 'body-motion', label: 'Cuerpo Auto', icon: PersonStanding, highlight: true },
@@ -370,6 +390,51 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'speedlines', label: 'Líneas Acción', icon: Zap, highlight: true },
     { id: 'cel-shade', label: 'Sombra Cel', icon: SunMedium, highlight: true },
     { id: 'ref-3d', label: 'Ref. 3D / Rig', icon: Box, highlight: true },
+    { id: 'frame-shift', label: 'Shift & Trace', icon: Ghost, highlight: true },
+    { id: 'arc-tracker', label: 'Arcos Mov.', icon: Orbit, highlight: true },
+    { id: 'dope-sheet', label: 'Carta X-Sheet', icon: Table2, highlight: true },
+    { id: 'magic-vector-clean', label: 'Suavizar Tinta', icon: Wand2, highlight: true },
+    { id: 'keyframe-easing', label: 'Curva Easing', icon: TrendingUp, highlight: true },
+    { id: 'chroma-key', label: 'Quitar Fondo', icon: Scissors, highlight: true },
+    { id: 'auto-rim-outline', label: 'Contorno Auto', icon: Layers, highlight: true },
+    { id: 'palette-recolor', label: 'Recolorear', icon: Palette, highlight: true },
+    { id: 'squash-stretch', label: 'Squash Pro', icon: Maximize, highlight: true },
+    { id: 'halftone-shader', label: 'Trama Cómic', icon: Disc, highlight: true },
+    { id: 'frame-onion-custom', label: 'Fantasma Libre', icon: Ghost, highlight: true },
+    { id: 'split-wipe-compare', label: 'Comparar Split', icon: SplitSquareVertical, highlight: true },
+    { id: 'smart-cutout-rect', label: 'Recorte Rápido', icon: Crop, highlight: true },
+    { id: 'flip-rotate-layer', label: 'Espejo y Giro', icon: FlipHorizontal, highlight: true },
+    { id: 'auto-shadow-drop', label: 'Sombra Suelo', icon: CloudSun, highlight: true },
+    { id: 'motion-smear', label: 'Smear Acción', icon: Activity, highlight: true },
+    { id: 'camera-shake-fx', label: 'Temblor Cámara', icon: Camera, highlight: true },
+    { id: 'layer-merge-flatten', label: 'Fusionar Capas', icon: Merge, highlight: true },
+    { id: 'frame-pace-timer', label: 'Ritmo BPM', icon: Timer, highlight: true },
+    { id: 'color-harmony-wheel', label: 'Armonía Color', icon: SwatchBook, highlight: true },
+    { id: 'batch-frame-edit', label: 'Lote Frames', icon: ListChecks, highlight: true },
+    { id: 'speech-sfx-stamp', label: 'Onomatopeyas', icon: MessageSquarePlus, highlight: true },
+    { id: 'background-sky-gen', label: 'Cielo / Fondo', icon: Sparkle, highlight: true },
+    { id: 'pixel-clean-defringe', label: 'Limpiar Halos', icon: Eraser, highlight: true },
+    { id: 'loop-seam-helper', label: 'Bucle Perfecto', icon: Repeat, highlight: true },
+    { id: 'canvas-grid-isometric', label: 'Rejilla Isométrica', icon: Grid3x3, highlight: true },
+    { id: 'canvas-rulers-guides', label: 'Guías de Regla', icon: Ruler, highlight: true },
+    { id: 'canvas-snap-grid', label: 'Imantar Rejilla', icon: Compass, highlight: true },
+    { id: 'canvas-perspective-guide', label: 'Guía Perspectiva', icon: Grid, highlight: true },
+    { id: 'canvas-safe-zone', label: 'Zona Segura TV', icon: Monitor, highlight: true },
+    { id: 'canvas-mirror-axis', label: 'Eje Simetría', icon: FlipHorizontal2, highlight: true },
+    { id: 'canvas-center-cross', label: 'Cruz Central', icon: CircleDot, highlight: true },
+    { id: 'canvas-auto-contrast', label: 'Auto Contraste', icon: Contrast, highlight: true },
+    { id: 'canvas-desaturate-art', label: 'Blanco y Negro', icon: SlidersHorizontal, highlight: true },
+    { id: 'canvas-invert-colors', label: 'Invertir Colores', icon: ShieldAlert, highlight: true },
+    { id: 'canvas-sepia-tone', label: 'Tono Sepia', icon: Award, highlight: true },
+    { id: 'canvas-sharpen-edges', label: 'Enfocar Bordes', icon: Sparkle, highlight: true },
+    { id: 'canvas-normalize-layer', label: 'Normalizar Luz', icon: SunMedium, highlight: true },
+    { id: 'canvas-trim-alpha', label: 'Recortar Halos', icon: Eraser, highlight: true },
+    { id: 'canvas-fill-pattern', label: 'Trama Textura', icon: PaintRoller, highlight: true },
+    { id: 'canvas-gradient-map', label: 'Mapa Degradado', icon: Palette, highlight: true },
+    { id: 'canvas-posterize-tones', label: 'Posterizar Tonos', icon: Layers, highlight: true },
+    { id: 'canvas-vignette-frame', label: 'Viñeta Rápida', icon: Moon, highlight: true },
+    { id: 'canvas-film-grain', label: 'Grano Analógico', icon: Film, highlight: true },
+    { id: 'canvas-soft-glow', label: 'Brillo Suave', icon: Sparkles, highlight: true },
   ];
 
   const toolItems = isDrawingOnly
@@ -378,7 +443,17 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           item.id !== 'motion-path' &&
           item.id !== 'auto-fill' &&
           item.id !== 'camera' &&
-          item.id !== 'inbetween'
+          item.id !== 'inbetween' &&
+          item.id !== 'frame-shift' &&
+          item.id !== 'arc-tracker' &&
+          item.id !== 'dope-sheet' &&
+          item.id !== 'keyframe-easing' &&
+          item.id !== 'frame-onion-custom' &&
+          item.id !== 'split-wipe-compare' &&
+          item.id !== 'camera-shake-fx' &&
+          item.id !== 'frame-pace-timer' &&
+          item.id !== 'batch-frame-edit' &&
+          item.id !== 'loop-seam-helper'
       )
     : allToolItems;
 
@@ -708,7 +783,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'pinceles' && (
             <div className="space-y-5">
-              {/* Studio Animation Style Profiles (Anime, Dragon Ball, Los Simpson, Drama Total, Genga) */}
+              {/* Studio Animation Style Profiles (Anime, Acción Manga, Caricatura, Cut-Out, Genga) */}
               <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-white flex items-center gap-1.5">
@@ -775,6 +850,31 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </span>
                 </div>
 
+                {/* Live Active Brush Preview Strip */}
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 mb-3 flex items-center gap-3">
+                  <BrushStrokePreview
+                    live
+                    brushStyle={brushStyle}
+                    color={brushColor}
+                    strokeWidth={brushSize}
+                    opacity={brushOpacity}
+                    taperStart={taperStart}
+                    taperEnd={taperEnd}
+                    width={148}
+                    height={36}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-white truncate">
+                      {BRUSH_PRESETS.find((b) => b.id === brushStyle)?.name ||
+                        customBrushes.find((c) => c.id === brushStyle)?.name ||
+                        'Pincel activo'}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                      {brushSize}px · {Math.round(brushOpacity * 100)}% opacidad · {Math.round(taperStart * 100)}/{Math.round(taperEnd * 100)}% punta
+                    </div>
+                  </div>
+                </div>
+
                 {/* Search & Category Filters */}
                 <div className="space-y-2 mb-3">
                   <div className="relative">
@@ -783,7 +883,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       type="text"
                       value={brushQuery}
                       onChange={(e) => setBrushQuery(e.target.value)}
-                      placeholder="Buscar pincel (anime, dragon ball, simpson, drama total, cel)..."
+                      placeholder="Buscar pincel (anime, aura, llama, cartoon, vector, cel)..."
                       className="w-full pl-8 pr-8 py-2 bg-slate-950 border border-slate-800 focus:border-blue-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
                     />
                     {brushQuery && (
@@ -842,7 +942,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     );
                   }
                   return (
-                    <div className="grid grid-cols-2 gap-2 max-h-[300px] overflow-y-auto pr-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[340px] overflow-y-auto pr-1">
                       {filtered.map((b) => {
                         const globalIdx = BRUSH_PRESETS.findIndex((x) => x.id === b.id);
                         const active = brushStyle === b.id;
@@ -853,21 +953,31 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               onChangeBrushStyle(b.id);
                               onSelectTool('pencil');
                             }}
-                            className={`p-2.5 rounded-xl border text-left transition-all flex items-center justify-between gap-2 min-h-[54px] ${
+                            className={`p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5 ${
                               active
-                                ? 'bg-blue-600/20 border-blue-500 text-white'
+                                ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm'
                                 : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
                             }`}
                           >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">
-                                {globalIdx + 1}. {b.name}
+                            <BrushStrokePreview
+                              brushStyle={b.id}
+                              taperStart={b.defaultTaperStart}
+                              taperEnd={b.defaultTaperEnd}
+                              width={210}
+                              height={30}
+                              className="w-full h-[30px]"
+                            />
+                            <div className="flex items-center justify-between gap-2 px-0.5">
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold truncate">
+                                  {globalIdx + 1}. {b.name}
+                                </div>
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {b.category || 'General'}
+                                </div>
                               </div>
-                              <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                                {b.category || 'General'} · {Math.round(b.defaultTaperStart * 100)}/{Math.round(b.defaultTaperEnd * 100)}%
-                              </div>
+                              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-blue-400' : 'bg-slate-700'}`} />
                             </div>
-                            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-blue-400' : 'bg-slate-700'}`} />
                           </button>
                         );
                       })}
@@ -1671,10 +1781,15 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'capas' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-300">
-                  Capas del proyecto
-                </span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <span className="text-xs font-semibold text-slate-300 block">
+                    Capas del proyecto ({project.layers.length})
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Arriba = al frente · Abajo = detrás (usa ↑↓ o arrastra)
+                  </span>
+                </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
@@ -1709,30 +1824,157 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                {[...project.layers].reverse().map((layer: LayerMeta) => {
+                {[...project.layers].reverse().map((layer: LayerMeta, revIdx) => {
+                  const actualIdx = project.layers.length - 1 - revIdx;
+                  const isTop = actualIdx === project.layers.length - 1;
+                  const isBottom = actualIdx === 0;
                   const isActive = layer.id === activeLayerId;
+                  const isDragTarget = dragOverLayerIdx === actualIdx && draggedLayerIdx !== actualIdx;
                   return (
                     <div
                       key={layer.id}
+                      draggable={project.layers.length > 1 && editingLayerId !== layer.id}
+                      onDragStart={() => setDraggedLayerIdx(actualIdx)}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (dragOverLayerIdx !== actualIdx) setDragOverLayerIdx(actualIdx);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverLayerIdx === actualIdx) setDragOverLayerIdx(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        if (draggedLayerIdx !== null && draggedLayerIdx !== actualIdx && onReorderLayer) {
+                          onReorderLayer(draggedLayerIdx, actualIdx);
+                        }
+                        setDraggedLayerIdx(null);
+                        setDragOverLayerIdx(null);
+                      }}
+                      onDragEnd={() => {
+                        setDraggedLayerIdx(null);
+                        setDragOverLayerIdx(null);
+                      }}
                       onClick={() => onSelectLayer(layer.id)}
-                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer space-y-3 ${
-                        isActive
+                      className={`p-3 rounded-2xl border transition-all cursor-pointer space-y-2.5 ${
+                        isDragTarget
+                          ? 'bg-cyan-600/20 border-cyan-400 ring-1 ring-cyan-400/50'
+                          : isActive
                           ? 'bg-blue-600/15 border-blue-500/60'
                           : 'bg-slate-950 border-slate-800'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          {project.layers.length > 1 && (
+                            <GripVertical className="w-4 h-4 text-slate-600 shrink-0 cursor-grab" />
+                          )}
                           <Layers className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-400' : 'text-slate-500'}`} />
-                          <span className="text-sm font-semibold text-white truncate">{layer.name}</span>
+                          {editingLayerId === layer.id ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingLayerName}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setEditingLayerName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  if (onRenameLayer && editingLayerName.trim()) {
+                                    onRenameLayer(layer.id, editingLayerName.trim());
+                                  }
+                                  setEditingLayerId(null);
+                                } else if (e.key === 'Escape') {
+                                  setEditingLayerId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (onRenameLayer && editingLayerName.trim()) {
+                                  onRenameLayer(layer.id, editingLayerName.trim());
+                                }
+                                setEditingLayerId(null);
+                              }}
+                              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-blue-500 text-xs font-semibold text-white outline-none w-32"
+                            />
+                          ) : (
+                            <span className="text-sm font-semibold text-white truncate">{layer.name}</span>
+                          )}
+                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-300 shrink-0">
+                            {project.layers.length > 1
+                              ? isTop
+                                ? 'Frente'
+                                : isBottom
+                                ? 'Fondo'
+                                : `#${revIdx + 1}`
+                              : 'Única'}
+                          </span>
+                          {layer.liveEffects && (
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-bold text-cyan-300 shrink-0">
+                              FX VIVO
+                            </span>
+                          )}
+                          {layer.liveTransform?.motionLoop?.enabled && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-bold text-emerald-300 shrink-0">
+                              MOV VIVO
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          {project.layers.length > 1 && onMoveLayer && (
+                            <>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onMoveLayer(layer.id, 'up');
+                                }}
+                                disabled={isTop}
+                                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 disabled:opacity-30 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                                title="Subir capa (poner delante)"
+                              >
+                                <ArrowUp className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onMoveLayer(layer.id, 'down');
+                                }}
+                                disabled={isBottom}
+                                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 disabled:opacity-30 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                                title="Bajar capa (poner detrás)"
+                              >
+                                <ArrowDown className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
+                          {onRenameLayer && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditingLayerId(layer.id);
+                                setEditingLayerName(layer.name);
+                              }}
+                              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white min-h-[38px] min-w-[36px] flex items-center justify-center"
+                              title="Renombrar capa"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectLayer(layer.id);
+                              onSelectTool('move-object');
+                              onClose();
+                            }}
+                            className="p-2 rounded-xl bg-slate-900 hover:bg-blue-600/25 text-cyan-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                            title="Mover / Rotar / Bucle en esta capa"
+                          >
+                            <Move className="w-4 h-4" />
+                          </button>
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               onToggleLayerVisible(layer.id);
                             }}
-                            className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 min-h-[40px] min-w-[40px] flex items-center justify-center"
+                            className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
                             title="Mostrar u ocultar capa"
                           >
                             {layer.visible ? <Eye className="w-4 h-4 text-blue-400" /> : <EyeOff className="w-4 h-4 text-slate-600" />}
@@ -1743,7 +1985,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                 e.stopPropagation();
                                 onDeleteLayer(layer.id);
                               }}
-                              className="p-2 rounded-xl bg-slate-900 hover:bg-red-600/20 text-slate-400 hover:text-red-400 min-h-[40px] min-w-[40px] flex items-center justify-center"
+                              className="p-2 rounded-xl bg-slate-900 hover:bg-red-600/20 text-slate-400 hover:text-red-400 min-h-[38px] min-w-[36px] flex items-center justify-center"
                               title="Eliminar capa"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1761,6 +2003,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           step={0.05}
                           value={layer.opacity}
                           onChange={(e) => onChangeLayerOpacity(layer.id, Number(e.target.value))}
+                          onPointerUp={() => onCommitLayerOpacity && onCommitLayerOpacity()}
                           className="flex-1 studio-slider"
                         />
                         <span className="text-[11px] font-mono tabular-nums text-slate-300 w-9 text-right">

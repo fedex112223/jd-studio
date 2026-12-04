@@ -39,7 +39,53 @@ export type ToolType =
   | 'color-adjust'
   | 'ref-3d'
   | 'speedlines'
-  | 'cel-shade';
+  | 'cel-shade'
+  | 'move-object'
+  | 'frame-shift'
+  | 'arc-tracker'
+  | 'dope-sheet'
+  | 'magic-vector-clean'
+  | 'keyframe-easing'
+  | 'chroma-key'
+  | 'auto-rim-outline'
+  | 'palette-recolor'
+  | 'squash-stretch'
+  | 'halftone-shader'
+  | 'frame-onion-custom'
+  | 'split-wipe-compare'
+  | 'smart-cutout-rect'
+  | 'flip-rotate-layer'
+  | 'auto-shadow-drop'
+  | 'motion-smear'
+  | 'camera-shake-fx'
+  | 'layer-merge-flatten'
+  | 'frame-pace-timer'
+  | 'color-harmony-wheel'
+  | 'batch-frame-edit'
+  | 'speech-sfx-stamp'
+  | 'background-sky-gen'
+  | 'pixel-clean-defringe'
+  | 'loop-seam-helper'
+  | 'canvas-grid-isometric'
+  | 'canvas-rulers-guides'
+  | 'canvas-snap-grid'
+  | 'canvas-perspective-guide'
+  | 'canvas-safe-zone'
+  | 'canvas-mirror-axis'
+  | 'canvas-center-cross'
+  | 'canvas-auto-contrast'
+  | 'canvas-desaturate-art'
+  | 'canvas-invert-colors'
+  | 'canvas-sepia-tone'
+  | 'canvas-sharpen-edges'
+  | 'canvas-normalize-layer'
+  | 'canvas-trim-alpha'
+  | 'canvas-fill-pattern'
+  | 'canvas-gradient-map'
+  | 'canvas-posterize-tones'
+  | 'canvas-vignette-frame'
+  | 'canvas-film-grain'
+  | 'canvas-soft-glow';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';
@@ -76,18 +122,25 @@ export type BodyPresetId =
   | 'kick'
   | 'dance';
 
+export interface EffectLoopConfig {
+  enabled: boolean;
+  speed: number;
+}
+
 export interface LayerEffectsConfig {
   outerGlow: {
     enabled: boolean;
     color: string;
     radius: number;
     intensity: number;
+    loop?: EffectLoopConfig;
   };
   innerGlow: {
     enabled: boolean;
     color: string;
     radius: number;
     intensity: number;
+    loop?: EffectLoopConfig;
   };
   dropShadow: {
     enabled: boolean;
@@ -96,28 +149,34 @@ export interface LayerEffectsConfig {
     offsetX: number;
     offsetY: number;
     opacity: number;
+    loop?: EffectLoopConfig;
   };
   outline: {
     enabled: boolean;
     color: string;
     width: number;
+    loop?: EffectLoopConfig;
   };
   chromatic: {
     enabled: boolean;
     shift: number;
+    loop?: EffectLoopConfig;
   };
   bloom: {
     enabled: boolean;
     radius: number;
     intensity: number;
+    loop?: EffectLoopConfig;
   };
   blur: {
     enabled: boolean;
     radius: number;
+    loop?: EffectLoopConfig;
   };
   pixelate: {
     enabled: boolean;
     size: number;
+    loop?: EffectLoopConfig;
   };
   electricAura: {
     enabled: boolean;
@@ -128,6 +187,7 @@ export interface LayerEffectsConfig {
     density: number;
     thickness: number;
     seed: number;
+    loop?: EffectLoopConfig;
   };
   fireAura: {
     enabled: boolean;
@@ -138,6 +198,7 @@ export interface LayerEffectsConfig {
     intensity: number;
     density: number;
     seed: number;
+    loop?: EffectLoopConfig;
   };
   halftone: {
     enabled: boolean;
@@ -146,18 +207,21 @@ export interface LayerEffectsConfig {
     contrast: number;
     color: string;
     mix: number;
+    loop?: EffectLoopConfig;
   };
   posterize: {
     enabled: boolean;
     levels: number;
     saturation: number;
     contrast: number;
+    loop?: EffectLoopConfig;
   };
   duotone: {
     enabled: boolean;
     shadowColor: string;
     highlightColor: string;
     intensity: number;
+    loop?: EffectLoopConfig;
   };
   glitchScan: {
     enabled: boolean;
@@ -166,12 +230,14 @@ export interface LayerEffectsConfig {
     rgbSplit: number;
     scanlines: number;
     seed: number;
+    loop?: EffectLoopConfig;
   };
   motionBlur: {
     enabled: boolean;
     angle: number;
     distance: number;
     samples: number;
+    loop?: EffectLoopConfig;
   };
   radialSpeed: {
     enabled: boolean;
@@ -179,6 +245,7 @@ export interface LayerEffectsConfig {
     radius: number;
     centerX: number;
     centerY: number;
+    loop?: EffectLoopConfig;
   };
   bevelEmboss: {
     enabled: boolean;
@@ -186,6 +253,7 @@ export interface LayerEffectsConfig {
     angle: number;
     highlightOpacity: number;
     shadowOpacity: number;
+    loop?: EffectLoopConfig;
   };
   sketchContour: {
     enabled: boolean;
@@ -193,6 +261,7 @@ export interface LayerEffectsConfig {
     edgeStrength: number;
     inkColor: string;
     paperBlend: number;
+    loop?: EffectLoopConfig;
   };
   crtRetro: {
     enabled: boolean;
@@ -200,6 +269,7 @@ export interface LayerEffectsConfig {
     phosphorGlow: number;
     vhsNoise: number;
     seed: number;
+    loop?: EffectLoopConfig;
   };
   starSparkle: {
     enabled: boolean;
@@ -208,6 +278,7 @@ export interface LayerEffectsConfig {
     brightness: number;
     color: string;
     seed: number;
+    loop?: EffectLoopConfig;
   };
   vortexSwirl: {
     enabled: boolean;
@@ -215,6 +286,7 @@ export interface LayerEffectsConfig {
     radius: number;
     centerX: number;
     centerY: number;
+    loop?: EffectLoopConfig;
   };
   waveDistort: {
     enabled: boolean;
@@ -222,6 +294,7 @@ export interface LayerEffectsConfig {
     frequency: number;
     phase: number;
     axis: 'horizontal' | 'vertical' | 'both';
+    loop?: EffectLoopConfig;
   };
   heatWave: {
     enabled: boolean;
@@ -229,12 +302,14 @@ export interface LayerEffectsConfig {
     frequency: number;
     turbulence: number;
     seed: number;
+    loop?: EffectLoopConfig;
   };
   frostedGlass: {
     enabled: boolean;
     amount: number;
     scale: number;
     seed: number;
+    loop?: EffectLoopConfig;
   };
   gradientOverlay: {
     enabled: boolean;
@@ -243,11 +318,158 @@ export interface LayerEffectsConfig {
     angle: number;
     opacity: number;
     blendMode: 'source-atop' | 'multiply' | 'screen' | 'overlay';
+    loop?: EffectLoopConfig;
+  };
+  kaiokenAura: {
+    enabled: boolean;
+    outerColor: string;
+    innerColor: string;
+    spread: number;
+    turbulence: number;
+    intensity: number;
+    particles: number;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  roseFlameAura: {
+    enabled: boolean;
+    color: string;
+    haloColor: string;
+    height: number;
+    detail: number;
+    intensity: number;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  ultraInstinctAura: {
+    enabled: boolean;
+    coreColor: string;
+    energyColor: string;
+    outerColor: string;
+    spread: number;
+    intensity: number;
+    particles: number;
+    darkSparks: boolean;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  glitchRgbBlocks: {
+    enabled: boolean;
+    intensity: number;
+    blockSize: number;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  prismRefraction: {
+    enabled: boolean;
+    spread: number;
+    angle: number;
+    opacity: number;
+    loop?: EffectLoopConfig;
+  };
+  mirrorEcho: {
+    enabled: boolean;
+    copies: number;
+    offsetX: number;
+    offsetY: number;
+    opacity: number;
+    tintColor: string;
+    loop?: EffectLoopConfig;
+  };
+  neonEdgeTrace: {
+    enabled: boolean;
+    color: string;
+    thickness: number;
+    glow: number;
+    loop?: EffectLoopConfig;
+  };
+  vignetteDramatic: {
+    enabled: boolean;
+    intensity: number;
+    radius: number;
+    color: string;
+    loop?: EffectLoopConfig;
+  };
+  filmGrainCinema: {
+    enabled: boolean;
+    amount: number;
+    warmth: number;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  sepiaVintage: {
+    enabled: boolean;
+    intensity: number;
+    fade: number;
+    loop?: EffectLoopConfig;
+  };
+  thermalVision: {
+    enabled: boolean;
+    intensity: number;
+    shift: number;
+    loop?: EffectLoopConfig;
+  };
+  negativeInvert: {
+    enabled: boolean;
+    intensity: number;
+    solarize: number;
+    loop?: EffectLoopConfig;
+  };
+  rainStreaks: {
+    enabled: boolean;
+    count: number;
+    angle: number;
+    opacity: number;
+    color: string;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  snowfallSoft: {
+    enabled: boolean;
+    count: number;
+    size: number;
+    opacity: number;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  godRays: {
+    enabled: boolean;
+    intensity: number;
+    angle: number;
+    color: string;
+    spread: number;
+    loop?: EffectLoopConfig;
+  };
+  watercolorEdge: {
+    enabled: boolean;
+    bleed: number;
+    darkness: number;
+    seed: number;
+    loop?: EffectLoopConfig;
+  };
+  goldFoil: {
+    enabled: boolean;
+    shine: number;
+    contrast: number;
+    hue: number;
+    loop?: EffectLoopConfig;
+  };
+  kaleidoMirror: {
+    enabled: boolean;
+    segments: number;
+    rotation: number;
+    mix: number;
+    loop?: EffectLoopConfig;
   };
 }
 
 export type BrushStyle =
   | 'gpen'
+  | 'dbz-hair-spike'
+  | 'aura-kaioken-mist'
+  | 'aura-rose-flame'
+  | 'aura-ultra-instinct'
+  | 'aura-cosmic-particles'
   | 'pencil'
   | 'mechanical'
   | 'marker'
@@ -257,6 +479,16 @@ export type BrushStyle =
   | 'ink'
   | 'charcoal'
   | 'spray'
+  | 'sakura-petals'
+  | 'chain-links'
+  | 'manga-speed-brush'
+  | 'anime-cloud-puff'
+  | 'neon-laser-double'
+  | 'oil-pastel-textured'
+  | 'stipple-engraving'
+  | 'wet-ink-bleed'
+  | 'ribbon-fold-brush'
+  | 'glitter-shimmer'
   | (string & {});
 
 export interface CustomBrush {
@@ -340,11 +572,39 @@ export interface CanvasElement {
   isEraser?: boolean;
 }
 
+export type LayerObjectMotionMode =
+  | 'none'
+  | 'vertical'
+  | 'horizontal'
+  | 'circle'
+  | 'figure8'
+  | 'rotate'
+  | 'swing';
+
+export interface LayerObjectMotionLoop {
+  enabled: boolean;
+  mode: LayerObjectMotionMode;
+  amplitudeX: number;
+  amplitudeY: number;
+  rotateAngle: number;
+  speed: number;
+}
+
+export interface LayerLiveTransform {
+  offsetX: number;
+  offsetY: number;
+  rotation: number;
+  scale: number;
+  motionLoop: LayerObjectMotionLoop;
+}
+
 export interface LayerMeta {
   id: string;
   name: string;
   visible: boolean;
   opacity: number;
+  liveEffects?: LayerEffectsConfig | null;
+  liveTransform?: LayerLiveTransform | null;
 }
 
 export interface Frame {

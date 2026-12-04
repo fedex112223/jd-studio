@@ -8,7 +8,13 @@ import {
   Pin, PinOff, RotateCcw, RotateCw, Lightbulb, Spline, Trash2, Expand, Minimize2, Wind, Sparkles, PaintRoller,
   Grid3x3, PersonStanding, Shell, Waves, Infinity as InfinityIcon, Activity, Zap, ZoomIn, ZoomOut,
   FlipHorizontal2, Image as ImageIcon, Video, Music, Compass, Droplet, Contrast, ArrowLeftRight, Type,
-  BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan, Box, SunMedium
+  Grid, Monitor,
+  BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan, Box, SunMedium,
+  Move, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Layers, Eye, EyeOff,
+  Ghost, Orbit, Table2, TrendingUp, Palette, Maximize, Disc,
+  SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
+  SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
+  ShieldAlert, Award, Moon
 } from 'lucide-react';
 import {
   AnimationStyleId,
@@ -29,6 +35,8 @@ import {
   GradientMode,
   GuideOverlayType,
   LayerEffectsConfig,
+  LayerLiveTransform,
+  LayerObjectMotionMode,
   LiquifyMode,
   MarqueeShape,
   MaterialCategory,
@@ -133,14 +141,105 @@ import {
   stepCelShadeStroke,
 } from '../utils/proAnimationTools';
 import {
+  appendPingPongFrames,
+  applyDopeSheetAllHold,
+  applyDopeSheetHoldFrame,
+  ArcTrackerSession,
+  AutoOutlineMode,
+  AutoOutlineSession,
+  bakeAutoOutlineSession,
+  bakeChromaKeySession,
+  bakeHalftoneBrushSession,
+  bakeRecolorSingleFrame,
+  bakeSquashStretchSession,
+  ChromaKeySession,
+  cleanLayerVectorElements,
+  clearHalftoneBrushSession,
+  computeLayerArcPath,
+  createArcTrackerSession,
+  createAutoOutlineSession,
+  createChromaKeySession,
+  createHalftoneBrushSession,
+  createRecolorSession,
+  createShiftTraceSession,
+  createSquashStretchSession,
+  EasingPresetId,
+  fillHalftoneWholeLayer,
+  generateBezierEasedFrames,
+  getEasingPresetHandles,
+  HalftoneBrushSession,
+  HalftonePatternKind,
+  KeyframeEasingSession,
+  pickChromaColorFromCanvas,
+  pickRecolorSourceAtPoint,
+  RecolorSession,
+  refreshHalftonePattern,
+  renderAutoOutlinePreview,
+  renderChromaKeyPreview,
+  renderRecolorPreview,
+  renderSquashStretchPreview,
+  reverseTimelineFrames,
+  ShiftTraceSession,
+  SquashPivot,
+  SquashStretchSession,
+  stepHalftoneBrushStroke,
+} from '../utils/modernProTools';
+import {
+  applyBatchFrameOperation,
+  applyBpmBeatHoldsToFrames,
+  applyColorTintToLayerElements,
+  bakeCutoutRectSession,
+  bakeDefringeSession,
+  bakeGroundShadowSession,
+  bakeMotionSmearSession,
+  bakeSfxStampElement,
+  bakeSkyBgSession,
+  BatchFrameOp,
+  blendLastFramesIntoFirst,
+  ColorHarmonyMode,
+  computeColorHarmonySwatches,
+  computeFramesPerBeat,
+  createCustomGhostSession,
+  createCutoutRectSession,
+  createDefringeSession,
+  createGroundShadowSession,
+  createMotionSmearSession,
+  createSkyBgSession,
+  createSplitWipeSession,
+  CustomGhostSession,
+  CutoutRectSession,
+  DefringeSession,
+  flattenVisibleLayersInFrames,
+  generateCameraShakeKeyframes,
+  getSkyBgDefaults,
+  GroundShadowSession,
+  LoopSeamConfig,
+  mergeLayerDownInFrames,
+  MotionSmearSession,
+  QuickLayerTransformOp,
+  renderCutoutRectPreview,
+  renderDefringePreview,
+  renderGroundShadowPreview,
+  renderMotionSmearPreview,
+  renderSkyBgPreview,
+  SFX_PRESET_LABELS,
+  SfxStampConfig,
+  SkyBgPreset,
+  SkyBgSession,
+  SplitWipeSession,
+  transformLayerElements,
+} from '../utils/superProTools';
+import {
   bakePuppetToCanvas,
   captureLayerPuppetMesh,
   findNearestBone,
   PuppetMeshData,
 } from '../utils/bonePuppet';
 import {
+  computeLayerElementsBounds,
   copyFromActiveLayer,
   createEraseMaskElement,
+  evaluateLayerLiveTransform,
   exportAnimationWebM,
   exportFramePng,
   exportSpriteSheetPng,
@@ -163,8 +262,14 @@ import {
 import {
   applyEffectsToFrame,
   bakeEffectsSession,
+  clearEffectsSessionLoopBank,
+  clearLiveLayerEffectsCache,
+  createDefaultLayerLiveTransform,
   createEffectsSession,
   EffectsSession,
+  getEffectsSessionLoopFrame,
+  hasAnyEnabledEffect,
+  hasAnyLoopingEffect,
   renderEffectsPreview,
 } from '../utils/layerEffects';
 import {
@@ -207,10 +312,51 @@ import {
   TransformMode,
   TransformSession,
 } from '../utils/transformMesh';
+import { BrushStrokePreview } from './BrushStrokePreview';
 import { EffectsPanel } from './EffectsPanel';
 import { GearMenuModal } from './GearMenuModal';
 import { MaterialsModal } from './MaterialsModal';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
+
+interface HistorySnapshot {
+  frames: Frame[];
+  layers: Project['layers'];
+  paperColor: string;
+  fps: number;
+  width: number;
+  height: number;
+  mode?: ProjectMode;
+  audio?: ProjectAudioConfig | null;
+  cameraEnabled?: boolean;
+  cameraKeyframes?: CameraKeyframe[];
+  stylePresetId?: AnimationStyleId;
+  guideOverlay?: GuideOverlayType;
+  onionSkinConfig?: OnionSkinConfig;
+  currentFrameIndex: number;
+  activeLayerId: string;
+}
+
+const createHistorySnapshot = (
+  proj: Project,
+  frameIdx: number,
+  layerId: string
+): HistorySnapshot => ({
+  frames: proj.frames,
+  layers: proj.layers,
+  paperColor: proj.paperColor,
+  fps: proj.fps,
+  width: proj.width,
+  height: proj.height,
+  mode: proj.mode,
+  audio: proj.audio,
+  cameraEnabled: proj.cameraEnabled,
+  cameraKeyframes: proj.cameraKeyframes,
+  stylePresetId: proj.stylePresetId,
+  guideOverlay: proj.guideOverlay,
+  onionSkinConfig: proj.onionSkinConfig,
+  currentFrameIndex: Math.max(0, Math.min(frameIdx, Math.max(0, proj.frames.length - 1))),
+  activeLayerId: layerId,
+});
 
 const MATERIALS_STORAGE_KEY = 'animatestudio_materials_v1';
 const FLOATING_UI_STORAGE_KEY = 'animatestudio_floating_ui_v1';
@@ -291,11 +437,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   } | null>(null);
   const [marchingAntsOffset, setMarchingAntsOffset] = useState<number>(0);
 
-  const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'brush' | 'view'>('none');
+  const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'brush' | 'view' | 'layers'>('none');
 
-  // Undo / Redo history
-  const [history, setHistory] = useState<Frame[][]>([project.frames]);
+  // Undo / Redo history (full project snapshots covering every action)
+  const [history, setHistory] = useState<HistorySnapshot[]>(() => [
+    createHistorySnapshot(
+      project,
+      0,
+      project.layers[project.layers.length - 1]?.id || project.layers[0]?.id || 'layer-1'
+    ),
+  ]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
+  const historyRef = useRef<HistorySnapshot[]>(history);
+  historyRef.current = history;
+  const historyIndexRef = useRef<number>(historyIndex);
+  historyIndexRef.current = historyIndex;
 
   // Viewport Transform
   const MIN_ZOOM = 0.15;
@@ -518,6 +674,111 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [celShadeEraser, setCelShadeEraser] = useState<boolean>(false);
   const celShadeLastPtRef = useRef<Point | null>(null);
 
+  // 12. 10 Modern Pro Animation Tools
+  const [shiftTraceSession, setShiftTraceSession] = useState<ShiftTraceSession | null>(null);
+  const [shiftTracePinned, setShiftTracePinned] = useState<boolean>(false);
+  const [shiftTraceTick, setShiftTraceTick] = useState<number>(0);
+  const shiftDragLastRef = useRef<Point | null>(null);
+
+  const [arcTrackerSession, setArcTrackerSession] = useState<ArcTrackerSession | null>(null);
+  const [arcTrackerPinned, setArcTrackerPinned] = useState<boolean>(false);
+  const [arcTrackerTick, setArcTrackerTick] = useState<number>(0);
+
+  const [vectorCleanEps, setVectorCleanEps] = useState<number>(3.0);
+  const [vectorCleanSmooth, setVectorCleanSmooth] = useState<number>(2);
+  const [vectorCleanTaper, setVectorCleanTaper] = useState<boolean>(true);
+  const [vectorCleanRadius, setVectorCleanRadius] = useState<number>(46);
+  const [vectorCleanCursor, setVectorCleanCursor] = useState<Point | null>(null);
+
+  const [easingSession, setEasingSession] = useState<KeyframeEasingSession>({
+    p1x: 0.42,
+    p1y: 0,
+    p2x: 0.58,
+    p2y: 1,
+    count: 3,
+    preset: 'easeInOut',
+  });
+
+  const [chromaKeySession, setChromaKeySession] = useState<ChromaKeySession | null>(null);
+  const [chromaKeyTick, setChromaKeyTick] = useState<number>(0);
+
+  const [autoOutlineSession, setAutoOutlineSession] = useState<AutoOutlineSession | null>(null);
+  const [autoOutlineTick, setAutoOutlineTick] = useState<number>(0);
+
+  const [recolorSession, setRecolorSession] = useState<RecolorSession | null>(null);
+  const [recolorTick, setRecolorTick] = useState<number>(0);
+
+  const [squashStretchSession, setSquashStretchSession] = useState<SquashStretchSession | null>(null);
+  const [squashStretchTick, setSquashStretchTick] = useState<number>(0);
+  const squashDragStartRef = useRef<{ pt: Point; startAmount: number } | null>(null);
+
+  const [halftoneSession, setHalftoneSession] = useState<HalftoneBrushSession | null>(null);
+  const [halftoneCursor, setHalftoneCursor] = useState<Point | null>(null);
+  const [halftoneTick, setHalftoneTick] = useState<number>(0);
+  const [halftoneEraser, setHalftoneEraser] = useState<boolean>(false);
+  const halftoneLastPtRef = useRef<Point | null>(null);
+
+  // 15 New Super Pro Tools State
+  const [customGhostSession, setCustomGhostSession] = useState<CustomGhostSession | null>(null);
+  const [customGhostTick, setCustomGhostTick] = useState<number>(0);
+
+  const [splitWipeSession, setSplitWipeSession] = useState<SplitWipeSession | null>(null);
+  const [splitWipeTick, setSplitWipeTick] = useState<number>(0);
+  const splitWipeDraggingRef = useRef<boolean>(false);
+
+  const [cutoutRectSession, setCutoutRectSession] = useState<CutoutRectSession | null>(null);
+  const [cutoutRectTick, setCutoutRectTick] = useState<number>(0);
+  const cutoutStartRef = useRef<Point | null>(null);
+
+  const [quickTransformAllFrames, setQuickTransformAllFrames] = useState<boolean>(false);
+
+  const [groundShadowSession, setGroundShadowSession] = useState<GroundShadowSession | null>(null);
+  const [groundShadowTick, setGroundShadowTick] = useState<number>(0);
+
+  const [motionSmearSession, setMotionSmearSession] = useState<MotionSmearSession | null>(null);
+  const [motionSmearTick, setMotionSmearTick] = useState<number>(0);
+  const smearDraggingRef = useRef<boolean>(false);
+
+  const [shakeIntensity, setShakeIntensity] = useState<number>(22);
+  const [shakeDuration, setShakeDuration] = useState<number>(6);
+  const [shakeStyle, setShakeStyle] = useState<'impact' | 'rumble' | 'vertical-slam'>('impact');
+
+  const [bpmValue, setBpmValue] = useState<number>(120);
+  const bpmTapTimesRef = useRef<number[]>([]);
+
+  const [harmonyMode, setHarmonyMode] = useState<ColorHarmonyMode>('complementary');
+  const [harmonyTintStrength, setHarmonyTintStrength] = useState<number>(0.65);
+
+  const [batchStartFrame, setBatchStartFrame] = useState<number>(0);
+  const [batchEndFrame, setBatchEndFrame] = useState<number>(0);
+  const [batchOp, setBatchOp] = useState<BatchFrameOp>('shift');
+  const [batchDx, setBatchDx] = useState<number>(12);
+  const [batchDy, setBatchDy] = useState<number>(0);
+  const [batchScale, setBatchScale] = useState<number>(1.05);
+
+  const [sfxConfig, setSfxConfig] = useState<SfxStampConfig>({
+    text: '¡BAM!',
+    fillColor: '#facc15',
+    outlineColor: '#0f172a',
+    burstColor: '#ef4444',
+    showBurst: true,
+    scale: 1,
+    rotationDeg: -8,
+  });
+  const [sfxCursor, setSfxCursor] = useState<Point | null>(null);
+
+  const [skyBgSession, setSkyBgSession] = useState<SkyBgSession | null>(null);
+  const [skyBgTick, setSkyBgTick] = useState<number>(0);
+
+  const [defringeSession, setDefringeSession] = useState<DefringeSession | null>(null);
+  const [defringeTick, setDefringeTick] = useState<number>(0);
+
+  const [loopSeamConfig, setLoopSeamConfig] = useState<LoopSeamConfig>({
+    showFirstFrameGhost: true,
+    ghostOpacity: 0.34,
+    blendCount: 3,
+  });
+
   // Materials Library
   const [materials, setMaterials] = useState<MaterialItem[]>(() => {
     try {
@@ -571,12 +832,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [lightCustomFrames, setLightCustomFrames] = useState<number[]>([]);
   const [lightScopeOpen, setLightScopeOpen] = useState<boolean>(false);
 
-  // Layer Effects Panel State
+  // Layer Effects Panel State & Real-Time Loops
   const [effectsSession, setEffectsSession] = useState<EffectsSession | null>(null);
   const [effectsTick, setEffectsTick] = useState<number>(0);
   const [fxScopeMode, setFxScopeMode] = useState<FrameScopeMode>('current');
   const [fxScopeCount, setFxScopeCount] = useState<number>(3);
   const [fxCustomFrames, setFxCustomFrames] = useState<number[]>([]);
+  const liveTimeSecRef = useRef<number>(0);
+  const renderCompositeNowRef = useRef<((timeSecOverride?: number) => void) | null>(null);
+  const [effectsLoopPaused, setEffectsLoopPaused] = useState<boolean>(false);
+
+  // Move Object Tool State (Mover Objeto / Rotar / Bucle Automático)
+  const [moveObjectHandle, setMoveObjectHandle] = useState<'move' | 'rotate' | null>(null);
+  const moveObjectHandleRef = useRef<'move' | 'rotate' | null>(null);
+  const moveObjectLastPtRef = useRef<Point | null>(null);
+  const moveRepeatTimerRef = useRef<number | null>(null);
+  const moveRepeatMovedRef = useRef<boolean>(false);
+  const [moveObjectPanelExpanded, setMoveObjectPanelExpanded] = useState<boolean>(true);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const activeLayerIdRef = useRef(activeLayerId);
+  activeLayerIdRef.current = activeLayerId;
+  const currentFrameIndexRef = useRef(currentFrameIndex);
+  currentFrameIndexRef.current = currentFrameIndex;
 
   // Auto-Fill Tool State (Relleno Automático)
   const [autoFillSession, setAutoFillSession] = useState<AutoFillSession | null>(null);
@@ -747,6 +1025,64 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     return () => clearInterval(timer);
   }, [selection]);
 
+  const hasAnyLiveLoopActive = useMemo(() => {
+    const layerHasLoop = project.layers.some(
+      (l) =>
+        l.visible &&
+        (hasAnyLoopingEffect(l.liveEffects) ||
+          (Boolean(l.liveTransform?.motionLoop?.enabled) &&
+            l.liveTransform?.motionLoop?.mode !== 'none'))
+    );
+    const sessionHasLoop =
+      selectedTool === 'effects' &&
+      effectsSession !== null &&
+      hasAnyLoopingEffect(effectsSession.config) &&
+      !effectsLoopPaused;
+    return layerHasLoop || sessionHasLoop;
+  }, [project.layers, selectedTool, effectsSession, effectsLoopPaused]);
+
+  // Imperative 0-re-render RAF loop with adaptive mobile touch/CPU pacing
+  useEffect(() => {
+    if (!hasAnyLiveLoopActive) return;
+    let rafId = 0;
+    let lastTick = performance.now();
+    let adaptiveDelayMs = 32;
+    const startMs = lastTick - liveTimeSecRef.current * 1000;
+
+    const tick = (now: number) => {
+      const interactionSlowdown =
+        isDrawingRef.current || Boolean(gestureRef.current?.active) ? 68 : 0;
+      const targetInterval = Math.max(adaptiveDelayMs, interactionSlowdown);
+
+      if (now - lastTick >= targetInterval) {
+        lastTick = now;
+        const nextT = (now - startMs) / 1000;
+        liveTimeSecRef.current = nextT;
+        const t0 = performance.now();
+        renderCompositeNowRef.current?.(nextT);
+        const drawMs = performance.now() - t0;
+        // If frame warm-up took work, yield breathing room to UI/touch thread; once in RAM (< 12ms), run smooth 30fps
+        adaptiveDelayMs =
+          drawMs > 16 ? Math.min(95, Math.max(32, drawMs * 1.65)) : 32;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [hasAnyLiveLoopActive]);
+
+  useEffect(() => {
+    if (!effectsSession) {
+      clearEffectsSessionLoopBank();
+    }
+  }, [effectsSession]);
+
+  useEffect(() => {
+    return () => {
+      clearLiveLayerEffectsCache();
+    };
+  }, [project.id]);
+
   useEffect(() => {
     if (currentFrameIndex >= project.frames.length) {
       setCurrentFrameIndex(Math.max(0, project.frames.length - 1));
@@ -780,7 +1116,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       effectsSession ||
       smartLightSession ||
       autoFillSession ||
-      gradientSession;
+      gradientSession ||
+      chromaKeySession ||
+      autoOutlineSession ||
+      recolorSession ||
+      squashStretchSession ||
+      halftoneSession ||
+      cutoutRectSession ||
+      groundShadowSession ||
+      motionSmearSession ||
+      skyBgSession ||
+      defringeSession;
 
     if (hasStaleSession) {
       setTransformSession(null);
@@ -798,6 +1144,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setSmartLightSession(null);
       setAutoFillSession(null);
       setGradientSession(null);
+      setChromaKeySession(null);
+      setAutoOutlineSession(null);
+      setRecolorSession(null);
+      setSquashStretchSession(null);
+      setHalftoneSession(null);
+      setHalftoneCursor(null);
+      setCutoutRectSession(null);
+      setGroundShadowSession(null);
+      setMotionSmearSession(null);
+      setSkyBgSession(null);
+      setDefringeSession(null);
       if (
         selectedTool === 'transform' ||
         selectedTool === 'mesh-warp' ||
@@ -809,10 +1166,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         selectedTool === 'effects' ||
         selectedTool === 'smart-light' ||
         selectedTool === 'auto-fill' ||
-        selectedTool === 'gradient'
+        selectedTool === 'gradient' ||
+        selectedTool === 'chroma-key' ||
+        selectedTool === 'auto-rim-outline' ||
+        selectedTool === 'palette-recolor' ||
+        selectedTool === 'squash-stretch' ||
+        selectedTool === 'halftone-shader' ||
+        selectedTool === 'smart-cutout-rect' ||
+        selectedTool === 'auto-shadow-drop' ||
+        selectedTool === 'motion-smear' ||
+        selectedTool === 'background-sky-gen' ||
+        selectedTool === 'pixel-clean-defringe'
       ) {
         setSelectedTool('pencil');
       }
+    }
+    if (arcTrackerSession && arcTrackerSession.mode === 'auto') {
+      setArcTrackerSession((prev) =>
+        prev ? { ...prev, points: computeLayerArcPath(projectRef.current, activeLayerId) } : null
+      );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentFrameIndex, activeLayerId]);
@@ -1072,21 +1444,56 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     return out;
   };
 
-  // Render composite canvas
+  // Render composite canvas (supports imperative RAF ticks without React re-renders)
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const drawCompositeFrame = (timeSecOverride?: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-    const showPuppet = selectedTool === 'bone-puppet' && !isPlaying;
-    const showBodyMotion = selectedTool === 'body-motion' && !isPlaying && bodyRig !== null;
-    const showMeshWarp = selectedTool === 'mesh-warp' && !isPlaying && meshWarpSession !== null;
-    const showTransform = selectedTool === 'transform' && !isPlaying && transformSession !== null;
-    const showMotion = selectedTool === 'motion-path' && !isPlaying && motionPath !== null;
-    const showSmartLight = selectedTool === 'smart-light' && !isPlaying && smartLightSession !== null;
-    const showEffects = selectedTool === 'effects' && !isPlaying && effectsSession !== null;
-    const showAutoFill = selectedTool === 'auto-fill' && !isPlaying && autoFillSession !== null;
+      const tSec = timeSecOverride ?? liveTimeSecRef.current;
+      const showPuppet = selectedTool === 'bone-puppet' && !isPlaying;
+      const showBodyMotion = selectedTool === 'body-motion' && !isPlaying && bodyRig !== null;
+      const showMeshWarp = selectedTool === 'mesh-warp' && !isPlaying && meshWarpSession !== null;
+      const showTransform = selectedTool === 'transform' && !isPlaying && transformSession !== null;
+      const showMotion = selectedTool === 'motion-path' && !isPlaying && motionPath !== null;
+      const showSmartLight = selectedTool === 'smart-light' && !isPlaying && smartLightSession !== null;
+      const showEffects = selectedTool === 'effects' && !isPlaying && effectsSession !== null;
+      const showAutoFill = selectedTool === 'auto-fill' && !isPlaying && autoFillSession !== null;
+
+      if (
+        showEffects &&
+        effectsSession &&
+        hasAnyLoopingEffect(effectsSession.config) &&
+        !effectsLoopPaused
+      ) {
+        getEffectsSessionLoopFrame(effectsSession, tSec);
+      }
+
+      let moveObjectOverlay: Parameters<typeof renderCompositeCanvas>[3]['moveObjectOverlay'] = null;
+      if (selectedTool === 'move-object' && !isPlaying) {
+        const currLayer = project.layers.find((l) => l.id === activeLayerId);
+        const currLayerEls = (project.frames[currentFrameIndex]?.elements || []).filter(
+          (el) => el.layerId === activeLayerId
+        );
+        const bounds = computeLayerElementsBounds(project.width, project.height, currLayerEls) || {
+          x: project.width * 0.25,
+          y: project.height * 0.25,
+          width: project.width * 0.5,
+          height: project.height * 0.5,
+        };
+        const lt = currLayer?.liveTransform || createDefaultLayerLiveTransform();
+        moveObjectOverlay = {
+          bounds,
+          evalTransform: evaluateLayerLiveTransform(lt, tSec),
+          loopEnabled: Boolean(lt.motionLoop?.enabled),
+          loopMode: lt.motionLoop?.mode || 'none',
+          amplitudeX: lt.motionLoop?.amplitudeX ?? 32,
+          amplitudeY: lt.motionLoop?.amplitudeY ?? 36,
+          activeHandle: moveObjectHandle,
+        };
+      }
 
     const extraActiveStrokes =
       selectedTool === 'symmetry' && activeStroke && activeStroke.points.length > 0
@@ -1248,7 +1655,77 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         selectedTool === 'cel-shade' && !isPlaying ? celShadeSession : null,
       celShadeCursor:
         selectedTool === 'cel-shade' && !isPlaying ? celShadeCursor : null,
+      liveTimeSec: tSec,
+      liveFast: true,
+      moveObjectOverlay,
+      modernLayerOverride:
+        !isPlaying
+          ? selectedTool === 'chroma-key' && chromaKeySession
+            ? { layerId: chromaKeySession.layerId, canvas: chromaKeySession.outputCanvas }
+            : selectedTool === 'auto-rim-outline' && autoOutlineSession
+            ? { layerId: autoOutlineSession.layerId, canvas: autoOutlineSession.outputCanvas }
+            : selectedTool === 'palette-recolor' && recolorSession
+            ? { layerId: recolorSession.layerId, canvas: recolorSession.outputCanvas }
+            : selectedTool === 'squash-stretch' && squashStretchSession
+            ? { layerId: squashStretchSession.layerId, canvas: squashStretchSession.outputCanvas }
+            : selectedTool === 'halftone-shader' && halftoneSession
+            ? { layerId: halftoneSession.layerId, canvas: halftoneSession.outputCanvas }
+            : selectedTool === 'smart-cutout-rect' && cutoutRectSession
+            ? { layerId: cutoutRectSession.layerId, canvas: cutoutRectSession.outputCanvas }
+            : selectedTool === 'auto-shadow-drop' && groundShadowSession
+            ? { layerId: groundShadowSession.layerId, canvas: groundShadowSession.outputCanvas }
+            : selectedTool === 'motion-smear' && motionSmearSession
+            ? { layerId: motionSmearSession.layerId, canvas: motionSmearSession.outputCanvas }
+            : selectedTool === 'background-sky-gen' && skyBgSession
+            ? { layerId: skyBgSession.layerId, canvas: skyBgSession.outputCanvas }
+            : selectedTool === 'pixel-clean-defringe' && defringeSession
+            ? { layerId: defringeSession.layerId, canvas: defringeSession.outputCanvas }
+            : null
+          : null,
+      shiftTraceSession:
+        !isPlaying && (selectedTool === 'frame-shift' || shiftTracePinned)
+          ? shiftTraceSession
+          : null,
+      shiftTraceActive: selectedTool === 'frame-shift',
+      arcTrackerSession:
+        !isPlaying && (selectedTool === 'arc-tracker' || arcTrackerPinned)
+          ? arcTrackerSession
+          : null,
+      squashStretchSession:
+        !isPlaying && selectedTool === 'squash-stretch' ? squashStretchSession : null,
+      halftoneCursor:
+        !isPlaying && selectedTool === 'halftone-shader' ? halftoneCursor : null,
+      halftoneBrushRadius: halftoneSession?.brushRadius,
+      vectorCleanCursor:
+        !isPlaying && selectedTool === 'magic-vector-clean' ? vectorCleanCursor : null,
+      vectorCleanRadius:
+        selectedTool === 'magic-vector-clean' ? vectorCleanRadius : undefined,
+      customGhostSession:
+        !isPlaying && (selectedTool === 'frame-onion-custom' || customGhostSession?.pinned)
+          ? customGhostSession
+          : null,
+      splitWipeSession:
+        !isPlaying && selectedTool === 'split-wipe-compare' ? splitWipeSession : null,
+      cutoutRectSession:
+        !isPlaying && selectedTool === 'smart-cutout-rect' ? cutoutRectSession : null,
+      motionSmearSession:
+        !isPlaying && selectedTool === 'motion-smear' ? motionSmearSession : null,
+      sfxStampOverlay:
+        !isPlaying && selectedTool === 'speech-sfx-stamp' && sfxCursor
+          ? { cursor: sfxCursor, config: sfxConfig }
+          : null,
+      loopSeamConfig:
+        !isPlaying && selectedTool === 'loop-seam-helper' ? loopSeamConfig : null,
     });
+    };
+
+    renderCompositeNowRef.current = drawCompositeFrame;
+    drawCompositeFrame(liveTimeSecRef.current);
+    return () => {
+      if (renderCompositeNowRef.current === drawCompositeFrame) {
+        renderCompositeNowRef.current = null;
+      }
+    };
   }, [
     isDrawingOnly,
     project.width,
@@ -1342,38 +1819,201 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     celShadeSession,
     celShadeCursor,
     celShadeTick,
+    shiftTraceSession,
+    shiftTracePinned,
+    shiftTraceTick,
+    arcTrackerSession,
+    arcTrackerPinned,
+    arcTrackerTick,
+    vectorCleanCursor,
+    vectorCleanRadius,
+    chromaKeySession,
+    chromaKeyTick,
+    autoOutlineSession,
+    autoOutlineTick,
+    recolorSession,
+    recolorTick,
+    squashStretchSession,
+    squashStretchTick,
+    halftoneSession,
+    halftoneCursor,
+    halftoneTick,
+    customGhostSession,
+    customGhostTick,
+    splitWipeSession,
+    splitWipeTick,
+    cutoutRectSession,
+    cutoutRectTick,
+    groundShadowSession,
+    groundShadowTick,
+    motionSmearSession,
+    motionSmearTick,
+    sfxCursor,
+    sfxConfig,
+    skyBgSession,
+    skyBgTick,
+    defringeSession,
+    defringeTick,
+    loopSeamConfig,
+    effectsLoopPaused,
+    activeLayerId,
+    moveObjectHandle,
   ]);
 
+  const pushHistorySnapshot = (
+    proj: Project,
+    frameIdx: number = currentFrameIndexRef.current,
+    layerId: string = activeLayerIdRef.current
+  ) => {
+    const snap = createHistorySnapshot(proj, frameIdx, layerId);
+    const sliced = historyRef.current.slice(0, historyIndexRef.current + 1);
+    const nextHist = [...sliced, snap].slice(-60);
+    const nextIdx = nextHist.length - 1;
+    historyRef.current = nextHist;
+    historyIndexRef.current = nextIdx;
+    setHistory(nextHist);
+    setHistoryIndex(nextIdx);
+  };
+
+  const commitProjectChange = (
+    updatedProj: Project,
+    opts?: { frameIndex?: number; activeLayerId?: string }
+  ) => {
+    const nextFrameIdx = opts?.frameIndex ?? currentFrameIndexRef.current;
+    const nextLayerId = opts?.activeLayerId ?? activeLayerIdRef.current;
+    projectRef.current = updatedProj;
+    if (opts?.frameIndex !== undefined) {
+      currentFrameIndexRef.current = opts.frameIndex;
+      setCurrentFrameIndex(opts.frameIndex);
+    }
+    if (opts?.activeLayerId !== undefined) {
+      activeLayerIdRef.current = opts.activeLayerId;
+      setActiveLayerId(opts.activeLayerId);
+    }
+    onUpdateProject(updatedProj);
+    pushHistorySnapshot(updatedProj, nextFrameIdx, nextLayerId);
+  };
+
+  const commitLiveStateSnapshot = () => {
+    const latest = projectRef.current;
+    const curSnap = historyRef.current[historyIndexRef.current];
+    if (
+      curSnap &&
+      curSnap.layers === latest.layers &&
+      curSnap.frames === latest.frames &&
+      curSnap.paperColor === latest.paperColor &&
+      curSnap.fps === latest.fps &&
+      curSnap.width === latest.width &&
+      curSnap.height === latest.height &&
+      curSnap.cameraKeyframes === latest.cameraKeyframes &&
+      curSnap.cameraEnabled === latest.cameraEnabled
+    ) {
+      return;
+    }
+    pushHistorySnapshot(latest, currentFrameIndexRef.current, activeLayerIdRef.current);
+  };
+
   const commitFrames = (newFrames: Frame[]) => {
+    const latest = projectRef.current;
     const updatedProj: Project = {
-      ...project,
+      ...latest,
       frames: newFrames,
       updatedAt: Date.now(),
     };
-    onUpdateProject(updatedProj);
-    const sliced = history.slice(0, historyIndex + 1);
-    const nextHist = [...sliced, newFrames].slice(-40);
-    setHistory(nextHist);
-    setHistoryIndex(nextHist.length - 1);
+    commitProjectChange(updatedProj);
+  };
+
+  const applyHistorySnapshot = (snap: HistorySnapshot, targetIdx: number) => {
+    const latest = projectRef.current;
+    const layerStillExists = snap.layers.some((l) => l.id === snap.activeLayerId);
+    const fallbackLayerId =
+      snap.layers[snap.layers.length - 1]?.id || snap.layers[0]?.id || 'layer-1';
+    const nextLayerId = layerStillExists ? snap.activeLayerId : fallbackLayerId;
+    const clampedFrameIdx = Math.max(
+      0,
+      Math.min(snap.currentFrameIndex, Math.max(0, snap.frames.length - 1))
+    );
+
+    historyIndexRef.current = targetIdx;
+    setHistoryIndex(targetIdx);
+
+    const restoredProj: Project = {
+      ...latest,
+      frames: snap.frames,
+      layers: snap.layers,
+      paperColor: snap.paperColor,
+      fps: snap.fps,
+      width: snap.width,
+      height: snap.height,
+      mode: snap.mode,
+      audio: snap.audio ?? null,
+      cameraEnabled: snap.cameraEnabled,
+      cameraKeyframes: snap.cameraKeyframes,
+      stylePresetId: snap.stylePresetId,
+      guideOverlay: snap.guideOverlay,
+      onionSkinConfig: snap.onionSkinConfig,
+      updatedAt: Date.now(),
+    };
+
+    projectRef.current = restoredProj;
+    currentFrameIndexRef.current = clampedFrameIdx;
+    activeLayerIdRef.current = nextLayerId;
+
+    onUpdateProject(restoredProj);
+    setCurrentFrameIndex(clampedFrameIdx);
+    setActiveLayerId(nextLayerId);
+    if (snap.onionSkinConfig) setOnionSkinConfig(snap.onionSkinConfig);
+    if (snap.guideOverlay) setGuideOverlay(snap.guideOverlay);
+    if (snap.stylePresetId) setActiveStyleId(snap.stylePresetId);
+
+    setFloatingPasteId(null);
+    setSelection(null);
+    setTransformSession(null);
+    setMeshWarpSession(null);
+    setEffectsSession(null);
+    setSmartLightSession(null);
+    setAutoFillSession(null);
   };
 
   const handleUndo = () => {
-    if (historyIndex > 0) {
-      const prevFrames = history[historyIndex - 1];
-      setHistoryIndex(historyIndex - 1);
-      onUpdateProject({ ...project, frames: prevFrames, updatedAt: Date.now() });
-      setFloatingPasteId(null);
+    if (historyIndexRef.current > 0) {
+      const prevIdx = historyIndexRef.current - 1;
+      applyHistorySnapshot(historyRef.current[prevIdx], prevIdx);
     }
   };
 
   const handleRedo = () => {
-    if (historyIndex < history.length - 1) {
-      const nextFrames = history[historyIndex + 1];
-      setHistoryIndex(historyIndex + 1);
-      onUpdateProject({ ...project, frames: nextFrames, updatedAt: Date.now() });
-      setFloatingPasteId(null);
+    if (historyIndexRef.current < historyRef.current.length - 1) {
+      const nextIdx = historyIndexRef.current + 1;
+      applyHistorySnapshot(historyRef.current[nextIdx], nextIdx);
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleResetView = () => {
     const resetPan = { x: 0, y: 0 };
@@ -1402,6 +2042,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const handleChangeProjectMode = (mode: ProjectMode) => {
+    const latest = projectRef.current;
     if (mode === 'drawing') {
       setIsPlaying(false);
       setMotionPath(null);
@@ -1409,17 +2050,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       if (selectedTool === 'motion-path' || selectedTool === 'auto-fill' || selectedTool === 'camera') {
         setSelectedTool('pencil');
       }
-      const keptFrame = project.frames[currentFrameIndex] || project.frames[0];
+      const keptFrame = latest.frames[currentFrameIndexRef.current] || latest.frames[0];
       const singleFrames = keptFrame
         ? [keptFrame]
         : [{ id: `f-${Date.now()}`, elements: [] }];
-      setCurrentFrameIndex(0);
-      onUpdateProject({ ...project, mode: 'drawing', frames: singleFrames, updatedAt: Date.now() });
-      setHistory([singleFrames]);
-      setHistoryIndex(0);
+      commitProjectChange(
+        { ...latest, mode: 'drawing', frames: singleFrames, updatedAt: Date.now() },
+        { frameIndex: 0 }
+      );
       showToastMsg('Modo Solo Dibujo activado');
     } else {
-      onUpdateProject({ ...project, mode: 'animation', updatedAt: Date.now() });
+      commitProjectChange({ ...latest, mode: 'animation', updatedAt: Date.now() });
       showToastMsg('Modo Animación 2D activado');
     }
   };
@@ -1429,22 +2070,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     try {
       showToastMsg('Analizando audio...');
       const info = await analyzeAudioFile(file);
-      let nextFps = project.fps;
+      const latest = projectRef.current;
+      let nextFps = latest.fps;
       let targetCount = Math.round(info.duration * nextFps);
       if (targetCount > 240) {
-        targetCount = Math.min(240, Math.max(project.frames.length, 120));
+        targetCount = Math.min(240, Math.max(latest.frames.length, 120));
         nextFps = computeTargetFpsForAudio(info.duration, 0, targetCount);
       }
       targetCount = Math.max(2, targetCount);
 
       const nextFrames: Frame[] = Array.from({ length: targetCount }, (_, i) =>
-        project.frames[i]
-          ? project.frames[i]
+        latest.frames[i]
+          ? latest.frames[i]
           : { id: `f-${Date.now()}-${i}`, elements: [] }
       );
 
-      onUpdateProject({
-        ...project,
+      commitProjectChange({
+        ...latest,
         mode: 'animation',
         fps: nextFps,
         frames: nextFrames,
@@ -1456,8 +2098,6 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         },
         updatedAt: Date.now(),
       });
-      setHistory((prev) => [...prev.slice(0, historyIndex + 1), nextFrames].slice(-40));
-      setHistoryIndex((idx) => Math.min(39, idx + 1));
       showToastMsg(
         `Audio "${info.name}" sincronizado · ${targetCount} fot. a ${nextFps} FPS`
       );
@@ -1467,21 +2107,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const handleUpdateAudio = (patch: Partial<ProjectAudioConfig>) => {
-    if (!project.audio) return;
-    onUpdateProject({
-      ...project,
-      audio: { ...project.audio, ...patch },
+    const latest = projectRef.current;
+    if (!latest.audio) return;
+    commitProjectChange({
+      ...latest,
+      audio: { ...latest.audio, ...patch },
       updatedAt: Date.now(),
     });
   };
 
   const handleRemoveAudio = () => {
+    const latest = projectRef.current;
     if (audioElRef.current) {
       audioElRef.current.pause();
       audioElRef.current.src = '';
     }
-    onUpdateProject({
-      ...project,
+    commitProjectChange({
+      ...latest,
       audio: null,
       updatedAt: Date.now(),
     });
@@ -1501,22 +2143,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         ? project.frames[i]
         : { id: `f-${Date.now()}-${i}`, elements: [] }
     );
-    commitFrames(nextFrames);
-    if (currentFrameIndex >= targetCount) {
-      setCurrentFrameIndex(targetCount - 1);
-    }
+    const clampedIdx =
+      currentFrameIndex >= targetCount ? targetCount - 1 : currentFrameIndexRef.current;
+    commitProjectChange(
+      { ...projectRef.current, frames: nextFrames, updatedAt: Date.now() },
+      { frameIndex: clampedIdx }
+    );
     showToastMsg(`Fotogramas ajustados al audio (${targetCount} fot.)`);
   };
 
   const handleFitFpsToAudio = () => {
-    if (!project.audio) return;
+    const latest = projectRef.current;
+    if (!latest.audio) return;
     const targetFps = computeTargetFpsForAudio(
-      project.audio.duration,
-      project.audio.offsetSeconds,
-      project.frames.length
+      latest.audio.duration,
+      latest.audio.offsetSeconds,
+      latest.frames.length
     );
-    onUpdateProject({
-      ...project,
+    commitProjectChange({
+      ...latest,
       fps: targetFps,
       updatedAt: Date.now(),
     });
@@ -1524,37 +2169,47 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   // 2D Camera Keyframe Helpers
-  const upsertCameraKeyframe = (patch: Partial<CameraKeyframe>) => {
-    const base = evaluateCameraAtFrame(project, currentFrameIndex);
+  const upsertCameraKeyframe = (patch: Partial<CameraKeyframe>, commit = true) => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const base = evaluateCameraAtFrame(latest, fIdx);
     const nextKf: CameraKeyframe = {
-      frameIndex: currentFrameIndex,
+      frameIndex: fIdx,
       x: patch.x ?? base.x,
       y: patch.y ?? base.y,
       zoom: patch.zoom ?? base.zoom,
       rotation: patch.rotation ?? base.rotation,
       shake: patch.shake ?? base.shake,
     };
-    const existing = (project.cameraKeyframes || []).filter(
-      (k) => k.frameIndex !== currentFrameIndex
+    const existing = (latest.cameraKeyframes || []).filter(
+      (k) => k.frameIndex !== fIdx
     );
-    onUpdateProject({
-      ...project,
+    const updatedProj: Project = {
+      ...latest,
       cameraEnabled: true,
       cameraKeyframes: [...existing, nextKf].sort((a, b) => a.frameIndex - b.frameIndex),
       updatedAt: Date.now(),
-    });
+    };
+    if (commit) {
+      commitProjectChange(updatedProj);
+    } else {
+      projectRef.current = updatedProj;
+      onUpdateProject(updatedProj);
+    }
   };
 
   const removeCameraKeyframeAtCurrent = () => {
-    const next = (project.cameraKeyframes || []).filter(
-      (k) => k.frameIndex !== currentFrameIndex
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const next = (latest.cameraKeyframes || []).filter(
+      (k) => k.frameIndex !== fIdx
     );
-    onUpdateProject({
-      ...project,
+    commitProjectChange({
+      ...latest,
       cameraKeyframes: next,
       updatedAt: Date.now(),
     });
-    showToastMsg(`Keyframe de cámara quitado en F${currentFrameIndex + 1}`);
+    showToastMsg(`Keyframe de cámara quitado en F${fIdx + 1}`);
   };
 
   // Bezier Curve Bake Helper
@@ -1719,19 +2374,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     nextFrames[currentFrameIndex] = updatedCurrent;
     nextFrames.splice(currentFrameIndex + 1, 0, nextFrame);
 
+    const nextIdx = currentFrameIndex + 1;
     const updatedProj: Project = {
-      ...project,
+      ...projectRef.current,
       frames: nextFrames,
       updatedAt: Date.now(),
     };
-    onUpdateProject(updatedProj);
-    const sliced = history.slice(0, historyIndex + 1);
-    const nextHist = [...sliced, nextFrames].slice(-40);
-    setHistory(nextHist);
-    setHistoryIndex(nextHist.length - 1);
-
-    const nextIdx = currentFrameIndex + 1;
-    setCurrentFrameIndex(nextIdx);
+    commitProjectChange(updatedProj, { frameIndex: nextIdx });
 
     // Re-anchor bones rest pose to current posed coordinates & recapture mesh on new frame
     const rebasedBones = bones.map((b) => ({
@@ -1788,16 +2437,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const handleUpdateOnionSkinConfig = (patch: Partial<OnionSkinConfig>) => {
     const next = { ...onionSkinConfig, ...patch };
     setOnionSkinConfig(next);
-    onUpdateProject({ ...project, onionSkinConfig: next, updatedAt: Date.now() });
+    commitProjectChange({ ...projectRef.current, onionSkinConfig: next, updatedAt: Date.now() });
   };
 
   const handleChangeGuideOverlay = (g: GuideOverlayType) => {
     setGuideOverlay(g);
-    onUpdateProject({ ...project, guideOverlay: g, updatedAt: Date.now() });
+    commitProjectChange({ ...projectRef.current, guideOverlay: g, updatedAt: Date.now() });
   };
 
   const handleChangePaperColor = (color: string) => {
-    onUpdateProject({ ...project, paperColor: color, updatedAt: Date.now() });
+    commitProjectChange({ ...projectRef.current, paperColor: color, updatedAt: Date.now() });
   };
 
   const handleApplyStylePreset = (preset: AnimationStylePreset) => {
@@ -1811,8 +2460,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setBrushColor(preset.inkColor);
     setSelectedTool('pencil');
     setQuickBrushCat('Anime y Caricatura');
-    onUpdateProject({
-      ...project,
+    commitProjectChange({
+      ...projectRef.current,
       fps: preset.fps,
       paperColor: preset.paperColor,
       stylePresetId: preset.id,
@@ -1824,8 +2473,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const handleDeleteFrame = () => {
     if (project.frames.length <= 1) return;
     const nextFrames = project.frames.filter((_, idx) => idx !== currentFrameIndex);
-    commitFrames(nextFrames);
-    setCurrentFrameIndex(Math.max(0, currentFrameIndex - 1));
+    const nextIdx = Math.max(0, currentFrameIndex - 1);
+    commitProjectChange(
+      { ...projectRef.current, frames: nextFrames, updatedAt: Date.now() },
+      { frameIndex: nextIdx }
+    );
   };
 
   const handleClearFrame = () => {
@@ -1840,42 +2492,104 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg('Fotograma limpiado');
   };
 
-  // Layer operations
+  // Layer operations (Full stack order + undoable)
   const handleAddLayer = () => {
+    const latest = projectRef.current;
     const newLayerId = `layer-${Date.now()}`;
     const nextLayers = [
-      ...project.layers,
-      { id: newLayerId, name: `Capa ${project.layers.length + 1}`, visible: true, opacity: 1 },
+      ...latest.layers,
+      { id: newLayerId, name: `Capa ${latest.layers.length + 1}`, visible: true, opacity: 1 },
     ];
-    onUpdateProject({ ...project, layers: nextLayers, updatedAt: Date.now() });
-    setActiveLayerId(newLayerId);
+    commitProjectChange(
+      { ...latest, layers: nextLayers, updatedAt: Date.now() },
+      { activeLayerId: newLayerId }
+    );
   };
 
   const handleDeleteLayer = (id: string) => {
-    if (project.layers.length <= 1) return;
-    const nextLayers = project.layers.filter((l) => l.id !== id);
-    const nextFrames = project.frames.map((f) => ({
+    const latest = projectRef.current;
+    if (latest.layers.length <= 1) return;
+    const nextLayers = latest.layers.filter((l) => l.id !== id);
+    const nextFrames = latest.frames.map((f) => ({
       ...f,
       elements: f.elements.filter((el) => el.layerId !== id),
     }));
-    onUpdateProject({ ...project, layers: nextLayers, frames: nextFrames, updatedAt: Date.now() });
-    if (activeLayerId === id) {
-      setActiveLayerId(nextLayers[nextLayers.length - 1].id);
-    }
+    const nextActive =
+      activeLayerIdRef.current === id
+        ? nextLayers[nextLayers.length - 1].id
+        : activeLayerIdRef.current;
+    commitProjectChange(
+      { ...latest, layers: nextLayers, frames: nextFrames, updatedAt: Date.now() },
+      { activeLayerId: nextActive }
+    );
   };
 
   const handleToggleLayerVisible = (id: string) => {
-    const nextLayers = project.layers.map((l) =>
+    const latest = projectRef.current;
+    const nextLayers = latest.layers.map((l) =>
       l.id === id ? { ...l, visible: !l.visible } : l
     );
-    onUpdateProject({ ...project, layers: nextLayers, updatedAt: Date.now() });
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
   };
 
   const handleChangeLayerOpacity = (id: string, opacity: number) => {
-    const nextLayers = project.layers.map((l) =>
+    const latest = projectRef.current;
+    const nextLayers = latest.layers.map((l) =>
       l.id === id ? { ...l, opacity } : l
     );
-    onUpdateProject({ ...project, layers: nextLayers, updatedAt: Date.now() });
+    const updatedProj = { ...latest, layers: nextLayers, updatedAt: Date.now() };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
+  };
+
+  const handleCommitLayerOpacity = () => {
+    commitLiveStateSnapshot();
+  };
+
+  const handleMoveLayer = (id: string, direction: 'up' | 'down' | 'top' | 'bottom') => {
+    const latest = projectRef.current;
+    const idx = latest.layers.findIndex((l) => l.id === id);
+    if (idx < 0) return;
+    let targetIdx = idx;
+    if (direction === 'up') targetIdx = Math.min(latest.layers.length - 1, idx + 1);
+    else if (direction === 'down') targetIdx = Math.max(0, idx - 1);
+    else if (direction === 'top') targetIdx = latest.layers.length - 1;
+    else if (direction === 'bottom') targetIdx = 0;
+
+    if (targetIdx === idx) return;
+    const nextLayers = [...latest.layers];
+    const [moved] = nextLayers.splice(idx, 1);
+    nextLayers.splice(targetIdx, 0, moved);
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+  };
+
+  const handleReorderLayer = (fromIndex: number, toIndex: number) => {
+    const latest = projectRef.current;
+    if (
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= latest.layers.length ||
+      toIndex >= latest.layers.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+    const nextLayers = [...latest.layers];
+    const [moved] = nextLayers.splice(fromIndex, 1);
+    nextLayers.splice(toIndex, 0, moved);
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+  };
+
+  const handleRenameLayer = (id: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const latest = projectRef.current;
+    const current = latest.layers.find((l) => l.id === id);
+    if (!current || current.name === trimmed) return;
+    const nextLayers = latest.layers.map((l) =>
+      l.id === id ? { ...l, name: trimmed } : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
   };
 
   // Copy / Paste / Cut
@@ -2025,17 +2739,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const w = Math.max(12, Math.round(baseW * initScale));
       const h = Math.max(12, Math.round(baseH * initScale));
 
-      let targetLayerId = activeLayerId;
-      let nextLayers = project.layers;
+      const latest = projectRef.current;
+      const frameIdx = currentFrameIndexRef.current;
+      let targetLayerId = activeLayerIdRef.current;
+      let nextLayers = latest.layers;
       if (opts.createNewLayer) {
         const layerId = `layer-img-${Date.now()}`;
         const cleanName = (name || 'Imagen').slice(0, 20);
         nextLayers = [
-          ...project.layers,
+          ...latest.layers,
           { id: layerId, name: `Img: ${cleanName}`, visible: true, opacity: 1 },
         ];
         targetLayerId = layerId;
-        setActiveLayerId(layerId);
       }
 
       const id = `img-el-${Date.now()}`;
@@ -2043,8 +2758,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         id,
         layerId: targetLayerId,
         type: 'bitmap',
-        x: Math.round((project.width - w) / 2),
-        y: Math.round((project.height - h) / 2),
+        x: Math.round((latest.width - w) / 2),
+        y: Math.round((latest.height - h) / 2),
         width: w,
         height: h,
         dataUrl,
@@ -2054,17 +2769,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         opacity: Math.max(0.1, Math.min(1, opts.opacity)),
       };
 
-      const nextFrames = project.frames.map((f, idx) =>
-        idx === currentFrameIndex ? { ...f, elements: [...f.elements, imgEl] } : f
+      const nextFrames = latest.frames.map((f, idx) =>
+        idx === frameIdx ? { ...f, elements: [...f.elements, imgEl] } : f
       );
-      onUpdateProject({
-        ...project,
-        layers: nextLayers,
-        frames: nextFrames,
-        updatedAt: Date.now(),
-      });
-      setHistory((prev) => [...prev.slice(0, historyIndex + 1), nextFrames]);
-      setHistoryIndex((idx) => idx + 1);
+      commitProjectChange(
+        {
+          ...latest,
+          layers: nextLayers,
+          frames: nextFrames,
+          updatedAt: Date.now(),
+        },
+        { activeLayerId: targetLayerId }
+      );
       setSelection(null);
       setFloatingPasteId(id);
       setPasteScale(initScale);
@@ -2110,16 +2826,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     Promise.all(framesDataUrls.map(loadBitmap)).then((loaded) => {
       setBitmapTick((t) => t + 1);
+      const latest = projectRef.current;
+      const frameIdx = currentFrameIndexRef.current;
       const refLayerId = `layer-3d-${Date.now()}`;
       const cleanName = (label || 'Ref3D').slice(0, 14);
       const nextLayers = [
-        ...project.layers,
+        ...latest.layers,
         { id: refLayerId, name: `3D: ${cleanName}`, visible: true, opacity: 0.55 },
       ];
-      setActiveLayerId(refLayerId);
 
-      const totalNeeded = currentFrameIndex + loaded.length;
-      const workingFrames: Frame[] = [...project.frames];
+      const totalNeeded = frameIdx + loaded.length;
+      const workingFrames: Frame[] = [...latest.frames];
       while (workingFrames.length < totalNeeded) {
         workingFrames.push({
           id: `f-${Date.now()}-${workingFrames.length}`,
@@ -2128,12 +2845,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       }
 
       const nextFrames = workingFrames.map((f, idx) => {
-        const rel = idx - currentFrameIndex;
+        const rel = idx - frameIdx;
         if (rel < 0 || rel >= loaded.length) return f;
         const item = loaded[rel];
         const fitFactor = Math.min(
-          (project.width * 0.84) / item.w,
-          (project.height * 0.84) / item.h,
+          (latest.width * 0.84) / item.w,
+          (latest.height * 0.84) / item.h,
           2.5
         );
         const w = Math.max(24, Math.round(item.w * fitFactor));
@@ -2142,8 +2859,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           id: `ref3d-${Date.now()}-${rel}`,
           layerId: refLayerId,
           type: 'bitmap',
-          x: Math.round((project.width - w) / 2),
-          y: Math.round((project.height - h) / 2),
+          x: Math.round((latest.width - w) / 2),
+          y: Math.round((latest.height - h) / 2),
           width: w,
           height: h,
           dataUrl: item.url,
@@ -2155,14 +2872,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return { ...f, elements: [...f.elements, el] };
       });
 
-      onUpdateProject({
-        ...project,
-        layers: nextLayers,
-        frames: nextFrames,
-        updatedAt: Date.now(),
-      });
-      setHistory((prev) => [...prev.slice(0, historyIndex + 1), nextFrames]);
-      setHistoryIndex((idx) => idx + 1);
+      commitProjectChange(
+        {
+          ...latest,
+          layers: nextLayers,
+          frames: nextFrames,
+          updatedAt: Date.now(),
+        },
+        { activeLayerId: refLayerId }
+      );
       showToastMsg(`${loaded.length} poses 3D transferidas a fotogramas 2D`);
     });
   };
@@ -2198,9 +2916,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const base = pasteBaseSizeRef.current;
     const newW = Math.max(12, Math.round(base.width * nextScale));
     const newH = Math.max(12, Math.round(base.height * nextScale));
+    const latest = projectRef.current;
+    const frameIdx = currentFrameIndexRef.current;
 
-    const nextFrames = project.frames.map((f, idx) =>
-      idx === currentFrameIndex
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === frameIdx
         ? {
             ...f,
             elements: f.elements.map((el) => {
@@ -2218,14 +2938,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           }
         : f
     );
-    onUpdateProject({ ...project, frames: nextFrames, updatedAt: Date.now() });
+    const updatedProj = { ...latest, frames: nextFrames, updatedAt: Date.now() };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
   };
 
   const handleOpacityFloatingPaste = (nextOpacity: number) => {
     if (!floatingPasteId) return;
     setPasteOpacity(nextOpacity);
-    const nextFrames = project.frames.map((f, idx) =>
-      idx === currentFrameIndex
+    const latest = projectRef.current;
+    const frameIdx = currentFrameIndexRef.current;
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === frameIdx
         ? {
             ...f,
             elements: f.elements.map((el) =>
@@ -2234,7 +2958,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           }
         : f
     );
-    onUpdateProject({ ...project, frames: nextFrames, updatedAt: Date.now() });
+    const updatedProj = { ...latest, frames: nextFrames, updatedAt: Date.now() };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
   };
 
   // Transform Tool Actions
@@ -2963,12 +3689,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   // Layer Effects Panel Actions
   const activateEffectsTool = () => {
     setFloatingPasteId(null);
-    const session = createEffectsSession(project, currentFrameIndex, activeLayerId, selection);
+    const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+    const session = createEffectsSession(
+      project,
+      currentFrameIndex,
+      activeLayerId,
+      selection,
+      activeLayer?.liveEffects || undefined
+    );
     if (!session) {
       setEffectsSession(null);
       setSelectedTool('pencil');
       showToastMsg('Dibuja primero en la capa para aplicar efectos');
       return;
+    }
+    if (hasAnyLoopingEffect(session.config) && !effectsLoopPaused) {
+      getEffectsSessionLoopFrame(session, liveTimeSecRef.current);
     }
     setFxScopeMode('current');
     setFxScopeCount(Math.min(3, Math.max(1, project.frames.length - currentFrameIndex)));
@@ -2982,10 +3718,202 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setEffectsSession((prev) => {
       if (!prev) return null;
       const next: EffectsSession = { ...prev, config: nextConfig };
-      renderEffectsPreview(next);
+      if (hasAnyLoopingEffect(nextConfig)) {
+        getEffectsSessionLoopFrame(next, liveTimeSecRef.current);
+      } else {
+        renderEffectsPreview(next, {
+          timeSec: undefined,
+          fastLive: false,
+        });
+      }
       return next;
     });
     setEffectsTick((t) => t + 1);
+  };
+
+  const handleActivateLiveEffects = () => {
+    if (!effectsSession) return;
+    const latest = projectRef.current;
+    const { layerId, config } = effectsSession;
+    const enabled = hasAnyEnabledEffect(config);
+    const nextLayers = latest.layers.map((l) =>
+      l.id === layerId
+        ? { ...l, liveEffects: enabled ? JSON.parse(JSON.stringify(config)) : null }
+        : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    setEffectsSession(null);
+    setSelection(null);
+    setSelectedTool('pencil');
+    showToastMsg(
+      enabled
+        ? 'Efectos activos en tiempo real en la capa · Usa "Mover Objeto" para mover/rotar'
+        : 'Efectos en tiempo real desactivados'
+    );
+  };
+
+  const handleClearLiveEffects = () => {
+    const latest = projectRef.current;
+    const targetLayerId = effectsSession?.layerId || activeLayerIdRef.current;
+    const nextLayers = latest.layers.map((l) =>
+      l.id === targetLayerId ? { ...l, liveEffects: null } : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    setEffectsSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Efectos en tiempo real quitados de la capa');
+  };
+
+  // Move Object (Mover Objeto + Rotación + Bucle Automático)
+  const getActiveLayerLiveTransform = (): LayerLiveTransform => {
+    const curr = project.layers.find((l) => l.id === activeLayerId);
+    return curr?.liveTransform || createDefaultLayerLiveTransform();
+  };
+
+  const updateActiveLayerLiveTransform = (
+    updater: (curr: LayerLiveTransform) => LayerLiveTransform,
+    commitSnapshot = false
+  ) => {
+    const latestProject = projectRef.current;
+    const latestLayerId = activeLayerIdRef.current;
+    const nextLayers = latestProject.layers.map((l) => {
+      if (l.id !== latestLayerId) return l;
+      const base = l.liveTransform || createDefaultLayerLiveTransform();
+      return { ...l, liveTransform: updater(base) };
+    });
+    const updatedProj = { ...latestProject, layers: nextLayers, updatedAt: Date.now() };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
+    if (commitSnapshot) {
+      pushHistorySnapshot(updatedProj, currentFrameIndexRef.current, latestLayerId);
+    }
+  };
+
+  const stopMoveRepeat = (shouldCommit = true) => {
+    if (moveRepeatTimerRef.current !== null) {
+      window.clearInterval(moveRepeatTimerRef.current);
+      moveRepeatTimerRef.current = null;
+    }
+    if (shouldCommit && moveRepeatMovedRef.current) {
+      moveRepeatMovedRef.current = false;
+      commitLiveStateSnapshot();
+    } else {
+      moveRepeatMovedRef.current = false;
+    }
+  };
+
+  useEffect(() => {
+    return () => stopMoveRepeat(false);
+  }, []);
+
+  const startMoveRepeat = (dx: number, dy: number) => {
+    stopMoveRepeat(false);
+    moveRepeatMovedRef.current = true;
+    updateActiveLayerLiveTransform((curr) => ({
+      ...curr,
+      offsetX: Math.round(curr.offsetX + dx),
+      offsetY: Math.round(curr.offsetY + dy),
+    }));
+    moveRepeatTimerRef.current = window.setInterval(() => {
+      moveRepeatMovedRef.current = true;
+      updateActiveLayerLiveTransform((curr) => ({
+        ...curr,
+        offsetX: Math.round(curr.offsetX + dx * 1.5),
+        offsetY: Math.round(curr.offsetY + dy * 1.5),
+      }));
+    }, 55);
+  };
+
+  const handleResetMoveObject = () => {
+    const latest = projectRef.current;
+    const nextLayers = latest.layers.map((l) =>
+      l.id === activeLayerIdRef.current ? { ...l, liveTransform: null } : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    showToastMsg('Posición, rotación y bucle restablecidos');
+  };
+
+  const handleBakeMoveObjectPosition = () => {
+    const latest = projectRef.current;
+    const layer = latest.layers.find((l) => l.id === activeLayerIdRef.current);
+    const frame = latest.frames[currentFrameIndexRef.current];
+    if (!layer || !frame) return;
+    const layerEls = frame.elements.filter((el) => el.layerId === activeLayerIdRef.current);
+    if (layerEls.length === 0) return;
+
+    const bounds = computeLayerElementsBounds(latest.width, latest.height, layerEls);
+    const cx = bounds ? bounds.x + bounds.width / 2 : latest.width / 2;
+    const cy = bounds ? bounds.y + bounds.height / 2 : latest.height / 2;
+    const evalT = evaluateLayerLiveTransform(layer.liveTransform, liveTimeSecRef.current);
+
+    const bakedCanvas = document.createElement('canvas');
+    bakedCanvas.width = latest.width;
+    bakedCanvas.height = latest.height;
+    const bCtx = bakedCanvas.getContext('2d');
+    if (!bCtx) return;
+
+    const tempCanvas = document.createElement('canvas');
+    tempCanvas.width = latest.width;
+    tempCanvas.height = latest.height;
+    const tCtx = tempCanvas.getContext('2d');
+    if (!tCtx) return;
+
+    const captured = captureLayerArtwork(
+      latest,
+      currentFrameIndexRef.current,
+      activeLayerIdRef.current,
+      null
+    );
+    if (!captured) return;
+    tCtx.drawImage(captured.canvas, captured.bounds.x, captured.bounds.y);
+
+    bCtx.save();
+    bCtx.translate(cx + evalT.offsetX, cy + evalT.offsetY);
+    bCtx.rotate((evalT.rotation * Math.PI) / 180);
+    bCtx.scale(evalT.scale, evalT.scale);
+    bCtx.translate(-cx, -cy);
+    bCtx.drawImage(tempCanvas, 0, 0);
+    bCtx.restore();
+
+    const dataUrl = bakedCanvas.toDataURL('image/png');
+    registerBitmapCanvas(dataUrl, bakedCanvas);
+    const bakedEl: CanvasElement = {
+      id: `moveobj-${Date.now()}`,
+      layerId: activeLayerIdRef.current,
+      type: 'bitmap',
+      x: 0,
+      y: 0,
+      width: latest.width,
+      height: latest.height,
+      dataUrl,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      opacity: 1,
+    };
+
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === currentFrameIndexRef.current
+        ? {
+            ...f,
+            elements: [
+              ...f.elements.filter((el) => el.layerId !== activeLayerIdRef.current),
+              bakedEl,
+            ],
+          }
+        : f
+    );
+    const nextLayers = latest.layers.map((l) =>
+      l.id === activeLayerIdRef.current ? { ...l, liveTransform: null } : l
+    );
+    commitProjectChange({
+      ...latest,
+      layers: nextLayers,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    });
+    setSelectedTool('pencil');
+    showToastMsg('Posición fijada en el fotograma');
   };
 
   const handleApplyEffects = () => {
@@ -3325,21 +4253,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const nh = Math.max(64, Math.round(cropSession.height));
     const dx = Math.round(cropSession.x);
     const dy = Math.round(cropSession.y);
-    const shiftedFrames = project.frames.map((frame) => ({
+    const latest = projectRef.current;
+    const shiftedFrames = latest.frames.map((frame) => ({
       ...frame,
       elements: shiftElementsForCrop(frame.elements, dx, dy),
     }));
-    onUpdateProject({
-      ...project,
+    commitProjectChange({
+      ...latest,
       width: nw,
       height: nh,
       frames: shiftedFrames,
       updatedAt: Date.now(),
     });
-    const sliced = history.slice(0, historyIndex + 1);
-    const nextHist = [...sliced, shiftedFrames].slice(-40);
-    setHistory(nextHist);
-    setHistoryIndex(nextHist.length - 1);
     setCropSession(null);
     setSelectedTool('pencil');
     showToastMsg(`Lienzo recortado a ${nw}×${nh} px`);
@@ -3504,10 +4429,379 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg('Sombra Cel aplicada dentro de la silueta');
   };
 
+  const replaceActiveLayerElementsWithElement = (baked: CanvasElement, toastMsg: string) => {
+    const nextFrames = project.frames.map((frame, idx) =>
+      idx === currentFrameIndex
+        ? {
+            ...frame,
+            elements: [
+              ...frame.elements.filter((el) => el.layerId !== activeLayerId),
+              baked,
+            ],
+          }
+        : frame
+    );
+    commitFrames(nextFrames);
+    showToastMsg(toastMsg);
+  };
+
+  const handleApplyChromaKey = () => {
+    if (!chromaKeySession) return;
+    const baked = bakeChromaKeySession(chromaKeySession);
+    replaceActiveLayerElementsWithElement(baked, 'Fondo eliminado de la capa actual');
+    setChromaKeySession(null);
+    setSelectedTool('pencil');
+  };
+
+  const handleApplyAutoOutline = (allFrames = false) => {
+    if (!autoOutlineSession) return;
+    if (!allFrames) {
+      const baked = bakeAutoOutlineSession(autoOutlineSession);
+      replaceActiveLayerElementsWithElement(baked, 'Contorno/sombra aplicado a la capa');
+      setAutoOutlineSession(null);
+      setSelectedTool('pencil');
+      return;
+    }
+    const { mode, color, thickness, offsetX, offsetY, opacity } = autoOutlineSession;
+    const nextFrames = project.frames.map((frame) => {
+      const layerEls = frame.elements.filter((el) => el.layerId === activeLayerId);
+      if (layerEls.length === 0) return frame;
+      const sess = createAutoOutlineSession(project.width, project.height, activeLayerId, frame.elements);
+      sess.mode = mode;
+      sess.color = color;
+      sess.thickness = thickness;
+      sess.offsetX = offsetX;
+      sess.offsetY = offsetY;
+      sess.opacity = opacity;
+      renderAutoOutlinePreview(sess);
+      const baked = bakeAutoOutlineSession(sess);
+      return {
+        ...frame,
+        elements: [...frame.elements.filter((el) => el.layerId !== activeLayerId), baked],
+      };
+    });
+    commitFrames(nextFrames);
+    setAutoOutlineSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Contorno/sombra aplicado en toda la animación');
+  };
+
+  const handleApplyRecolor = (allFrames = false) => {
+    if (!recolorSession) return;
+    if (!allFrames) {
+      const baked = bakeRecolorSingleFrame(recolorSession);
+      replaceActiveLayerElementsWithElement(baked, 'Paleta recoloreada en este fotograma');
+      setRecolorSession(null);
+      setSelectedTool('pencil');
+      return;
+    }
+    const { sourceHex, targetHex, tolerance } = recolorSession;
+    const nextFrames = project.frames.map((frame) => {
+      const layerEls = frame.elements.filter((el) => el.layerId === activeLayerId);
+      if (layerEls.length === 0) return frame;
+      const sess = createRecolorSession(
+        project.width,
+        project.height,
+        activeLayerId,
+        frame.elements,
+        targetHex
+      );
+      sess.sourceHex = sourceHex;
+      sess.targetHex = targetHex;
+      sess.tolerance = tolerance;
+      renderRecolorPreview(sess);
+      const baked = bakeRecolorSingleFrame(sess);
+      return {
+        ...frame,
+        elements: [...frame.elements.filter((el) => el.layerId !== activeLayerId), baked],
+      };
+    });
+    commitFrames(nextFrames);
+    setRecolorSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Color reemplazado en toda la animación');
+  };
+
+  const handleApplySquashStretch = (generateBounce = false) => {
+    if (!squashStretchSession) return;
+    if (!generateBounce) {
+      const baked = bakeSquashStretchSession(squashStretchSession);
+      replaceActiveLayerElementsWithElement(baked, 'Squash & Stretch aplicado');
+      setSquashStretchSession(null);
+      setSelectedTool('pencil');
+      return;
+    }
+    const fSquash = bakeSquashStretchSession(squashStretchSession, -0.32);
+    const fStretch = bakeSquashStretchSession(squashStretchSession, 0.38);
+    const fRest = bakeSquashStretchSession(squashStretchSession, 0);
+    const baseFrame = project.frames[currentFrameIndex];
+    const otherEls = baseFrame ? baseFrame.elements.filter((el) => el.layerId !== activeLayerId) : [];
+    const stamp = Date.now();
+    const nextFrames = [...project.frames];
+    nextFrames.splice(
+      currentFrameIndex + 1,
+      0,
+      { id: `sq-1-${stamp}`, elements: [...otherEls.map((e) => ({ ...e })), fSquash] },
+      { id: `sq-2-${stamp}`, elements: [...otherEls.map((e) => ({ ...e })), fStretch] },
+      { id: `sq-3-${stamp}`, elements: [...otherEls.map((e) => ({ ...e })), fRest] }
+    );
+    commitFrames(nextFrames);
+    setSquashStretchSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Secuencia Squash -> Stretch -> Reposo generada (3f)');
+  };
+
+  const handleApplyHalftone = () => {
+    if (!halftoneSession) return;
+    const baked = bakeHalftoneBrushSession(halftoneSession);
+    replaceActiveLayerElementsWithElement(baked, 'Trama Cómic aplicada');
+    setHalftoneSession(null);
+    setHalftoneCursor(null);
+    setSelectedTool('pencil');
+  };
+
+  const handleApplyBezierEasing = () => {
+    if (project.frames.length < 2) {
+      showToastMsg('Se necesitan al menos 2 fotogramas');
+      return;
+    }
+    const idxA = currentFrameIndex < project.frames.length - 1 ? currentFrameIndex : currentFrameIndex - 1;
+    const idxB = idxA + 1;
+    const generated = generateBezierEasedFrames(
+      project.frames[idxA],
+      project.frames[idxB],
+      project.layers,
+      easingSession
+    );
+    const nextFrames = [...project.frames];
+    nextFrames.splice(idxA + 1, 0, ...generated);
+    commitFrames(nextFrames);
+    showToastMsg(`${generated.length} fotogramas generados con Curva Easing`);
+  };
+
+  const handleCleanAllLayerVectors = () => {
+    const curFrame = project.frames[currentFrameIndex];
+    if (!curFrame) return;
+    const res = cleanLayerVectorElements(
+      curFrame.elements,
+      activeLayerId,
+      vectorCleanEps,
+      vectorCleanSmooth,
+      vectorCleanTaper
+    );
+    if (res.cleanedCount === 0) {
+      showToastMsg('No hay trazos vectoriales en esta capa para suavizar');
+      return;
+    }
+    const nextFrames = project.frames.map((frame, idx) =>
+      idx === currentFrameIndex ? { ...frame, elements: res.elements } : frame
+    );
+    commitFrames(nextFrames);
+    showToastMsg(`${res.cleanedCount} trazos suavizados y limpiados`);
+  };
+
+  // --- 15 Super Pro Tool Action Handlers ---
+  const handleBakeCutoutRect = () => {
+    if (!cutoutRectSession || !cutoutRectSession.rect) {
+      showToastMsg('Arrastra primero un rectángulo sobre el lienzo');
+      return;
+    }
+    const baked = bakeCutoutRectSession(cutoutRectSession);
+    replaceActiveLayerElementsWithElement(baked, 'Recorte Rápido aplicado');
+    setCutoutRectSession(null);
+    setSelectedTool('pencil');
+  };
+
+  const handleApplyQuickLayerTransform = (op: QuickLayerTransformOp) => {
+    const nextFrames = project.frames.map((frame, idx) => {
+      if (!quickTransformAllFrames && idx !== currentFrameIndex) return frame;
+      return {
+        ...frame,
+        elements: transformLayerElements(
+          project.width,
+          project.height,
+          activeLayerId,
+          frame.elements,
+          op
+        ),
+      };
+    });
+    commitFrames(nextFrames);
+    showToastMsg(
+      quickTransformAllFrames
+        ? 'Transformación aplicada en todos los fotogramas'
+        : 'Transformación aplicada en la capa actual'
+    );
+  };
+
+  const handleBakeGroundShadow = () => {
+    if (!groundShadowSession) return;
+    const baked = bakeGroundShadowSession(groundShadowSession);
+    replaceActiveLayerElementsWithElement(baked, 'Sombra de suelo aplicada');
+    setGroundShadowSession(null);
+    setSelectedTool('pencil');
+  };
+
+  const handleBakeMotionSmear = () => {
+    if (!motionSmearSession) return;
+    const baked = bakeMotionSmearSession(motionSmearSession);
+    replaceActiveLayerElementsWithElement(baked, 'Smear de acción aplicado');
+    setMotionSmearSession(null);
+    setSelectedTool('pencil');
+  };
+
+  const handleApplyCameraShake = () => {
+    const nextKfs = generateCameraShakeKeyframes(
+      project.cameraKeyframes,
+      currentFrameIndex,
+      shakeDuration,
+      shakeIntensity,
+      project.frames.length,
+      shakeStyle
+    );
+    commitProjectChange({
+      ...projectRef.current,
+      cameraEnabled: true,
+      cameraKeyframes: nextKfs,
+      updatedAt: Date.now(),
+    });
+    showToastMsg(`Temblor de cámara aplicado (${shakeDuration}f)`);
+  };
+
+  const handleMergeLayerDown = (allFrames: boolean) => {
+    const res = mergeLayerDownInFrames(
+      project.width,
+      project.height,
+      project.layers,
+      project.frames,
+      activeLayerId,
+      allFrames ? 'all' : currentFrameIndex
+    );
+    if (!res) {
+      showToastMsg('No hay una capa inferior para fusionar');
+      return;
+    }
+    commitProjectChange({
+      ...projectRef.current,
+      layers: res.nextLayers,
+      frames: res.nextFrames,
+      updatedAt: Date.now(),
+    });
+    setActiveLayerId(res.nextActiveLayerId);
+    showToastMsg(allFrames ? 'Capas fusionadas en todo el proyecto' : 'Capa fusionada abajo');
+  };
+
+  const handleFlattenLayers = (allFrames: boolean) => {
+    const res = flattenVisibleLayersInFrames(
+      project.width,
+      project.height,
+      project.layers,
+      project.frames,
+      allFrames ? 'all' : currentFrameIndex
+    );
+    commitProjectChange({
+      ...projectRef.current,
+      layers: res.nextLayers,
+      frames: res.nextFrames,
+      updatedAt: Date.now(),
+    });
+    setActiveLayerId(res.nextActiveLayerId);
+    showToastMsg(allFrames ? 'Capas visibles aplanadas' : 'Fotograma actual aplanado');
+  };
+
+  const handleTapTempoBpm = () => {
+    const now = performance.now();
+    const recent = [...bpmTapTimesRef.current.filter((t) => now - t < 2500), now];
+    bpmTapTimesRef.current = recent;
+    if (recent.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < recent.length; i++) sum += recent[i] - recent[i - 1];
+      const avgMs = sum / (recent.length - 1);
+      if (avgMs > 180) {
+        setBpmValue(Math.max(40, Math.min(240, Math.round(60000 / avgMs))));
+      }
+    }
+  };
+
+  const handleApplyBpmHolds = () => {
+    const fpb = computeFramesPerBeat(project.fps, bpmValue);
+    if (fpb <= 1) {
+      showToastMsg(`Con ${bpmValue} BPM y ${project.fps} FPS ya es 1 frame/golpe`);
+      return;
+    }
+    const nextFrames = applyBpmBeatHoldsToFrames(project.frames, fpb);
+    commitFrames(nextFrames);
+    showToastMsg(`Exposición ajustada a ${fpb}f por golpe (${bpmValue} BPM)`);
+  };
+
+  const handleApplyBatchFrames = () => {
+    const nextFrames = applyBatchFrameOperation(
+      project.width,
+      project.height,
+      project.frames,
+      activeLayerId,
+      batchStartFrame,
+      batchEndFrame,
+      batchOp,
+      { dx: batchDx, dy: batchDy, scale: batchScale }
+    );
+    commitFrames(nextFrames);
+    showToastMsg(`Lote aplicado en F${batchStartFrame + 1}..F${batchEndFrame + 1}`);
+  };
+
+  const handleBakeSkyBg = () => {
+    if (!skyBgSession) return;
+    const el = bakeSkyBgSession(skyBgSession);
+    const nextFrames = project.frames.map((frame, idx) =>
+      idx === currentFrameIndex ? { ...frame, elements: [el, ...frame.elements] } : frame
+    );
+    commitFrames(nextFrames);
+    setSkyBgSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Fondo generado en la capa actual');
+  };
+
+  const handleBakeDefringe = () => {
+    if (!defringeSession) return;
+    const baked = bakeDefringeSession(defringeSession);
+    replaceActiveLayerElementsWithElement(baked, 'Halos limpiados');
+    setDefringeSession(null);
+    setSelectedTool('pencil');
+  };
+
+  const handleBlendLoopSeam = () => {
+    if (project.frames.length < 3) {
+      showToastMsg('Se necesitan al menos 3 fotogramas para mezclar el cierre');
+      return;
+    }
+    const nextFrames = blendLastFramesIntoFirst(
+      project.width,
+      project.height,
+      project.frames,
+      activeLayerId,
+      loopSeamConfig.blendCount
+    );
+    commitFrames(nextFrames);
+    showToastMsg(`Últimos ${loopSeamConfig.blendCount}f suavizados hacia F1`);
+  };
+
   const handleSelectToolUnified = (t: ToolType) => {
     if (
       isDrawingOnly &&
-      (t === 'motion-path' || t === 'auto-fill' || t === 'camera' || t === 'inbetween')
+      (t === 'motion-path' ||
+        t === 'auto-fill' ||
+        t === 'camera' ||
+        t === 'inbetween' ||
+        t === 'frame-shift' ||
+        t === 'arc-tracker' ||
+        t === 'dope-sheet' ||
+        t === 'keyframe-easing' ||
+        t === 'frame-onion-custom' ||
+        t === 'split-wipe-compare' ||
+        t === 'camera-shake-fx' ||
+        t === 'frame-pace-timer' ||
+        t === 'batch-frame-edit' ||
+        t === 'loop-seam-helper')
     ) {
       showToastMsg('Esta herramienta solo está disponible en modo Animación 2D');
       return;
@@ -3549,6 +4843,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setCelShadeSession(null);
       setCelShadeCursor(null);
     }
+    if (t !== 'chroma-key') setChromaKeySession(null);
+    if (t !== 'auto-rim-outline') setAutoOutlineSession(null);
+    if (t !== 'palette-recolor') setRecolorSession(null);
+    if (t !== 'squash-stretch') setSquashStretchSession(null);
+    if (t !== 'halftone-shader') {
+      setHalftoneSession(null);
+      setHalftoneCursor(null);
+    }
+    if (t !== 'magic-vector-clean') setVectorCleanCursor(null);
+    if (t !== 'frame-shift' && !shiftTracePinned) setShiftTraceSession(null);
+    if (t !== 'arc-tracker' && !arcTrackerPinned) setArcTrackerSession(null);
+    if (t !== 'frame-onion-custom' && !customGhostSession?.pinned) setCustomGhostSession(null);
+    if (t !== 'split-wipe-compare') setSplitWipeSession(null);
+    if (t !== 'smart-cutout-rect') setCutoutRectSession(null);
+    if (t !== 'auto-shadow-drop') setGroundShadowSession(null);
+    if (t !== 'motion-smear') setMotionSmearSession(null);
+    if (t !== 'speech-sfx-stamp') setSfxCursor(null);
+    if (t !== 'background-sky-gen') setSkyBgSession(null);
+    if (t !== 'pixel-clean-defringe') setDefringeSession(null);
 
     if (t === 'transform') {
       activateTransformTool('free');
@@ -3678,13 +4991,175 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setSelectedTool('cel-shade');
       return;
     }
+    if (t === 'frame-shift') {
+      setShiftTraceSession((prev) =>
+        prev || createShiftTraceSession(currentFrameIndex, project.frames.length)
+      );
+      setSelectedTool('frame-shift');
+      return;
+    }
+    if (t === 'arc-tracker') {
+      setArcTrackerSession((prev) =>
+        prev || createArcTrackerSession(project, activeLayerId)
+      );
+      setSelectedTool('arc-tracker');
+      return;
+    }
+    if (t === 'keyframe-easing') {
+      if (project.frames.length < 2) {
+        showToastMsg('Crea al menos 2 fotogramas para usar Curva Easing');
+        return;
+      }
+      setSelectedTool('keyframe-easing');
+      return;
+    }
+    if (t === 'chroma-key') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('La capa actual está vacía');
+        return;
+      }
+      setChromaKeySession(
+        createChromaKeySession(project.width, project.height, activeLayerId, curEls)
+      );
+      setSelectedTool('chroma-key');
+      return;
+    }
+    if (t === 'auto-rim-outline') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('Dibuja primero en la capa actual para generar contorno');
+        return;
+      }
+      setAutoOutlineSession(
+        createAutoOutlineSession(project.width, project.height, activeLayerId, curEls)
+      );
+      setSelectedTool('auto-rim-outline');
+      return;
+    }
+    if (t === 'palette-recolor') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('La capa actual está vacía');
+        return;
+      }
+      setRecolorSession(
+        createRecolorSession(project.width, project.height, activeLayerId, curEls, brushColor)
+      );
+      setSelectedTool('palette-recolor');
+      return;
+    }
+    if (t === 'squash-stretch') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('La capa actual está vacía');
+        return;
+      }
+      setSquashStretchSession(
+        createSquashStretchSession(project.width, project.height, activeLayerId, curEls)
+      );
+      setSelectedTool('squash-stretch');
+      return;
+    }
+    if (t === 'halftone-shader') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      setHalftoneSession(
+        createHalftoneBrushSession(project.width, project.height, activeLayerId, curEls, brushColor)
+      );
+      setSelectedTool('halftone-shader');
+      return;
+    }
+    if (t === 'frame-onion-custom') {
+      setCustomGhostSession((prev) =>
+        prev || createCustomGhostSession(currentFrameIndex, project.frames.length)
+      );
+      setSelectedTool('frame-onion-custom');
+      return;
+    }
+    if (t === 'split-wipe-compare') {
+      if (project.frames.length < 2) {
+        showToastMsg('Crea al menos 2 fotogramas para comparar');
+        return;
+      }
+      setSplitWipeSession(createSplitWipeSession(currentFrameIndex, project.frames.length));
+      setSelectedTool('split-wipe-compare');
+      return;
+    }
+    if (t === 'smart-cutout-rect') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('La capa actual está vacía');
+        return;
+      }
+      setCutoutRectSession(
+        createCutoutRectSession(project.width, project.height, activeLayerId, curEls)
+      );
+      setSelectedTool('smart-cutout-rect');
+      return;
+    }
+    if (t === 'auto-shadow-drop') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('La capa actual está vacía');
+        return;
+      }
+      setGroundShadowSession(
+        createGroundShadowSession(project.width, project.height, activeLayerId, curEls)
+      );
+      setSelectedTool('auto-shadow-drop');
+      return;
+    }
+    if (t === 'motion-smear') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('La capa actual está vacía');
+        return;
+      }
+      setMotionSmearSession(
+        createMotionSmearSession(project.width, project.height, activeLayerId, curEls)
+      );
+      setSelectedTool('motion-smear');
+      return;
+    }
+    if (t === 'batch-frame-edit') {
+      setBatchStartFrame(0);
+      setBatchEndFrame(Math.max(0, project.frames.length - 1));
+      setSelectedTool('batch-frame-edit');
+      return;
+    }
+    if (t === 'speech-sfx-stamp') {
+      setSfxCursor({ x: project.width / 2, y: project.height / 2 });
+      setSelectedTool('speech-sfx-stamp');
+      return;
+    }
+    if (t === 'background-sky-gen') {
+      setSkyBgSession(createSkyBgSession(project.width, project.height, activeLayerId));
+      setSelectedTool('background-sky-gen');
+      return;
+    }
+    if (t === 'pixel-clean-defringe') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      if (!curEls.some((el) => el.layerId === activeLayerId)) {
+        showToastMsg('La capa actual está vacía');
+        return;
+      }
+      setDefringeSession(
+        createDefringeSession(project.width, project.height, activeLayerId, curEls)
+      );
+      setSelectedTool('pixel-clean-defringe');
+      return;
+    }
+    if (t === 'loop-seam-helper') {
+      setSelectedTool('loop-seam-helper');
+      return;
+    }
     setSelectedTool(t);
     if (t === 'bone-puppet') {
       setBoneMode('place');
     }
     if (t === 'camera' && !project.cameraEnabled) {
-      onUpdateProject({
-        ...project,
+      commitProjectChange({
+        ...projectRef.current,
         cameraEnabled: true,
         updatedAt: Date.now(),
       });
@@ -3842,6 +5317,38 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (floatingPasteId) {
       pasteDragLastRef.current = pt;
+      return;
+    }
+
+    // Move Object Tool interaction (Mover Objeto + Rotar)
+    if (selectedTool === 'move-object') {
+      const currLayerEls = (project.frames[currentFrameIndex]?.elements || []).filter(
+        (el) => el.layerId === activeLayerId
+      );
+      const bounds = computeLayerElementsBounds(project.width, project.height, currLayerEls) || {
+        x: project.width * 0.25,
+        y: project.height * 0.25,
+        width: project.width * 0.5,
+        height: project.height * 0.5,
+      };
+      const lt = getActiveLayerLiveTransform();
+      const evalT = evaluateLayerLiveTransform(lt, liveTimeSecRef.current);
+      const cx = bounds.x + bounds.width / 2 + evalT.offsetX;
+      const cy = bounds.y + bounds.height / 2 + evalT.offsetY;
+      const stalk = Math.max(28, project.width / 22);
+      const localY = -(bounds.height / 2) * evalT.scale - stalk;
+      const rad = (evalT.rotation * Math.PI) / 180;
+      const rotHandle = { x: cx - localY * Math.sin(rad), y: cy + localY * Math.cos(rad) };
+      const hitRadius = Math.max(28, 44 / (baseScale * zoom));
+
+      if (Math.hypot(rotHandle.x - pt.x, rotHandle.y - pt.y) <= hitRadius) {
+        moveObjectHandleRef.current = 'rotate';
+        setMoveObjectHandle('rotate');
+      } else {
+        moveObjectHandleRef.current = 'move';
+        setMoveObjectHandle('move');
+      }
+      moveObjectLastPtRef.current = pt;
       return;
     }
 
@@ -4547,6 +6054,137 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'frame-shift' && shiftTraceSession) {
+      isDrawingRef.current = true;
+      shiftDragLastRef.current = pt;
+      return;
+    }
+
+    if (selectedTool === 'arc-tracker' && arcTrackerSession) {
+      isDrawingRef.current = false;
+      if (arcTrackerSession.mode === 'manual') {
+        setArcTrackerSession((prev) =>
+          prev ? { ...prev, manualPoints: [...prev.manualPoints, pt] } : null
+        );
+      }
+      return;
+    }
+
+    if (selectedTool === 'dope-sheet' || selectedTool === 'keyframe-easing' || selectedTool === 'auto-rim-outline') {
+      isDrawingRef.current = false;
+      return;
+    }
+
+    if (selectedTool === 'magic-vector-clean') {
+      isDrawingRef.current = true;
+      setVectorCleanCursor(pt);
+      const curFrame = project.frames[currentFrameIndex];
+      if (curFrame) {
+        const res = cleanLayerVectorElements(
+          curFrame.elements,
+          activeLayerId,
+          vectorCleanEps,
+          vectorCleanSmooth,
+          vectorCleanTaper,
+          { pt, radius: vectorCleanRadius }
+        );
+        if (res.cleanedCount > 0) {
+          commitFrames(
+            project.frames.map((f, idx) =>
+              idx === currentFrameIndex ? { ...f, elements: res.elements } : f
+            )
+          );
+        }
+      }
+      return;
+    }
+
+    if (selectedTool === 'chroma-key' && chromaKeySession) {
+      isDrawingRef.current = false;
+      if (pickChromaColorFromCanvas(chromaKeySession, pt)) {
+        setChromaKeyTick((t) => t + 1);
+        showToastMsg('Color clave seleccionado');
+      }
+      return;
+    }
+
+    if (selectedTool === 'palette-recolor' && recolorSession) {
+      isDrawingRef.current = false;
+      if (pickRecolorSourceAtPoint(recolorSession, pt)) {
+        setRecolorTick((t) => t + 1);
+        showToastMsg(`Color origen: ${recolorSession.sourceHex}`);
+      }
+      return;
+    }
+
+    if (selectedTool === 'squash-stretch' && squashStretchSession) {
+      isDrawingRef.current = true;
+      squashDragStartRef.current = { pt, startAmount: squashStretchSession.amount };
+      return;
+    }
+
+    if (selectedTool === 'halftone-shader' && halftoneSession) {
+      isDrawingRef.current = true;
+      halftoneLastPtRef.current = pt;
+      stepHalftoneBrushStroke(halftoneSession, pt, pt, halftoneEraser);
+      setHalftoneCursor(pt);
+      setHalftoneTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'split-wipe-compare' && splitWipeSession) {
+      isDrawingRef.current = true;
+      splitWipeDraggingRef.current = true;
+      splitWipeSession.splitRatio = Math.max(0.05, Math.min(0.95, pt.x / project.width));
+      setSplitWipeTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'smart-cutout-rect' && cutoutRectSession) {
+      isDrawingRef.current = true;
+      cutoutStartRef.current = pt;
+      cutoutRectSession.rect = { x: pt.x, y: pt.y, width: 2, height: 2 };
+      renderCutoutRectPreview(cutoutRectSession);
+      setCutoutRectTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'motion-smear' && motionSmearSession) {
+      isDrawingRef.current = true;
+      smearDraggingRef.current = true;
+      const cx = project.width / 2;
+      const cy = project.height / 2;
+      motionSmearSession.angleDeg = Math.round((Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI);
+      motionSmearSession.length = Math.max(
+        10,
+        Math.min(160, Math.round(Math.hypot(pt.x - cx, pt.y - cy) * 0.65))
+      );
+      renderMotionSmearPreview(motionSmearSession);
+      setMotionSmearTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'speech-sfx-stamp') {
+      isDrawingRef.current = false;
+      setSfxCursor(pt);
+      const stamped = bakeSfxStampElement(
+        project.width,
+        project.height,
+        activeLayerId,
+        pt.x,
+        pt.y,
+        sfxConfig
+      );
+      const nextFrames = project.frames.map((frame, idx) =>
+        idx === currentFrameIndex
+          ? { ...frame, elements: [...frame.elements, stamped] }
+          : frame
+      );
+      commitFrames(nextFrames);
+      showToastMsg(`Onomatopeya "${sfxConfig.text}" estampada`);
+      return;
+    }
+
     if (selectedTool === 'pencil' || selectedTool === 'eraser') {
       smoothPointRef.current = pt;
       drawPointsRef.current = [pt];
@@ -4656,6 +6294,47 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       project.height,
       viewportTransform
     );
+
+    if (selectedTool === 'move-object' && moveObjectHandleRef.current) {
+      const lastPt = moveObjectLastPtRef.current || pt;
+      moveObjectLastPtRef.current = pt;
+
+      if (moveObjectHandleRef.current === 'move') {
+        const dx = pt.x - lastPt.x;
+        const dy = pt.y - lastPt.y;
+        updateActiveLayerLiveTransform((curr) => ({
+          ...curr,
+          offsetX: Math.round((curr.offsetX + dx) * 10) / 10,
+          offsetY: Math.round((curr.offsetY + dy) * 10) / 10,
+        }));
+      } else if (moveObjectHandleRef.current === 'rotate') {
+        const currLayerEls = (project.frames[currentFrameIndex]?.elements || []).filter(
+          (el) => el.layerId === activeLayerId
+        );
+        const bounds = computeLayerElementsBounds(project.width, project.height, currLayerEls) || {
+          x: project.width * 0.25,
+          y: project.height * 0.25,
+          width: project.width * 0.5,
+          height: project.height * 0.5,
+        };
+        const lt = getActiveLayerLiveTransform();
+        const evalT = evaluateLayerLiveTransform(lt, liveTimeSecRef.current);
+        const cx = bounds.x + bounds.width / 2 + evalT.offsetX;
+        const cy = bounds.y + bounds.height / 2 + evalT.offsetY;
+        const a0 = Math.atan2(lastPt.y - cy, lastPt.x - cx);
+        const a1 = Math.atan2(pt.y - cy, pt.x - cx);
+        let dDeg = ((a1 - a0) * 180) / Math.PI;
+        if (dDeg > 180) dDeg -= 360;
+        if (dDeg < -180) dDeg += 360;
+        updateActiveLayerLiveTransform((curr) => {
+          let nextRot = (curr.rotation || 0) + dDeg;
+          while (nextRot > 180) nextRot -= 360;
+          while (nextRot < -180) nextRot += 360;
+          return { ...curr, rotation: Math.round(nextRot * 10) / 10 };
+        });
+      }
+      return;
+    }
 
     if (selectedTool === 'transform' && transformSession && activeTransformHandleRef.current !== null) {
       const handle = activeTransformHandleRef.current;
@@ -5029,6 +6708,98 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'frame-shift' && shiftDragLastRef.current && shiftTraceSession) {
+      const dx = pt.x - shiftDragLastRef.current.x;
+      const dy = pt.y - shiftDragLastRef.current.y;
+      shiftDragLastRef.current = pt;
+      setShiftTraceSession((prev) =>
+        prev ? { ...prev, offsetX: prev.offsetX + dx, offsetY: prev.offsetY + dy } : null
+      );
+      return;
+    }
+
+    if (selectedTool === 'magic-vector-clean') {
+      setVectorCleanCursor(pt);
+      const curFrame = project.frames[currentFrameIndex];
+      if (curFrame) {
+        const res = cleanLayerVectorElements(
+          curFrame.elements,
+          activeLayerId,
+          vectorCleanEps,
+          vectorCleanSmooth,
+          vectorCleanTaper,
+          { pt, radius: vectorCleanRadius }
+        );
+        if (res.cleanedCount > 0) {
+          commitFrames(
+            project.frames.map((f, idx) =>
+              idx === currentFrameIndex ? { ...f, elements: res.elements } : f
+            )
+          );
+        }
+      }
+      return;
+    }
+
+    if (selectedTool === 'squash-stretch' && squashDragStartRef.current && squashStretchSession) {
+      const dy = squashDragStartRef.current.pt.y - pt.y;
+      const denom = Math.max(80, squashStretchSession.bounds.height * 0.7);
+      const deltaAmt = dy / denom;
+      squashStretchSession.amount = Math.max(
+        -0.55,
+        Math.min(0.75, squashDragStartRef.current.startAmount + deltaAmt)
+      );
+      renderSquashStretchPreview(squashStretchSession);
+      setSquashStretchTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'halftone-shader' && halftoneSession) {
+      const prevPt = halftoneLastPtRef.current || pt;
+      stepHalftoneBrushStroke(halftoneSession, prevPt, pt, halftoneEraser);
+      halftoneLastPtRef.current = pt;
+      setHalftoneCursor(pt);
+      setHalftoneTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'split-wipe-compare' && splitWipeDraggingRef.current && splitWipeSession) {
+      splitWipeSession.splitRatio = Math.max(0.05, Math.min(0.95, pt.x / project.width));
+      setSplitWipeTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'smart-cutout-rect' && cutoutStartRef.current && cutoutRectSession) {
+      const s = cutoutStartRef.current;
+      cutoutRectSession.rect = {
+        x: Math.min(s.x, pt.x),
+        y: Math.min(s.y, pt.y),
+        width: Math.max(4, Math.abs(pt.x - s.x)),
+        height: Math.max(4, Math.abs(pt.y - s.y)),
+      };
+      renderCutoutRectPreview(cutoutRectSession);
+      setCutoutRectTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'motion-smear' && smearDraggingRef.current && motionSmearSession) {
+      const cx = project.width / 2;
+      const cy = project.height / 2;
+      motionSmearSession.angleDeg = Math.round((Math.atan2(pt.y - cy, pt.x - cx) * 180) / Math.PI);
+      motionSmearSession.length = Math.max(
+        10,
+        Math.min(160, Math.round(Math.hypot(pt.x - cx, pt.y - cy) * 0.65))
+      );
+      renderMotionSmearPreview(motionSmearSession);
+      setMotionSmearTick((t) => t + 1);
+      return;
+    }
+
+    if (selectedTool === 'speech-sfx-stamp') {
+      setSfxCursor(pt);
+      return;
+    }
+
     if (selectedTool === 'lasso') {
       const pts = drawPointsRef.current;
       const last = pts[pts.length - 1];
@@ -5209,6 +6980,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'move-object') {
+      const hadHandle = moveObjectHandleRef.current !== null;
+      moveObjectHandleRef.current = null;
+      moveObjectLastPtRef.current = null;
+      setMoveObjectHandle(null);
+      if (hadHandle) {
+        commitLiveStateSnapshot();
+      }
+      return;
+    }
+
     if (selectedTool === 'transform') {
       activeTransformHandleRef.current = null;
       transformDragLastRef.current = null;
@@ -5248,7 +7030,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (floatingPasteId && pasteDragLastRef.current) {
       pasteDragLastRef.current = null;
-      commitFrames(project.frames);
+      commitLiveStateSnapshot();
       return;
     }
 
@@ -5384,6 +7166,41 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (selectedTool === 'cel-shade') {
       celShadeLastPtRef.current = null;
+      return;
+    }
+
+    if (selectedTool === 'frame-shift') {
+      shiftDragLastRef.current = null;
+      return;
+    }
+
+    if (selectedTool === 'magic-vector-clean') {
+      setVectorCleanCursor(null);
+      return;
+    }
+
+    if (selectedTool === 'squash-stretch') {
+      squashDragStartRef.current = null;
+      return;
+    }
+
+    if (selectedTool === 'halftone-shader') {
+      halftoneLastPtRef.current = null;
+      return;
+    }
+
+    if (selectedTool === 'split-wipe-compare') {
+      splitWipeDraggingRef.current = false;
+      return;
+    }
+
+    if (selectedTool === 'smart-cutout-rect') {
+      cutoutStartRef.current = null;
+      return;
+    }
+
+    if (selectedTool === 'motion-smear') {
+      smearDraggingRef.current = false;
       return;
     }
 
@@ -5903,6 +7720,52 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'ref-3d': <Box className="w-5 h-5" />,
       speedlines: <Zap className="w-5 h-5" />,
       'cel-shade': <SunMedium className="w-5 h-5" />,
+      'move-object': <Move className="w-5 h-5" />,
+      'frame-shift': <Ghost className="w-5 h-5" />,
+      'arc-tracker': <Orbit className="w-5 h-5" />,
+      'dope-sheet': <Table2 className="w-5 h-5" />,
+      'magic-vector-clean': <Wand2 className="w-5 h-5" />,
+      'keyframe-easing': <TrendingUp className="w-5 h-5" />,
+      'chroma-key': <Scissors className="w-5 h-5" />,
+      'auto-rim-outline': <Layers className="w-5 h-5" />,
+      'palette-recolor': <Palette className="w-5 h-5" />,
+      'squash-stretch': <Maximize className="w-5 h-5" />,
+      'halftone-shader': <Disc className="w-5 h-5" />,
+      'frame-onion-custom': <Ghost className="w-5 h-5" />,
+      'split-wipe-compare': <SplitSquareVertical className="w-5 h-5" />,
+      'smart-cutout-rect': <Crop className="w-5 h-5" />,
+      'flip-rotate-layer': <FlipHorizontal className="w-5 h-5" />,
+      'auto-shadow-drop': <CloudSun className="w-5 h-5" />,
+      'motion-smear': <Activity className="w-5 h-5" />,
+      'camera-shake-fx': <Camera className="w-5 h-5" />,
+      'layer-merge-flatten': <Merge className="w-5 h-5" />,
+      'frame-pace-timer': <Timer className="w-5 h-5" />,
+      'color-harmony-wheel': <SwatchBook className="w-5 h-5" />,
+      'batch-frame-edit': <ListChecks className="w-5 h-5" />,
+      'speech-sfx-stamp': <MessageSquarePlus className="w-5 h-5" />,
+      'background-sky-gen': <Sparkle className="w-5 h-5" />,
+      'pixel-clean-defringe': <Eraser className="w-5 h-5" />,
+      'loop-seam-helper': <Repeat className="w-5 h-5" />,
+      'canvas-grid-isometric': <Grid3x3 className="w-5 h-5" />,
+      'canvas-rulers-guides': <Ruler className="w-5 h-5" />,
+      'canvas-snap-grid': <Compass className="w-5 h-5" />,
+      'canvas-perspective-guide': <Grid className="w-5 h-5" />,
+      'canvas-safe-zone': <Monitor className="w-5 h-5" />,
+      'canvas-mirror-axis': <FlipHorizontal2 className="w-5 h-5" />,
+      'canvas-center-cross': <Circle className="w-5 h-5" />,
+      'canvas-auto-contrast': <Contrast className="w-5 h-5" />,
+      'canvas-desaturate-art': <SlidersHorizontal className="w-5 h-5" />,
+      'canvas-invert-colors': <ShieldAlert className="w-5 h-5" />,
+      'canvas-sepia-tone': <Award className="w-5 h-5" />,
+      'canvas-sharpen-edges': <Sparkle className="w-5 h-5" />,
+      'canvas-normalize-layer': <SunMedium className="w-5 h-5" />,
+      'canvas-trim-alpha': <Eraser className="w-5 h-5" />,
+      'canvas-fill-pattern': <PaintRoller className="w-5 h-5" />,
+      'canvas-gradient-map': <Palette className="w-5 h-5" />,
+      'canvas-posterize-tones': <Layers className="w-5 h-5" />,
+      'canvas-vignette-frame': <Moon className="w-5 h-5" />,
+      'canvas-film-grain': <Film className="w-5 h-5" />,
+      'canvas-soft-glow': <Sparkles className="w-5 h-5" />,
     };
 
     return {
@@ -5927,7 +7790,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       id !== 'tool:motion-path' &&
       id !== 'tool:auto-fill' &&
       id !== 'tool:camera' &&
-      id !== 'tool:inbetween');
+      id !== 'tool:inbetween' &&
+      id !== 'tool:frame-shift' &&
+      id !== 'tool:arc-tracker' &&
+      id !== 'tool:dope-sheet' &&
+      id !== 'tool:keyframe-easing' &&
+      id !== 'tool:frame-onion-custom' &&
+      id !== 'tool:split-wipe-compare' &&
+      id !== 'tool:camera-shake-fx' &&
+      id !== 'tool:frame-pace-timer' &&
+      id !== 'tool:batch-frame-edit' &&
+      id !== 'tool:loop-seam-helper');
 
   const extraToolIcon = () => {
     switch (selectedTool) {
@@ -6009,6 +7882,58 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <SunMedium className="w-4 h-4" />;
       case 'ref-3d':
         return <Box className="w-4 h-4" />;
+      case 'move-object':
+        return <Move className="w-4 h-4" />;
+      case 'frame-shift':
+        return <Ghost className="w-4 h-4" />;
+      case 'arc-tracker':
+        return <Orbit className="w-4 h-4" />;
+      case 'dope-sheet':
+        return <Table2 className="w-4 h-4" />;
+      case 'magic-vector-clean':
+        return <Wand2 className="w-4 h-4" />;
+      case 'keyframe-easing':
+        return <TrendingUp className="w-4 h-4" />;
+      case 'chroma-key':
+        return <Scissors className="w-4 h-4" />;
+      case 'auto-rim-outline':
+        return <Layers className="w-4 h-4" />;
+      case 'palette-recolor':
+        return <Palette className="w-4 h-4" />;
+      case 'squash-stretch':
+        return <Maximize className="w-4 h-4" />;
+      case 'halftone-shader':
+        return <Disc className="w-4 h-4" />;
+      case 'frame-onion-custom':
+        return <Ghost className="w-4 h-4" />;
+      case 'split-wipe-compare':
+        return <SplitSquareVertical className="w-4 h-4" />;
+      case 'smart-cutout-rect':
+        return <Crop className="w-4 h-4" />;
+      case 'flip-rotate-layer':
+        return <FlipHorizontal className="w-4 h-4" />;
+      case 'auto-shadow-drop':
+        return <CloudSun className="w-4 h-4" />;
+      case 'motion-smear':
+        return <Activity className="w-4 h-4" />;
+      case 'camera-shake-fx':
+        return <Camera className="w-4 h-4" />;
+      case 'layer-merge-flatten':
+        return <Merge className="w-4 h-4" />;
+      case 'frame-pace-timer':
+        return <Timer className="w-4 h-4" />;
+      case 'color-harmony-wheel':
+        return <SwatchBook className="w-4 h-4" />;
+      case 'batch-frame-edit':
+        return <ListChecks className="w-4 h-4" />;
+      case 'speech-sfx-stamp':
+        return <MessageSquarePlus className="w-4 h-4" />;
+      case 'background-sky-gen':
+        return <Sparkle className="w-4 h-4" />;
+      case 'pixel-clean-defringe':
+        return <Eraser className="w-4 h-4" />;
+      case 'loop-seam-helper':
+        return <Repeat className="w-4 h-4" />;
       default:
         return null;
     }
@@ -6430,6 +8355,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 step={0.05}
                 value={pasteScale}
                 onChange={(e) => handleScaleFloatingPaste(Number(e.target.value))}
+                onPointerUp={commitLiveStateSnapshot}
+                onPointerCancel={commitLiveStateSnapshot}
                 className="w-20 sm:w-24 studio-slider"
                 title="Escalar elemento"
               />
@@ -6445,13 +8372,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 step={0.05}
                 value={pasteOpacity}
                 onChange={(e) => handleOpacityFloatingPaste(Number(e.target.value))}
+                onPointerUp={commitLiveStateSnapshot}
+                onPointerCancel={commitLiveStateSnapshot}
                 className="w-16 sm:w-20 studio-slider"
                 title="Opacidad del elemento"
               />
             </div>
             <button
               onClick={() => {
-                commitFrames(project.frames);
+                commitLiveStateSnapshot();
                 activateTransformTool('free');
               }}
               className="px-2.5 py-1 bg-purple-600/80 hover:bg-purple-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[34px] whitespace-nowrap shrink-0"
@@ -6462,7 +8391,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => {
                 setFloatingPasteId(null);
-                commitFrames(project.frames);
+                commitLiveStateSnapshot();
               }}
               className="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[34px] whitespace-nowrap shrink-0"
             >
@@ -6470,6 +8399,372 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </button>
           </div>
         )}
+
+        {/* MOVER OBJETO FLOATING CONTROL BAR (Arriba/Abajo, Izq/Der, Rotación y Bucle Automático) */}
+        {selectedTool === 'move-object' && !isPlaying && (() => {
+          const lt = getActiveLayerLiveTransform();
+          const activeLayerObj = project.layers.find((l) => l.id === activeLayerId);
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 w-[96vw] max-w-xl bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl p-2.5 shadow-2xl z-30 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Move className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <span className="text-xs font-bold text-white truncate">
+                    Mover Objeto · {activeLayerObj?.name || 'Capa'}
+                  </span>
+                  <button
+                    onClick={() => setMoveObjectPanelExpanded((v) => !v)}
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300"
+                  >
+                    {moveObjectPanelExpanded ? 'Ocultar' : 'Controles'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={handleResetMoveObject}
+                    className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 min-h-[34px] min-w-[34px] flex items-center justify-center"
+                    title="Restablecer posición, rotación y bucle"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={handleBakeMoveObjectPosition}
+                    className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold min-h-[34px] flex items-center gap-1"
+                    title="Fijar posición actual en el fotograma"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Fijar</span>
+                  </button>
+                  <button
+                    onClick={() => setSelectedTool('pencil')}
+                    className="px-2.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold min-h-[34px]"
+                    title="Mantener en tiempo real y volver al pincel"
+                  >
+                    Listo
+                  </button>
+                </div>
+              </div>
+
+              {moveObjectPanelExpanded && (
+                <div className="space-y-2 pt-1 border-t border-slate-800">
+                  {/* Directional D-Pad + Rotation + Scale */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                      <button
+                        onPointerDown={() => startMoveRepeat(-6, 0)}
+                        onPointerUp={() => stopMoveRepeat(true)}
+                        onPointerLeave={() => stopMoveRepeat(true)}
+                        onPointerCancel={() => stopMoveRepeat(true)}
+                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        title="Mover izquierda"
+                      >
+                        <ArrowLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        onPointerDown={() => startMoveRepeat(0, -6)}
+                        onPointerUp={() => stopMoveRepeat(true)}
+                        onPointerLeave={() => stopMoveRepeat(true)}
+                        onPointerCancel={() => stopMoveRepeat(true)}
+                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        title="Mover arriba"
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        onPointerDown={() => startMoveRepeat(0, 6)}
+                        onPointerUp={() => stopMoveRepeat(true)}
+                        onPointerLeave={() => stopMoveRepeat(true)}
+                        onPointerCancel={() => stopMoveRepeat(true)}
+                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        title="Mover abajo"
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                      <button
+                        onPointerDown={() => startMoveRepeat(6, 0)}
+                        onPointerUp={() => stopMoveRepeat(true)}
+                        onPointerLeave={() => stopMoveRepeat(true)}
+                        onPointerCancel={() => stopMoveRepeat(true)}
+                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        title="Mover derecha"
+                      >
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="flex-1 min-w-[170px] bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-300 flex items-center gap-1">
+                          <RotateCw className="w-3 h-3 text-emerald-400" /> Rotación
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            onClick={() =>
+                              updateActiveLayerLiveTransform(
+                                (c) => ({
+                                  ...c,
+                                  rotation: Math.max(-180, Math.round(c.rotation - 15)),
+                                }),
+                                true
+                              )
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-200"
+                          >
+                            -15°
+                          </button>
+                          <span className="font-mono tabular-nums text-emerald-300 w-10 text-center">
+                            {Math.round(lt.rotation)}°
+                          </span>
+                          <button
+                            onClick={() =>
+                              updateActiveLayerLiveTransform(
+                                (c) => ({
+                                  ...c,
+                                  rotation: Math.min(180, Math.round(c.rotation + 15)),
+                                }),
+                                true
+                              )
+                            }
+                            className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-200"
+                          >
+                            +15°
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={1}
+                        value={lt.rotation}
+                        onChange={(e) =>
+                          updateActiveLayerLiveTransform((c) => ({
+                            ...c,
+                            rotation: Number(e.target.value),
+                          }))
+                        }
+                        onPointerUp={commitLiveStateSnapshot}
+                        onPointerCancel={commitLiveStateSnapshot}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+
+                    <div className="w-32 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-300">Escala</span>
+                        <span className="font-mono tabular-nums text-blue-300">
+                          {Math.round((lt.scale || 1) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.25}
+                        max={2.5}
+                        step={0.05}
+                        value={lt.scale || 1}
+                        onChange={(e) =>
+                          updateActiveLayerLiveTransform((c) => ({
+                            ...c,
+                            scale: Number(e.target.value),
+                          }))
+                        }
+                        onPointerUp={commitLiveStateSnapshot}
+                        onPointerCancel={commitLiveStateSnapshot}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Autonomous Real-Time Loop Motion */}
+                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        onClick={() =>
+                          updateActiveLayerLiveTransform(
+                            (c) => ({
+                              ...c,
+                              motionLoop: {
+                                ...c.motionLoop,
+                                enabled: !c.motionLoop.enabled,
+                                mode:
+                                  c.motionLoop.mode === 'none'
+                                    ? 'vertical'
+                                    : c.motionLoop.mode,
+                              },
+                            }),
+                            true
+                          )
+                        }
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border ${
+                          lt.motionLoop?.enabled
+                            ? 'bg-cyan-600 border-cyan-400 text-white'
+                            : 'bg-slate-900 border-slate-700 text-cyan-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        <InfinityIcon className="w-3.5 h-3.5" />
+                        <span>
+                          {lt.motionLoop?.enabled
+                            ? 'Bucle Movimiento: ON'
+                            : 'Activar Bucle Automático'}
+                        </span>
+                      </button>
+
+                      <span className="text-[10px] font-mono text-slate-400">
+                        X:{Math.round(lt.offsetX)} Y:{Math.round(lt.offsetY)}
+                      </span>
+                    </div>
+
+                    {lt.motionLoop?.enabled && (
+                      <>
+                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                          {(
+                            [
+                              { id: 'vertical', label: 'Arriba/Abajo' },
+                              { id: 'horizontal', label: 'Izq/Der' },
+                              { id: 'circle', label: 'Órbita' },
+                              { id: 'figure8', label: 'Figura 8' },
+                              { id: 'rotate', label: 'Rotar 360°' },
+                              { id: 'swing', label: 'Vaivén' },
+                            ] as { id: LayerObjectMotionMode; label: string }[]
+                          ).map((m) => (
+                            <button
+                              key={m.id}
+                              onClick={() =>
+                                updateActiveLayerLiveTransform(
+                                  (c) => ({
+                                    ...c,
+                                    motionLoop: { ...c.motionLoop, enabled: true, mode: m.id },
+                                  }),
+                                  true
+                                )
+                              }
+                              className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                                lt.motionLoop.mode === m.id
+                                  ? 'bg-cyan-600 text-white'
+                                  : 'bg-slate-800 text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {lt.motionLoop.mode === 'swing' ? (
+                            <div>
+                              <div className="flex justify-between text-[10px] mb-0.5">
+                                <span className="text-slate-300">Ángulo Vaivén</span>
+                                <span className="font-mono text-cyan-300">
+                                  {lt.motionLoop.rotateAngle}°
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={4}
+                                max={90}
+                                value={lt.motionLoop.rotateAngle}
+                                onChange={(e) =>
+                                  updateActiveLayerLiveTransform((c) => ({
+                                    ...c,
+                                    motionLoop: {
+                                      ...c.motionLoop,
+                                      rotateAngle: Number(e.target.value),
+                                    },
+                                  }))
+                                }
+                                onPointerUp={commitLiveStateSnapshot}
+                                onPointerCancel={commitLiveStateSnapshot}
+                                className="w-full studio-slider"
+                              />
+                            </div>
+                          ) : lt.motionLoop.mode !== 'rotate' ? (
+                            <div>
+                              <div className="flex justify-between text-[10px] mb-0.5">
+                                <span className="text-slate-300">Rango / Amplitud</span>
+                                <span className="font-mono text-cyan-300">
+                                  {lt.motionLoop.mode === 'horizontal'
+                                    ? lt.motionLoop.amplitudeX
+                                    : lt.motionLoop.amplitudeY}
+                                  px
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={4}
+                                max={180}
+                                value={
+                                  lt.motionLoop.mode === 'horizontal'
+                                    ? lt.motionLoop.amplitudeX
+                                    : lt.motionLoop.amplitudeY
+                                }
+                                onChange={(e) => {
+                                  const v = Number(e.target.value);
+                                  updateActiveLayerLiveTransform((c) => ({
+                                    ...c,
+                                    motionLoop: {
+                                      ...c.motionLoop,
+                                      amplitudeX:
+                                        c.motionLoop.mode === 'vertical'
+                                          ? c.motionLoop.amplitudeX
+                                          : v,
+                                      amplitudeY:
+                                        c.motionLoop.mode === 'horizontal'
+                                          ? c.motionLoop.amplitudeY
+                                          : v,
+                                    },
+                                  }));
+                                }}
+                                onPointerUp={commitLiveStateSnapshot}
+                                onPointerCancel={commitLiveStateSnapshot}
+                                className="w-full studio-slider"
+                              />
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-slate-400 flex items-center">
+                              Rotación continua 360° en tiempo real
+                            </div>
+                          )}
+
+                          <div>
+                            <div className="flex justify-between text-[10px] mb-0.5">
+                              <span className="text-slate-300">Velocidad</span>
+                              <span className="font-mono text-cyan-300">
+                                {lt.motionLoop.speed.toFixed(1)}x
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0.2}
+                              max={3}
+                              step={0.1}
+                              value={lt.motionLoop.speed}
+                              onChange={(e) =>
+                                updateActiveLayerLiveTransform((c) => ({
+                                  ...c,
+                                  motionLoop: {
+                                    ...c.motionLoop,
+                                    speed: Number(e.target.value),
+                                  },
+                                }))
+                              }
+                              onPointerUp={commitLiveStateSnapshot}
+                              onPointerCancel={commitLiveStateSnapshot}
+                              className="w-full studio-slider"
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* TRANSFORM FLOATING CONTROL BAR */}
         {selectedTool === 'transform' && !isPlaying && (
@@ -7470,6 +9765,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               setEffectsSession(null);
               setSelectedTool('pencil');
             }}
+            hasLiveOnLayer={Boolean(
+              project.layers.find((l) => l.id === effectsSession.layerId)?.liveEffects
+            )}
+            isLoopPreviewPlaying={!effectsLoopPaused}
+            onToggleLoopPreview={() => setEffectsLoopPaused((p) => !p)}
+            onActivateLive={handleActivateLiveEffects}
+            onClearLive={handleClearLiveEffects}
           />
         )}
 
@@ -7665,9 +9967,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <button
                 onClick={() =>
-                  onUpdateProject({
-                    ...project,
-                    cameraEnabled: !project.cameraEnabled,
+                  commitProjectChange({
+                    ...projectRef.current,
+                    cameraEnabled: !projectRef.current.cameraEnabled,
                     updatedAt: Date.now(),
                   })
                 }
@@ -7688,7 +9990,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   max={3.0}
                   step={0.05}
                   value={cam.zoom}
-                  onChange={(e) => upsertCameraKeyframe({ zoom: Number(e.target.value) })}
+                  onChange={(e) => upsertCameraKeyframe({ zoom: Number(e.target.value) }, false)}
+                  onPointerUp={commitLiveStateSnapshot}
+                  onPointerCancel={commitLiveStateSnapshot}
                   className="w-16 studio-slider"
                 />
                 <span className="text-[11px] font-mono text-sky-400 w-9">{cam.zoom.toFixed(2)}x</span>
@@ -7702,7 +10006,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   max={45}
                   step={1}
                   value={Math.round(cam.rotation)}
-                  onChange={(e) => upsertCameraKeyframe({ rotation: Number(e.target.value) })}
+                  onChange={(e) => upsertCameraKeyframe({ rotation: Number(e.target.value) }, false)}
+                  onPointerUp={commitLiveStateSnapshot}
+                  onPointerCancel={commitLiveStateSnapshot}
                   className="w-14 studio-slider"
                 />
                 <span className="text-[11px] font-mono text-sky-400 w-8">{Math.round(cam.rotation)}°</span>
@@ -7716,7 +10022,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   max={30}
                   step={1}
                   value={Math.round(cam.shake)}
-                  onChange={(e) => upsertCameraKeyframe({ shake: Number(e.target.value) })}
+                  onChange={(e) => upsertCameraKeyframe({ shake: Number(e.target.value) }, false)}
+                  onPointerUp={commitLiveStateSnapshot}
+                  onPointerCancel={commitLiveStateSnapshot}
                   className="w-12 studio-slider"
                 />
                 <span className="text-[11px] font-mono text-sky-400 w-6">{Math.round(cam.shake)}</span>
@@ -9169,9 +11477,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   ? 'bg-orange-600/30 border-orange-400 text-orange-200'
                   : 'bg-slate-800 border-slate-700 text-slate-300'
               }`}
-              title="Puntas angulares estilo Dragon Ball / Shonen"
+              title="Puntas angulares estilo Acción Manga / Impacto"
             >
-              Shonen
+              Impacto
             </button>
             <button
               onClick={() =>
@@ -9314,7 +11622,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
-            <button
+              <button
               onClick={() => {
                 setCelShadeSession(null);
                 setCelShadeCursor(null);
@@ -9322,6 +11630,1776 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }}
               className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
               title="Cancelar Sombra Cel"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 1. SHIFT & TRACE · CALCO PRO */}
+        {selectedTool === 'frame-shift' && shiftTraceSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+              <Ghost className="w-4 h-4" />
+              <span className="hidden sm:inline">Shift & Trace</span>
+            </span>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-400">Calco F</span>
+              <select
+                value={shiftTraceSession.sourceFrameIndex}
+                onChange={(e) =>
+                  setShiftTraceSession((prev) =>
+                    prev ? { ...prev, sourceFrameIndex: Number(e.target.value) } : null
+                  )
+                }
+                className="bg-transparent text-xs font-semibold text-white outline-none"
+              >
+                {project.frames.map((f, idx) => (
+                  <option key={f.id} value={idx} className="bg-slate-900">
+                    #{idx + 1}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Rot</span>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                step={1}
+                value={shiftTraceSession.rotationDeg}
+                onChange={(e) =>
+                  setShiftTraceSession((prev) =>
+                    prev ? { ...prev, rotationDeg: Number(e.target.value) } : null
+                  )
+                }
+                className="w-16 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Opac</span>
+              <input
+                type="range"
+                min={0.1}
+                max={0.85}
+                step={0.05}
+                value={shiftTraceSession.opacity}
+                onChange={(e) =>
+                  setShiftTraceSession((prev) =>
+                    prev ? { ...prev, opacity: Number(e.target.value) } : null
+                  )
+                }
+                className="w-14 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() =>
+                setShiftTraceSession((prev) =>
+                  prev ? { ...prev, offsetX: 0, offsetY: 0, rotationDeg: 0, scale: 1 } : null
+                )
+              }
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Centrar
+            </button>
+            <button
+              onClick={() => setShiftTracePinned((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] flex items-center gap-1 ${
+                shiftTracePinned
+                  ? 'bg-cyan-600 text-white border-cyan-300'
+                  : 'bg-slate-800 text-slate-200 border-slate-700'
+              }`}
+              title="Fijar calco visible mientras dibujas con el pincel"
+            >
+              {shiftTracePinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              {shiftTracePinned ? 'Fijado' : 'Fijar al Dibujar'}
+            </button>
+            <button
+              onClick={() => {
+                setShiftTracePinned(false);
+                setShiftTraceSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 2. ARCOS DE MOVIMIENTO */}
+        {selectedTool === 'arc-tracker' && arcTrackerSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-rose-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-rose-300 whitespace-nowrap px-1">
+              <Orbit className="w-4 h-4" />
+              <span className="hidden sm:inline">Arcos Mov.</span>
+            </span>
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+              {(['auto', 'manual'] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => {
+                    setArcTrackerSession((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            mode: m,
+                            points:
+                              m === 'auto'
+                                ? computeLayerArcPath(project, activeLayerId)
+                                : prev.points,
+                          }
+                        : null
+                    );
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                    arcTrackerSession.mode === m
+                      ? 'bg-rose-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {m === 'auto' ? 'Auto Centro' : 'Tocar Puntos'}
+                </button>
+              ))}
+            </div>
+            {arcTrackerSession.mode === 'manual' ? (
+              <button
+                onClick={() =>
+                  setArcTrackerSession((prev) =>
+                    prev ? { ...prev, manualPoints: [] } : null
+                  )
+                }
+                className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold min-h-[34px]"
+              >
+                Limpiar Puntos
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  setArcTrackerSession((prev) =>
+                    prev
+                      ? { ...prev, points: computeLayerArcPath(project, activeLayerId) }
+                      : null
+                  );
+                  setArcTrackerTick((t) => t + 1);
+                }}
+                className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold min-h-[34px]"
+              >
+                Recalcular
+              </button>
+            )}
+            <button
+              onClick={() => setArcTrackerPinned((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] flex items-center gap-1 ${
+                arcTrackerPinned
+                  ? 'bg-rose-600 text-white border-rose-300'
+                  : 'bg-slate-800 text-slate-200 border-slate-700'
+              }`}
+            >
+              {arcTrackerPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              {arcTrackerPinned ? 'Visible' : 'Fijar'}
+            </button>
+            <button
+              onClick={() => {
+                setArcTrackerPinned(false);
+                setArcTrackerSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 3. CARTA X-SHEET / EXPOSICIÓN */}
+        {selectedTool === 'dope-sheet' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+              <Table2 className="w-4 h-4" />
+              <span className="hidden sm:inline">X-Sheet ({project.frames.length}f)</span>
+            </span>
+            <button
+              onClick={() => {
+                commitFrames(applyDopeSheetHoldFrame(project.frames, currentFrameIndex, 2));
+                showToastMsg('Fotograma extendido a 2s');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-600/30 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Hold 2s
+            </button>
+            <button
+              onClick={() => {
+                commitFrames(applyDopeSheetHoldFrame(project.frames, currentFrameIndex, 3));
+                showToastMsg('Fotograma extendido a 3s');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-600/30 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Hold 3s
+            </button>
+            <button
+              onClick={() => {
+                commitFrames(applyDopeSheetAllHold(project.frames, 2));
+                showToastMsg('Toda la escena convertida a 2s');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Todo en 2s
+            </button>
+            <button
+              onClick={() => {
+                commitFrames(reverseTimelineFrames(project.frames));
+                showToastMsg('Orden de fotogramas invertido');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Invertir ⇄
+            </button>
+            <button
+              onClick={() => {
+                commitFrames(appendPingPongFrames(project.frames));
+                showToastMsg('Bucle Ping-Pong añadido');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Ping-Pong
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 4. LIMPIADOR / SUAVIZADOR TINTA VECTOR */}
+        {selectedTool === 'magic-vector-clean' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+              <Wand2 className="w-4 h-4" />
+              <span className="hidden sm:inline">Suavizar Tinta</span>
+            </span>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Suav</span>
+              <input
+                type="range"
+                min={1}
+                max={4}
+                step={1}
+                value={vectorCleanSmooth}
+                onChange={(e) => setVectorCleanSmooth(Number(e.target.value))}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Limp</span>
+              <input
+                type="range"
+                min={1}
+                max={10}
+                step={0.5}
+                value={vectorCleanEps}
+                onChange={(e) => setVectorCleanEps(Number(e.target.value))}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() => setVectorCleanTaper((v) => !v)}
+              className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
+                vectorCleanTaper
+                  ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              Punta Fina
+            </button>
+            <button
+              onClick={handleCleanAllLayerVectors}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Limpiar Capa
+            </button>
+            <button
+              onClick={() => {
+                setVectorCleanCursor(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 5. CURVA EASING BEZIER */}
+        {selectedTool === 'keyframe-easing' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-violet-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-violet-300 whitespace-nowrap px-1">
+              <TrendingUp className="w-4 h-4" />
+              <span className="hidden sm:inline">Curva Easing</span>
+            </span>
+            <svg width="36" height="28" viewBox="0 0 36 28" className="bg-slate-950 rounded-lg border border-slate-800 shrink-0">
+              <path
+                d={`M 3 25 C ${3 + easingSession.p1x * 30} ${25 - easingSession.p1y * 22}, ${3 + easingSession.p2x * 30} ${25 - easingSession.p2y * 22}, 33 3`}
+                fill="none"
+                stroke="#a78bfa"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              />
+            </svg>
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'easeIn', label: 'Acel.' },
+                  { id: 'easeOut', label: 'Freno' },
+                  { id: 'easeInOut', label: 'Suave' },
+                  { id: 'overshoot', label: 'Rebote' },
+                ] as { id: EasingPresetId; label: string }[]
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() =>
+                    setEasingSession((prev) => ({
+                      ...prev,
+                      preset: p.id,
+                      ...getEasingPresetHandles(p.id),
+                    }))
+                  }
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                    easingSession.preset === p.id
+                      ? 'bg-violet-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Frames</span>
+              <input
+                type="range"
+                min={1}
+                max={12}
+                step={1}
+                value={easingSession.count}
+                onChange={(e) =>
+                  setEasingSession((prev) => ({ ...prev, count: Number(e.target.value) }))
+                }
+                className="w-12 studio-slider"
+              />
+              <span className="text-[11px] font-bold text-white w-4">{easingSession.count}</span>
+            </div>
+            <button
+              onClick={handleApplyBezierEasing}
+              className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Intercalar
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 6. QUITAR FONDO / CHROMA KEY */}
+        {selectedTool === 'chroma-key' && chromaKeySession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-teal-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-teal-300 whitespace-nowrap px-1">
+              <Scissors className="w-4 h-4" />
+              <span className="hidden sm:inline">Quitar Fondo</span>
+            </span>
+            <button
+              onClick={() => {
+                chromaKeySession.targetRgb = [255, 255, 255];
+                renderChromaKeyPreview(chromaKeySession);
+                setChromaKeyTick((t) => t + 1);
+              }}
+              className="px-2 py-1 rounded-xl bg-slate-800 text-slate-100 text-[11px] font-semibold border border-slate-700 min-h-[32px]"
+            >
+              Blanco
+            </button>
+            <button
+              onClick={() => {
+                chromaKeySession.targetRgb = [0, 255, 0];
+                renderChromaKeyPreview(chromaKeySession);
+                setChromaKeyTick((t) => t + 1);
+              }}
+              className="px-2 py-1 rounded-xl bg-emerald-950 text-emerald-300 text-[11px] font-semibold border border-emerald-700 min-h-[32px]"
+            >
+              Verde
+            </button>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Tol</span>
+              <input
+                type="range"
+                min={6}
+                max={130}
+                step={2}
+                value={chromaKeySession.tolerance}
+                onChange={(e) => {
+                  chromaKeySession.tolerance = Number(e.target.value);
+                  renderChromaKeyPreview(chromaKeySession);
+                  setChromaKeyTick((t) => t + 1);
+                }}
+                className="w-16 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Borde</span>
+              <input
+                type="range"
+                min={0}
+                max={50}
+                step={2}
+                value={chromaKeySession.feather}
+                onChange={(e) => {
+                  chromaKeySession.feather = Number(e.target.value);
+                  renderChromaKeyPreview(chromaKeySession);
+                  setChromaKeyTick((t) => t + 1);
+                }}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <button
+              onClick={handleApplyChromaKey}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setChromaKeySession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 7. CONTORNO & SOMBRA AUTO */}
+        {selectedTool === 'auto-rim-outline' && autoOutlineSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-sky-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-sky-300 whitespace-nowrap px-1">
+              <Layers className="w-4 h-4" />
+              <span className="hidden sm:inline">Contorno Auto</span>
+            </span>
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'outline', label: 'Contorno' },
+                  { id: 'shadow', label: 'Sombra' },
+                  { id: 'rim', label: 'Rim Luz' },
+                ] as { id: AutoOutlineMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    autoOutlineSession.mode = m.id;
+                    if (m.id === 'rim') autoOutlineSession.color = '#fef08a';
+                    else autoOutlineSession.color = brushColor;
+                    renderAutoOutlinePreview(autoOutlineSession);
+                    setAutoOutlineTick((t) => t + 1);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                    autoOutlineSession.mode === m.id
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <input
+              type="color"
+              value={autoOutlineSession.color}
+              onChange={(e) => {
+                autoOutlineSession.color = e.target.value;
+                renderAutoOutlinePreview(autoOutlineSession);
+                setAutoOutlineTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded-lg bg-transparent cursor-pointer border border-slate-700 shrink-0"
+              title="Color"
+            />
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Grosor</span>
+              <input
+                type="range"
+                min={2}
+                max={26}
+                step={1}
+                value={autoOutlineSession.thickness}
+                onChange={(e) => {
+                  autoOutlineSession.thickness = Number(e.target.value);
+                  renderAutoOutlinePreview(autoOutlineSession);
+                  setAutoOutlineTick((t) => t + 1);
+                }}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() => handleApplyAutoOutline(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              1 Frame
+            </button>
+            {!isDrawingOnly && project.frames.length > 1 && (
+              <button
+                onClick={() => handleApplyAutoOutline(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Todos ({project.frames.length})
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setAutoOutlineSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 8. RECOLOREAR PALETA */}
+        {selectedTool === 'palette-recolor' && recolorSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-pink-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-pink-300 whitespace-nowrap px-1">
+              <Palette className="w-4 h-4" />
+              <span className="hidden sm:inline">Recolorear</span>
+            </span>
+            <div className="flex items-center gap-1 bg-slate-950 px-1.5 py-1 rounded-xl border border-slate-800 shrink-0">
+              {recolorSession.palette.slice(0, 6).map((hex) => (
+                <button
+                  key={hex}
+                  onClick={() => {
+                    recolorSession.sourceHex = hex;
+                    renderRecolorPreview(recolorSession);
+                    setRecolorTick((t) => t + 1);
+                  }}
+                  className={`w-5 h-5 rounded-full border-2 ${
+                    recolorSession.sourceHex === hex ? 'border-white scale-110' : 'border-slate-700'
+                  }`}
+                  style={{ backgroundColor: hex }}
+                  title={`Origen ${hex}`}
+                />
+              ))}
+            </div>
+            <span className="text-xs text-slate-400">→</span>
+            <input
+              type="color"
+              value={recolorSession.targetHex}
+              onChange={(e) => {
+                recolorSession.targetHex = e.target.value;
+                renderRecolorPreview(recolorSession);
+                setRecolorTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded-lg bg-transparent cursor-pointer border border-slate-700 shrink-0"
+              title="Nuevo color"
+            />
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Tol</span>
+              <input
+                type="range"
+                min={10}
+                max={105}
+                step={2}
+                value={recolorSession.tolerance}
+                onChange={(e) => {
+                  recolorSession.tolerance = Number(e.target.value);
+                  renderRecolorPreview(recolorSession);
+                  setRecolorTick((t) => t + 1);
+                }}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() => handleApplyRecolor(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              1 Frame
+            </button>
+            {!isDrawingOnly && project.frames.length > 1 && (
+              <button
+                onClick={() => handleApplyRecolor(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Todos
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setRecolorSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 9. SQUASH & STRETCH PRO */}
+        {selectedTool === 'squash-stretch' && squashStretchSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-orange-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-orange-300 whitespace-nowrap px-1">
+              <Maximize className="w-4 h-4" />
+              <span className="hidden sm:inline">Squash Pro</span>
+            </span>
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'bottom', label: 'Base' },
+                  { id: 'center', label: 'Centro' },
+                  { id: 'top', label: 'Arriba' },
+                ] as { id: SquashPivot; label: string }[]
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => {
+                    squashStretchSession.pivot = p.id;
+                    renderSquashStretchPreview(squashStretchSession);
+                    setSquashStretchTick((t) => t + 1);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                    squashStretchSession.pivot === p.id
+                      ? 'bg-orange-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Def</span>
+              <input
+                type="range"
+                min={-0.5}
+                max={0.7}
+                step={0.02}
+                value={squashStretchSession.amount}
+                onChange={(e) => {
+                  squashStretchSession.amount = Number(e.target.value);
+                  renderSquashStretchPreview(squashStretchSession);
+                  setSquashStretchTick((t) => t + 1);
+                }}
+                className="w-16 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() => handleApplySquashStretch(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Aplicar
+            </button>
+            {!isDrawingOnly && (
+              <button
+                onClick={() => handleApplySquashStretch(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+                title="Genera 3 fotogramas automáticos de Squash -> Stretch -> Reposo"
+              >
+                Rebote 3f
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setSquashStretchSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 10. TRAMA CÓMIC PRO */}
+        {selectedTool === 'halftone-shader' && halftoneSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+              <Disc className="w-4 h-4" />
+              <span className="hidden sm:inline">Trama Cómic</span>
+            </span>
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'dots', label: 'Puntos' },
+                  { id: 'lines', label: 'Líneas' },
+                  { id: 'cross', label: 'Cruz' },
+                  { id: 'diamond', label: 'Rombo' },
+                ] as { id: HalftonePatternKind; label: string }[]
+              ).map((k) => (
+                <button
+                  key={k.id}
+                  onClick={() => {
+                    halftoneSession.patternKind = k.id;
+                    refreshHalftonePattern(halftoneSession);
+                    setHalftoneTick((t) => t + 1);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                    halftoneSession.patternKind === k.id
+                      ? 'bg-blue-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Paso</span>
+              <input
+                type="range"
+                min={6}
+                max={24}
+                step={1}
+                value={halftoneSession.spacing}
+                onChange={(e) => {
+                  halftoneSession.spacing = Number(e.target.value);
+                  refreshHalftonePattern(halftoneSession);
+                  setHalftoneTick((t) => t + 1);
+                }}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() => setHalftoneEraser((v) => !v)}
+              className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
+                halftoneEraser
+                  ? 'bg-red-600/30 border-red-400 text-red-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              {halftoneEraser ? 'Borrador' : 'Pintar'}
+            </button>
+            <button
+              onClick={() => {
+                fillHalftoneWholeLayer(halftoneSession);
+                setHalftoneTick((t) => t + 1);
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Llenar
+            </button>
+            <button
+              onClick={() => {
+                clearHalftoneBrushSession(halftoneSession);
+                setHalftoneTick((t) => t + 1);
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Limpiar
+            </button>
+            <button
+              onClick={handleApplyHalftone}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setHalftoneSession(null);
+                setHalftoneCursor(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 15 SUPER PRO TOOLS FLOATING BARS */}
+        {/* 11. FANTASMA LIBRE */}
+        {selectedTool === 'frame-onion-custom' && customGhostSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-purple-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-purple-300 whitespace-nowrap px-1">
+              <Ghost className="w-4 h-4" />
+              <span className="hidden sm:inline">Fantasma Libre</span>
+            </span>
+            <button
+              onClick={() => {
+                customGhostSession.frameIndex = Math.max(0, customGhostSession.frameIndex - 1);
+                setCustomGhostTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded-lg bg-slate-800 text-white font-bold text-xs"
+            >
+              -
+            </button>
+            <span className="text-xs font-mono text-purple-300 whitespace-nowrap">
+              F{customGhostSession.frameIndex + 1}
+            </span>
+            <button
+              onClick={() => {
+                customGhostSession.frameIndex = Math.min(
+                  project.frames.length - 1,
+                  customGhostSession.frameIndex + 1
+                );
+                setCustomGhostTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded-lg bg-slate-800 text-white font-bold text-xs"
+            >
+              +
+            </button>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Opac</span>
+              <input
+                type="range"
+                min={0.1}
+                max={0.85}
+                step={0.05}
+                value={customGhostSession.opacity}
+                onChange={(e) => {
+                  customGhostSession.opacity = Number(e.target.value);
+                  setCustomGhostTick((t) => t + 1);
+                }}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <input
+              type="color"
+              value={customGhostSession.tintColor}
+              onChange={(e) => {
+                customGhostSession.tintColor = e.target.value;
+                setCustomGhostTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+            />
+            <button
+              onClick={() => {
+                customGhostSession.pinned = !customGhostSession.pinned;
+                setCustomGhostTick((t) => t + 1);
+              }}
+              className={`px-2 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[32px] flex items-center gap-1 ${
+                customGhostSession.pinned
+                  ? 'bg-purple-600/30 border-purple-400 text-purple-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              <Pin className="w-3 h-3" /> {customGhostSession.pinned ? 'Fijado' : 'Fijar'}
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold min-h-[34px]"
+            >
+              Dibujar
+            </button>
+            <button
+              onClick={() => {
+                setCustomGhostSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 12. COMPARAR SPLIT */}
+        {selectedTool === 'split-wipe-compare' && splitWipeSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+              <SplitSquareVertical className="w-4 h-4" />
+              <span className="hidden sm:inline">Comparar Split</span>
+            </span>
+            <button
+              onClick={() => {
+                splitWipeSession.compareFrameIndex = Math.max(0, splitWipeSession.compareFrameIndex - 1);
+                setSplitWipeTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded-lg bg-slate-800 text-white text-xs font-bold"
+            >
+              -
+            </button>
+            <span className="text-xs font-mono text-cyan-300 whitespace-nowrap">
+              F{splitWipeSession.compareFrameIndex + 1} vs F{currentFrameIndex + 1}
+            </span>
+            <button
+              onClick={() => {
+                splitWipeSession.compareFrameIndex = Math.min(
+                  project.frames.length - 1,
+                  splitWipeSession.compareFrameIndex + 1
+                );
+                setSplitWipeTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded-lg bg-slate-800 text-white text-xs font-bold"
+            >
+              +
+            </button>
+            <input
+              type="range"
+              min={0.05}
+              max={0.95}
+              step={0.02}
+              value={splitWipeSession.splitRatio}
+              onChange={(e) => {
+                splitWipeSession.splitRatio = Number(e.target.value);
+                setSplitWipeTick((t) => t + 1);
+              }}
+              className="w-20 studio-slider"
+            />
+            <button
+              onClick={() => {
+                setSplitWipeSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 13. RECORTE RÁPIDO */}
+        {selectedTool === 'smart-cutout-rect' && cutoutRectSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+              <Crop className="w-4 h-4" />
+              <span className="hidden sm:inline">Recorte Rápido</span>
+            </span>
+            <button
+              onClick={() => {
+                cutoutRectSession.mode = 'keep-inside';
+                renderCutoutRectPreview(cutoutRectSession);
+                setCutoutRectTick((t) => t + 1);
+              }}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
+                cutoutRectSession.mode === 'keep-inside' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              Aislar Dentro
+            </button>
+            <button
+              onClick={() => {
+                cutoutRectSession.mode = 'erase-inside';
+                renderCutoutRectPreview(cutoutRectSession);
+                setCutoutRectTick((t) => t + 1);
+              }}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
+                cutoutRectSession.mode === 'erase-inside' ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              Borrar Dentro
+            </button>
+            <button
+              onClick={handleBakeCutoutRect}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold min-h-[34px] flex items-center gap-1 whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setCutoutRectSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 14. ESPEJO Y GIRO DE CAPA */}
+        {selectedTool === 'flip-rotate-layer' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+              <FlipHorizontal className="w-4 h-4" />
+              <span className="hidden sm:inline">Espejo y Giro</span>
+            </span>
+            {(
+              [
+                { op: 'flipH', label: 'Espejo H' },
+                { op: 'flipV', label: 'Espejo V' },
+                { op: 'rotNeg90', label: '-90°' },
+                { op: 'rot90', label: '+90°' },
+                { op: 'rotNeg15', label: '-15°' },
+                { op: 'rot15', label: '+15°' },
+                { op: 'center', label: 'Centrar' },
+              ] as { op: QuickLayerTransformOp; label: string }[]
+            ).map((btn) => (
+              <button
+                key={btn.op}
+                onClick={() => handleApplyQuickLayerTransform(btn.op)}
+                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                {btn.label}
+              </button>
+            ))}
+            <button
+              onClick={() => setQuickTransformAllFrames((v) => !v)}
+              className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
+                quickTransformAllFrames
+                  ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              {quickTransformAllFrames ? 'Todos F' : 'Solo 1F'}
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 15. SOMBRA DE SUELO */}
+        {selectedTool === 'auto-shadow-drop' && groundShadowSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-indigo-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-indigo-300 whitespace-nowrap px-1">
+              <CloudSun className="w-4 h-4" />
+              <span className="hidden sm:inline">Sombra Suelo</span>
+            </span>
+            <input
+              type="color"
+              value={groundShadowSession.color}
+              onChange={(e) => {
+                groundShadowSession.color = e.target.value;
+                renderGroundShadowPreview(groundShadowSession);
+                setGroundShadowTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+            />
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Áng</span>
+              <input
+                type="range"
+                min={-65}
+                max={65}
+                value={groundShadowSession.angleDeg}
+                onChange={(e) => {
+                  groundShadowSession.angleDeg = Number(e.target.value);
+                  renderGroundShadowPreview(groundShadowSession);
+                  setGroundShadowTick((t) => t + 1);
+                }}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Aplast</span>
+              <input
+                type="range"
+                min={0.15}
+                max={0.85}
+                step={0.05}
+                value={groundShadowSession.squash}
+                onChange={(e) => {
+                  groundShadowSession.squash = Number(e.target.value);
+                  renderGroundShadowPreview(groundShadowSession);
+                  setGroundShadowTick((t) => t + 1);
+                }}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Opac</span>
+              <input
+                type="range"
+                min={0.1}
+                max={0.85}
+                step={0.05}
+                value={groundShadowSession.opacity}
+                onChange={(e) => {
+                  groundShadowSession.opacity = Number(e.target.value);
+                  renderGroundShadowPreview(groundShadowSession);
+                  setGroundShadowTick((t) => t + 1);
+                }}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <button
+              onClick={handleBakeGroundShadow}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setGroundShadowSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 16. SMEAR DE ACCIÓN */}
+        {selectedTool === 'motion-smear' && motionSmearSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+              <Activity className="w-4 h-4" />
+              <span className="hidden sm:inline">Smear Acción</span>
+            </span>
+            <input
+              type="color"
+              value={motionSmearSession.tintColor}
+              onChange={(e) => {
+                motionSmearSession.tintColor = e.target.value;
+                renderMotionSmearPreview(motionSmearSession);
+                setMotionSmearTick((t) => t + 1);
+              }}
+              className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+            />
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Largo</span>
+              <input
+                type="range"
+                min={10}
+                max={160}
+                value={motionSmearSession.length}
+                onChange={(e) => {
+                  motionSmearSession.length = Number(e.target.value);
+                  renderMotionSmearPreview(motionSmearSession);
+                  setMotionSmearTick((t) => t + 1);
+                }}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Estelas</span>
+              <input
+                type="range"
+                min={3}
+                max={14}
+                value={motionSmearSession.copies}
+                onChange={(e) => {
+                  motionSmearSession.copies = Number(e.target.value);
+                  renderMotionSmearPreview(motionSmearSession);
+                  setMotionSmearTick((t) => t + 1);
+                }}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <button
+              onClick={handleBakeMotionSmear}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setMotionSmearSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 17. TEMBLOR DE CÁMARA */}
+        {selectedTool === 'camera-shake-fx' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+              <Camera className="w-4 h-4" />
+              <span className="hidden sm:inline">Temblor Cámara</span>
+            </span>
+            {(
+              [
+                { id: 'impact', label: 'Impacto' },
+                { id: 'rumble', label: 'Sismo' },
+                { id: 'vertical-slam', label: 'Golpe V' },
+              ] as const
+            ).map((st) => (
+              <button
+                key={st.id}
+                onClick={() => setShakeStyle(st.id)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
+                  shakeStyle === st.id ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Fuerza</span>
+              <input
+                type="range"
+                min={6}
+                max={60}
+                value={shakeIntensity}
+                onChange={(e) => setShakeIntensity(Number(e.target.value))}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">{shakeDuration}f</span>
+              <input
+                type="range"
+                min={3}
+                max={16}
+                value={shakeDuration}
+                onChange={(e) => setShakeDuration(Number(e.target.value))}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <button
+              onClick={handleApplyCameraShake}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar F{currentFrameIndex + 1}
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 18. FUSIONAR Y APLANAR CAPAS */}
+        {selectedTool === 'layer-merge-flatten' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+              <Merge className="w-4 h-4" />
+              <span className="hidden sm:inline">Fusionar Capas</span>
+            </span>
+            <button
+              onClick={() => handleMergeLayerDown(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Unir Abajo (1F)
+            </button>
+            <button
+              onClick={() => handleMergeLayerDown(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Unir Abajo (Todos)
+            </button>
+            <button
+              onClick={() => handleFlattenLayers(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Aplanar 1F
+            </button>
+            <button
+              onClick={() => handleFlattenLayers(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Aplanar Todo
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 19. RITMO BPM */}
+        {selectedTool === 'frame-pace-timer' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-rose-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-rose-300 whitespace-nowrap px-1">
+              <Timer className="w-4 h-4" />
+              <span className="hidden sm:inline">Ritmo BPM</span>
+            </span>
+            <button
+              onClick={handleTapTempoBpm}
+              className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold whitespace-nowrap min-h-[34px]"
+            >
+              TAP Ritmo
+            </button>
+            <input
+              type="range"
+              min={40}
+              max={220}
+              value={bpmValue}
+              onChange={(e) => setBpmValue(Number(e.target.value))}
+              className="w-20 studio-slider"
+            />
+            <span className="text-xs font-mono text-rose-200 whitespace-nowrap">
+              {bpmValue} BPM ({computeFramesPerBeat(project.fps, bpmValue)}f/beat)
+            </span>
+            <button
+              onClick={handleApplyBpmHolds}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Ajustar Frames
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 20. RUEDA DE ARMONÍA DE COLOR */}
+        {selectedTool === 'color-harmony-wheel' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-pink-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-pink-300 whitespace-nowrap px-1">
+              <SwatchBook className="w-4 h-4" />
+              <span className="hidden sm:inline">Armonía</span>
+            </span>
+            <select
+              value={harmonyMode}
+              onChange={(e) => setHarmonyMode(e.target.value as ColorHarmonyMode)}
+              className="bg-slate-950 border border-slate-700 rounded-xl px-2 py-1 text-[11px] text-white outline-none min-h-[32px]"
+            >
+              <option value="complementary">Complementaria</option>
+              <option value="triadic">Triádica</option>
+              <option value="analogous">Análoga</option>
+              <option value="split-comp">Dividida</option>
+              <option value="monochromatic">Monocroma</option>
+            </select>
+            <div className="flex items-center gap-1 shrink-0">
+              {computeColorHarmonySwatches(brushColor, harmonyMode).map((hex, i) => (
+                <button
+                  key={`${hex}-${i}`}
+                  onClick={() => {
+                    setBrushColor(hex);
+                    showToastMsg(`Color elegido: ${hex}`);
+                  }}
+                  style={{ backgroundColor: hex }}
+                  className={`w-7 h-7 rounded-full border-2 shrink-0 ${
+                    brushColor.toLowerCase() === hex.toLowerCase()
+                      ? 'border-white scale-110'
+                      : 'border-slate-700'
+                  }`}
+                  title={`Elegir ${hex}`}
+                />
+              ))}
+            </div>
+            <button
+              onClick={() => {
+                const curEls = project.frames[currentFrameIndex]?.elements || [];
+                const nextEls = applyColorTintToLayerElements(
+                  project.width,
+                  project.height,
+                  activeLayerId,
+                  curEls,
+                  brushColor,
+                  harmonyTintStrength
+                );
+                const nextFrames = project.frames.map((f, idx) =>
+                  idx === currentFrameIndex ? { ...f, elements: nextEls } : f
+                );
+                commitFrames(nextFrames);
+                showToastMsg('Capa teñida con color seleccionado');
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Teñir Capa
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 21. EDICIÓN EN LOTE DE FRAMES */}
+        {selectedTool === 'batch-frame-edit' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-indigo-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-indigo-300 whitespace-nowrap px-1">
+              <ListChecks className="w-4 h-4" />
+              <span className="hidden sm:inline">Lote Frames</span>
+            </span>
+            <span className="text-[11px] font-mono text-slate-300 whitespace-nowrap">
+              F{batchStartFrame + 1}–F{batchEndFrame + 1}
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, project.frames.length - 1)}
+              value={batchStartFrame}
+              onChange={(e) => setBatchStartFrame(Math.min(batchEndFrame, Number(e.target.value)))}
+              className="w-12 studio-slider"
+              title="Inicio rango"
+            />
+            <input
+              type="range"
+              min={0}
+              max={Math.max(0, project.frames.length - 1)}
+              value={batchEndFrame}
+              onChange={(e) => setBatchEndFrame(Math.max(batchStartFrame, Number(e.target.value)))}
+              className="w-12 studio-slider"
+              title="Fin rango"
+            />
+            <select
+              value={batchOp}
+              onChange={(e) => setBatchOp(e.target.value as BatchFrameOp)}
+              className="bg-slate-950 border border-slate-700 rounded-xl px-2 py-1 text-[11px] text-white outline-none min-h-[32px]"
+            >
+              <option value="shift">Mover X/Y</option>
+              <option value="scale">Escalar</option>
+              <option value="fade-in">Fade In</option>
+              <option value="fade-out">Fade Out</option>
+              <option value="clear">Limpiar Capa</option>
+            </select>
+            {batchOp === 'shift' && (
+              <>
+                <input
+                  type="number"
+                  value={batchDx}
+                  onChange={(e) => setBatchDx(Number(e.target.value))}
+                  className="w-12 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white"
+                  title="Desplazamiento X"
+                />
+                <input
+                  type="number"
+                  value={batchDy}
+                  onChange={(e) => setBatchDy(Number(e.target.value))}
+                  className="w-12 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white"
+                  title="Desplazamiento Y"
+                />
+              </>
+            )}
+            {batchOp === 'scale' && (
+              <input
+                type="range"
+                min={0.5}
+                max={1.8}
+                step={0.05}
+                value={batchScale}
+                onChange={(e) => setBatchScale(Number(e.target.value))}
+                className="w-14 studio-slider"
+              />
+            )}
+            <button
+              onClick={handleApplyBatchFrames}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 22. ONOMATOPEYAS CÓMIC / MANGA */}
+        {selectedTool === 'speech-sfx-stamp' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-yellow-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-yellow-300 whitespace-nowrap px-1">
+              <MessageSquarePlus className="w-4 h-4" />
+              <span className="hidden sm:inline">Onomatopeya</span>
+            </span>
+            <input
+              type="text"
+              value={sfxConfig.text}
+              onChange={(e) => setSfxConfig((c) => ({ ...c, text: e.target.value }))}
+              className="w-24 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1 text-xs text-white outline-none"
+              placeholder="¡BAM!"
+            />
+            <div className="flex items-center gap-1 shrink-0">
+              {SFX_PRESET_LABELS.slice(0, 4).map((lbl) => (
+                <button
+                  key={lbl}
+                  onClick={() => setSfxConfig((c) => ({ ...c, text: lbl }))}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap ${
+                    sfxConfig.text === lbl ? 'bg-yellow-500 text-slate-950' : 'bg-slate-800 text-slate-200'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <input
+              type="color"
+              value={sfxConfig.fillColor}
+              onChange={(e) => setSfxConfig((c) => ({ ...c, fillColor: e.target.value }))}
+              className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+            />
+            <input
+              type="range"
+              min={0.5}
+              max={2.2}
+              step={0.1}
+              value={sfxConfig.scale}
+              onChange={(e) => setSfxConfig((c) => ({ ...c, scale: Number(e.target.value) }))}
+              className="w-14 studio-slider"
+              title="Escala"
+            />
+            <button
+              onClick={() => setSfxConfig((c) => ({ ...c, showBurst: !c.showBurst }))}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                sfxConfig.showBurst ? 'bg-red-600/35 border border-red-400 text-red-200' : 'bg-slate-800 text-slate-300'
+              }`}
+            >
+              Explosión
+            </button>
+            <button
+              onClick={() => {
+                setSfxCursor(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 23. GENERADOR DE CIELO / FONDO */}
+        {selectedTool === 'background-sky-gen' && skyBgSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-sky-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-sky-300 whitespace-nowrap px-1">
+              <Sparkle className="w-4 h-4" />
+              <span className="hidden sm:inline">Fondo Anime</span>
+            </span>
+            {(
+              [
+                { id: 'sunset', label: 'Ocaso' },
+                { id: 'cosmos', label: 'Cosmos' },
+                { id: 'action-radial', label: 'Acción' },
+                { id: 'pastel-clouds', label: 'Nubes' },
+                { id: 'cyber-grid', label: 'Cyber' },
+              ] as { id: SkyBgPreset; label: string }[]
+            ).map((p) => (
+              <button
+                key={p.id}
+                onClick={() => {
+                  const defs = getSkyBgDefaults(p.id);
+                  skyBgSession.preset = p.id;
+                  skyBgSession.colorA = defs.colorA;
+                  skyBgSession.colorB = defs.colorB;
+                  skyBgSession.accentColor = defs.accentColor;
+                  renderSkyBgPreview(skyBgSession);
+                  setSkyBgTick((t) => t + 1);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
+                  skyBgSession.preset === p.id ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-300'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+            <input
+              type="color"
+              value={skyBgSession.colorA}
+              onChange={(e) => {
+                skyBgSession.colorA = e.target.value;
+                renderSkyBgPreview(skyBgSession);
+                setSkyBgTick((t) => t + 1);
+              }}
+              className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+            />
+            <input
+              type="color"
+              value={skyBgSession.colorB}
+              onChange={(e) => {
+                skyBgSession.colorB = e.target.value;
+                renderSkyBgPreview(skyBgSession);
+                setSkyBgTick((t) => t + 1);
+              }}
+              className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+            />
+            <button
+              onClick={handleBakeSkyBg}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setSkyBgSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 24. LIMPIAR HALOS / DEFRINGE */}
+        {selectedTool === 'pixel-clean-defringe' && defringeSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-teal-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-teal-300 whitespace-nowrap px-1">
+              <Eraser className="w-4 h-4" />
+              <span className="hidden sm:inline">Limpiar Halos</span>
+            </span>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Radio {defringeSession.erodePx}px</span>
+              <input
+                type="range"
+                min={1}
+                max={4}
+                step={1}
+                value={defringeSession.erodePx}
+                onChange={(e) => {
+                  defringeSession.erodePx = Number(e.target.value);
+                  renderDefringePreview(defringeSession);
+                  setDefringeTick((t) => t + 1);
+                }}
+                className="w-12 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Corte</span>
+              <input
+                type="range"
+                min={10}
+                max={160}
+                step={5}
+                value={defringeSession.alphaCutoff}
+                onChange={(e) => {
+                  defringeSession.alphaCutoff = Number(e.target.value);
+                  renderDefringePreview(defringeSession);
+                  setDefringeTick((t) => t + 1);
+                }}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <button
+              onClick={handleBakeDefringe}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setDefringeSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 25. BUCLE PERFECTO */}
+        {selectedTool === 'loop-seam-helper' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+              <Repeat className="w-4 h-4" />
+              <span className="hidden sm:inline">Bucle Perfecto</span>
+            </span>
+            <button
+              onClick={() =>
+                setLoopSeamConfig((c) => ({ ...c, showFirstFrameGhost: !c.showFirstFrameGhost }))
+              }
+              className={`px-2 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[32px] ${
+                loopSeamConfig.showFirstFrameGhost
+                  ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              Guía F1 {loopSeamConfig.showFirstFrameGhost ? 'ON' : 'OFF'}
+            </button>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Mezclar {loopSeamConfig.blendCount}f</span>
+              <input
+                type="range"
+                min={1}
+                max={6}
+                value={loopSeamConfig.blendCount}
+                onChange={(e) =>
+                  setLoopSeamConfig((c) => ({ ...c, blendCount: Number(e.target.value) }))
+                }
+                className="w-12 studio-slider"
+              />
+            </div>
+            <button
+              onClick={handleBlendLoopSeam}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Unir Final → F1
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -9827,10 +13905,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
                     }`}
                   >
-                    {preset.name.split(' ')[0] === 'Los'
-                      ? 'Simpson'
-                      : preset.name.split(' ')[0] === 'Drama'
-                      ? 'Drama Total'
+                    {preset.id === 'simpsons'
+                      ? 'TV 90s'
+                      : preset.id === 'total-drama'
+                      ? 'Cut-Out'
+                      : preset.id === 'dragon-ball'
+                      ? 'Acción'
                       : preset.name.split(' ')[0]}
                   </button>
                 ))}
@@ -9876,15 +13956,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           {openPopover === 'brush' && (
             <div className="space-y-3.5">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-white border border-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
-                  <div
-                    style={{
-                      width: Math.max(3, Math.min(40, activeToolSize)),
-                      height: Math.max(3, Math.min(40, activeToolSize)),
-                      opacity: selectedTool === 'eraser' ? 1 : brushOpacity,
-                      backgroundColor: selectedTool === 'eraser' ? '#e2e8f0' : brushColor,
-                    }}
-                    className="rounded-full border border-slate-900"
+                <div className="w-24 h-12 rounded-xl border border-slate-700 shrink-0 overflow-hidden">
+                  <BrushStrokePreview
+                    live
+                    brushStyle={brushStyle}
+                    color={brushColor}
+                    strokeWidth={activeToolSize}
+                    opacity={brushOpacity}
+                    taperStart={taperStart}
+                    taperEnd={taperEnd}
+                    isEraser={selectedTool === 'eraser'}
+                    width={96}
+                    height={48}
+                    className="w-full h-full"
                   />
                 </div>
 
@@ -10022,7 +14106,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       </button>
                     ))}
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                  <div className="grid grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
                     {BRUSH_PRESETS.filter(
                       (b) => quickBrushCat === 'Todas' || b.category === quickBrushCat
                     ).map((b) => {
@@ -10037,13 +14121,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               handleSelectToolUnified('pencil');
                             }
                           }}
-                          className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium text-left truncate ${
+                          className={`p-1.5 rounded-xl border text-[11px] font-medium text-left flex flex-col gap-1 transition-colors ${
                             active
                               ? 'bg-blue-600/25 border-blue-500 text-white'
                               : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
                           }`}
                         >
-                          {b.name}
+                          <BrushStrokePreview
+                            brushStyle={b.id}
+                            color={brushColor}
+                            strokeWidth={10}
+                            opacity={1}
+                            taperStart={b.defaultTaperStart}
+                            taperEnd={b.defaultTaperEnd}
+                            width={120}
+                            height={26}
+                            className="w-full h-6 rounded-md border border-slate-700/70"
+                          />
+                          <span className="truncate leading-tight">{b.name}</span>
                         </button>
                       );
                     })}
@@ -10060,13 +14155,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                                 handleSelectToolUnified('pencil');
                               }
                             }}
-                            className={`px-2 py-1.5 rounded-lg border text-[11px] font-medium text-left truncate flex items-center gap-1.5 ${
+                            className={`px-2 py-1.5 rounded-xl border text-[11px] font-medium text-left truncate flex items-center gap-1.5 ${
                               active
                                 ? 'bg-blue-600/25 border-blue-500 text-white'
                                 : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
                             }`}
                           >
-                            <img src={cb.dataUrl} alt={cb.name} className="w-3.5 h-3.5 rounded object-cover bg-white shrink-0" />
+                            <img src={cb.dataUrl} alt={cb.name} className="w-4 h-4 rounded object-cover bg-white shrink-0" />
                             <span className="truncate">{cb.name}</span>
                           </button>
                         );
@@ -10074,6 +14169,125 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {openPopover === 'layers' && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-blue-400" />
+                    Orden y Capas ({project.layers.length})
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Arriba = Frente / Encima · Abajo = Fondo / Detrás
+                  </span>
+                </div>
+                <button
+                  onClick={handleAddLayer}
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Nueva
+                </button>
+              </div>
+
+              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                {[...project.layers].reverse().map((layer, revIdx) => {
+                  const actualIdx = project.layers.length - 1 - revIdx;
+                  const isTop = actualIdx === project.layers.length - 1;
+                  const isBottom = actualIdx === 0;
+                  const active = layer.id === activeLayerId;
+                  return (
+                    <div
+                      key={layer.id}
+                      onClick={() => setActiveLayerId(layer.id)}
+                      className={`p-2 rounded-xl border cursor-pointer transition-colors flex items-center gap-1.5 ${
+                        active
+                          ? 'bg-blue-600/20 border-blue-500'
+                          : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleLayerVisible(layer.id);
+                        }}
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0"
+                        title={layer.visible ? 'Ocultar capa' : 'Mostrar capa'}
+                      >
+                        {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-slate-500" />}
+                      </button>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs font-semibold text-white truncate">
+                            {layer.name}
+                          </span>
+                          <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
+                            {isTop ? 'Frente' : isBottom ? 'Fondo' : `#${actualIdx + 1}`}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-400">
+                          Opacidad {Math.round(layer.opacity * 100)}%
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          disabled={isTop}
+                          onClick={() => handleMoveLayer(layer.id, 'up')}
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-600/30 text-slate-200 disabled:opacity-30"
+                          title="Subir capa (poner delante)"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBottom}
+                          onClick={() => handleMoveLayer(layer.id, 'down')}
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-600/30 text-slate-200 disabled:opacity-30"
+                          title="Bajar capa (poner detrás)"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {(() => {
+                const activeObj = project.layers.find((l) => l.id === activeLayerId);
+                if (!activeObj) return null;
+                return (
+                  <div className="pt-2 border-t border-slate-800">
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="text-slate-300 truncate">
+                        Opacidad de {activeObj.name}
+                      </span>
+                      <span className="font-mono text-blue-400">
+                        {Math.round(activeObj.opacity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      value={activeObj.opacity}
+                      onChange={(e) =>
+                        handleChangeLayerOpacity(activeObj.id, Number(e.target.value))
+                      }
+                      onPointerUp={handleCommitLayerOpacity}
+                      onPointerCancel={handleCommitLayerOpacity}
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -10187,7 +14401,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <Eraser className="w-4 h-4" />
             <span className="hidden sm:inline">Goma</span>
           </button>
-          {extraToolIcon() && (
+          <button
+            onClick={() => {
+              handleSelectToolUnified(selectedTool === 'move-object' ? 'pencil' : 'move-object');
+            }}
+            className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition-all ${
+              selectedTool === 'move-object'
+                ? 'bg-cyan-600 text-white shadow'
+                : 'text-cyan-300 hover:text-white hover:bg-slate-800/80'
+            }`}
+            title="Mover Objeto (Arriba/Abajo, Izq/Der, Rotar y Bucle)"
+          >
+            <Move className="w-4 h-4" />
+            <span className="hidden md:inline">Mover Obj.</span>
+          </button>
+          {extraToolIcon() && selectedTool !== 'move-object' && (
             <button
               onClick={() => setGearOpen(true)}
               className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-blue-600/25 text-blue-300 border border-blue-500/40 min-h-[40px] flex items-center justify-center"
@@ -10199,6 +14427,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setOpenPopover((p) => (p === 'layers' ? 'none' : 'layers'))}
+            className={`px-2.5 h-11 rounded-2xl border flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+              openPopover === 'layers'
+                ? 'bg-blue-600/20 border-blue-500 text-white'
+                : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+            }`}
+            title="Posición y orden de capas"
+          >
+            <Layers className="w-4 h-4 text-blue-400" />
+            <span className="hidden sm:inline">Capas</span>
+            <span className="font-mono text-[11px] text-slate-400">{project.layers.length}</span>
+          </button>
+
           <button
             onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
             className={`w-11 h-11 rounded-2xl border-2 flex items-center justify-center transition-transform active:scale-95 ${
@@ -10301,7 +14543,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onToggleOnionSkin={() => setOnionSkin((o) => !o)}
         isLooping={isLooping}
         onToggleLoop={() => setIsLooping((l) => !l)}
-        onChangeFps={(fps) => onUpdateProject({ ...project, fps, updatedAt: Date.now() })}
+        onChangeFps={(fps) =>
+          commitProjectChange({ ...projectRef.current, fps, updatedAt: Date.now() })
+        }
         onAddFrame={handleAddFrame}
         onDuplicateFrame={handleDuplicateFrame}
         onDeleteFrame={handleDeleteFrame}
@@ -10314,6 +14558,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onSelectTool={handleSelectToolUnified}
         brushStyle={brushStyle}
         onChangeBrushStyle={handleSelectBrushStyle}
+        brushColor={brushColor}
         brushSize={brushSize}
         eraserSize={eraserSize}
         onChangeToolSize={updateActiveToolSize}
@@ -10346,6 +14591,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onDeleteLayer={handleDeleteLayer}
         onToggleLayerVisible={handleToggleLayerVisible}
         onChangeLayerOpacity={handleChangeLayerOpacity}
+        onCommitLayerOpacity={handleCommitLayerOpacity}
+        onMoveLayer={handleMoveLayer}
+        onReorderLayer={handleReorderLayer}
+        onRenameLayer={handleRenameLayer}
         floatingButtons={floatingButtons}
         onToggleFloatingButton={handleToggleFloatingButton}
         onToggleDockButton={handleToggleDockButton}

@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
-  ExternalLink, Copy, Sparkles, Users, Layers
+  ExternalLink, Copy, Sparkles, Users, Layers, Settings
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import { CanvasPreset, Project, ProjectMode } from '../types/animation';
 import { renderProjectThumbnail } from '../utils/canvasRenderer';
+import { HowToGuideSection } from './HowToGuideSection';
 
 const DISCORD_INVITE_URL = 'https://discord.gg/4XWZmVvm3';
 
@@ -140,6 +141,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <p className="text-sm text-slate-400 leading-relaxed">
               Dibuja fotograma a fotograma sobre lienzo blanco en modo sencillo. Gira y acerca con dos dedos, organiza capas y exporta tu animación al instante.
             </p>
+            <a
+              href="#como-usar-guia"
+              className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-blue-400 hover:text-blue-300 transition-colors pt-1"
+            >
+              <Settings className="w-4 h-4" aria-hidden="true" />
+              Cómo usar herramientas y efectos
+            </a>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
@@ -200,6 +208,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             ))}
           </div>
         </section>
+
+        {/* How to Use Tools & Effects Visual Guide */}
+        <HowToGuideSection onOpenCreator={() => setCreatorOpen(true)} />
 
         {/* Suggested Community & Invitation Cards */}
         <section className="space-y-4">
@@ -312,7 +323,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
                 <h3 className="text-sm font-bold text-white">Escena Anime 24 FPS + 3D</h3>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Abre un lienzo 1920×1080 listo para pinceles Sakuga, Dragon Ball, Caricatura y referencias 3D articulables.
+                  Abre un lienzo 1920×1080 listo para pinceles Sakuga, Acción Manga, Caricatura y referencias 3D articulables.
                 </p>
               </div>
               <button
