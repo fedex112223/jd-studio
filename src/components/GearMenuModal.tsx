@@ -7,18 +7,27 @@ import {
   Highlighter, Package, Undo2, Redo2, LayoutGrid, Maximize2, MoveRight, Pin, PinOff, Lightbulb,
   Expand, Minimize2, PaintRoller, Grid3x3, PersonStanding, Image as ImageIcon, Monitor, Smartphone,
   Spline, Video, Music, Volume2, Compass, Droplet, Contrast, ArrowLeftRight, Type,
-  BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan, SlidersHorizontal, Search
+  BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan, SlidersHorizontal, Search, Box,
+  Zap, SunMedium
 } from 'lucide-react';
-import { BRUSH_PRESETS } from '../data/presets';
+import {
+  ANIMATION_STYLE_PRESETS,
+  BRUSH_PRESETS,
+  PAPER_COLORS,
+} from '../data/presets';
 import { registerCustomBrushCanvas } from '../utils/canvasRenderer';
 import {
+  AnimationStyleId,
+  AnimationStylePreset,
   BrushCategory,
   BrushStyle,
   ClipboardData,
   CustomBrush,
   FloatingActionId,
   FloatingButtonConfig,
+  GuideOverlayType,
   LayerMeta,
+  OnionSkinConfig,
   Project,
   ProjectAudioConfig,
   ProjectMode,
@@ -124,6 +133,16 @@ interface GearMenuModalProps {
   onRemoveAudio: () => void;
   onFitFramesToAudio: () => void;
   onFitFpsToAudio: () => void;
+  onOpen3DStudio: () => void;
+  // Pro Animation Configs & Style Profiles
+  onionSkinConfig: OnionSkinConfig;
+  onUpdateOnionSkinConfig: (patch: Partial<OnionSkinConfig>) => void;
+  guideOverlay: GuideOverlayType;
+  onChangeGuideOverlay: (g: GuideOverlayType) => void;
+  activeStyleId: AnimationStyleId | null;
+  onApplyStylePreset: (preset: AnimationStylePreset) => void;
+  onChangePaperColor: (color: string) => void;
+  onHoldDuplicateFrame: (count: 2 | 3) => void;
 }
 
 type ModalTab =
@@ -219,6 +238,15 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onRemoveAudio,
   onFitFramesToAudio,
   onFitFpsToAudio,
+  onOpen3DStudio,
+  onionSkinConfig,
+  onUpdateOnionSkinConfig,
+  guideOverlay,
+  onChangeGuideOverlay,
+  activeStyleId,
+  onApplyStylePreset,
+  onChangePaperColor,
+  onHoldDuplicateFrame,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [brushCategory, setBrushCategory] = useState<'Todas' | BrushCategory>('Todas');
@@ -339,6 +367,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'pixel', label: 'Pixel Art', icon: Grid2x2, highlight: true },
     { id: 'scatter', label: 'Partículas', icon: SprayCan, highlight: true },
     { id: 'color-adjust', label: 'Color HSL', icon: SlidersHorizontal, highlight: true },
+    { id: 'speedlines', label: 'Líneas Acción', icon: Zap, highlight: true },
+    { id: 'cel-shade', label: 'Sombra Cel', icon: SunMedium, highlight: true },
+    { id: 'ref-3d', label: 'Ref. 3D / Rig', icon: Box, highlight: true },
   ];
 
   const toolItems = isDrawingOnly
@@ -677,7 +708,61 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'pinceles' && (
             <div className="space-y-5">
-              {/* 50 Categorized Brushes Library */}
+              {/* Studio Animation Style Profiles (Anime, Dragon Ball, Los Simpson, Drama Total, Genga) */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    Perfiles de Estilo (Pincel + Paleta + FPS)
+                  </span>
+                  <span className="text-[10px] text-slate-400">1 toque</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {ANIMATION_STYLE_PRESETS.map((preset) => {
+                    const isCurrent = activeStyleId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          onApplyStylePreset(preset);
+                          setBrushCategory('Anime y Caricatura');
+                        }}
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
+                          isCurrent
+                            ? 'bg-blue-600/20 border-blue-500 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-bold flex items-center gap-1.5 truncate">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: preset.badgeColor }}
+                            />
+                            {preset.name}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                            {preset.fps} FPS
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-400 truncate mt-0.5">{preset.subtitle}</p>
+                        <div className="flex items-center gap-1 mt-1.5">
+                          {preset.palette.slice(0, 8).map((hex, i) => (
+                            <span
+                              key={`${preset.id}-${i}`}
+                              className="w-3 h-3 rounded-sm border border-white/15"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Categorized Brushes Library */}
               <div>
                 <div className="flex items-center justify-between mb-2 gap-2">
                   <label className="text-xs font-semibold text-slate-300">
@@ -698,7 +783,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       type="text"
                       value={brushQuery}
                       onChange={(e) => setBrushQuery(e.target.value)}
-                      placeholder="Buscar pincel (ej. acuarela, óleo, trama, pluma)..."
+                      placeholder="Buscar pincel (anime, dragon ball, simpson, drama total, cel)..."
                       className="w-full pl-8 pr-8 py-2 bg-slate-950 border border-slate-800 focus:border-blue-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
                     />
                     {brushQuery && (
@@ -715,6 +800,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     {(
                       [
                         'Todas',
+                        'Anime y Caricatura',
                         'Tinta y Cómic',
                         'Lápices y Carboncillo',
                         'Pintura y Acuarela',
@@ -1182,6 +1268,32 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'vista' && (
             <div className="space-y-5">
+              {/* 3D Reference & Articulation Studio */}
+              <div className="bg-slate-950 border border-blue-500/40 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-white flex items-center gap-2">
+                      <Box className="w-4 h-4 text-blue-400" />
+                      Estudio 3D Articulable (Referencia Corporal)
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Importa modelos 3D (.glb, .fbx, .obj, .stl, .dae, .ply, .bvh, .vrm, .3ds, .usdz...), articula huesos, moldea con detectores y estampa poses o movimientos en capas 2D.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpen3DStudio();
+                  }}
+                  className="w-full py-2.5 px-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]"
+                >
+                  <Box className="w-4 h-4" />
+                  Abrir Referencia 3D Articulable
+                </button>
+              </div>
+
               {/* Reference Window */}
               <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -1439,6 +1551,65 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               </div>
 
+              {/* Pro Studio Guides & Paper Color */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-200 mb-2">
+                    Guías Profesionales de Encuadre
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'none', label: 'Sin Guía' },
+                        { id: 'tv-safe', label: 'TV Safe 90/80%' },
+                        { id: 'thirds', label: 'Tercios' },
+                        { id: 'turnaround', label: '8 Cabezas' },
+                        { id: 'center-cross', label: 'Ejes / Cruz' },
+                      ] as { id: GuideOverlayType; label: string }[]
+                    ).map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => onChangeGuideOverlay(g.id)}
+                        className={`py-2 px-2.5 rounded-xl border text-[11px] font-semibold min-h-[36px] ${
+                          guideOverlay === g.id
+                            ? 'bg-blue-600/25 border-blue-500 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-800 pt-2.5">
+                  <span className="block text-xs font-semibold text-slate-200 mb-2">
+                    Papel de Mesa de Luz / Estudio
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PAPER_COLORS.map((pc) => (
+                      <button
+                        key={pc.value}
+                        type="button"
+                        onClick={() => onChangePaperColor(pc.value)}
+                        className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 ${
+                          project.paperColor === pc.value
+                            ? 'bg-blue-600/25 border-blue-500 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-300'
+                        }`}
+                      >
+                        <span
+                          className="w-3.5 h-3.5 rounded-full border border-slate-600"
+                          style={{ backgroundColor: pc.value }}
+                        />
+                        {pc.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <button
                 onClick={() => {
                   onToggleFullscreen();
@@ -1504,7 +1675,17 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 <span className="text-xs font-semibold text-slate-300">
                   Capas del proyecto
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpen3DStudio();
+                    }}
+                    className="px-3 py-2 bg-indigo-600/25 hover:bg-indigo-600/35 border border-indigo-500/50 text-indigo-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                  >
+                    <Box className="w-4 h-4" /> Ref. 3D
+                  </button>
                   <label className="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] cursor-pointer">
                     <ImageIcon className="w-4 h-4" /> Importar Imagen
                     <input
@@ -1646,6 +1827,118 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     }`}
                   >
                     {isLooping ? 'Bucle Activado' : 'Una vez'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Pro Onion Skin Config (Mesa de Luz Profesional) */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white">
+                    Papel Cebolla Pro (Mesa de Luz)
+                  </span>
+                  <span className="text-[11px] font-mono text-blue-400">
+                    -{onionSkinConfig.prevCount} / +{onionSkinConfig.nextCount} fot.
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1 text-slate-300">
+                      <span>Anteriores</span>
+                      <input
+                        type="color"
+                        value={onionSkinConfig.prevColor}
+                        onChange={(e) => onUpdateOnionSkinConfig({ prevColor: e.target.value })}
+                        className="w-5 h-5 rounded cursor-pointer bg-transparent border border-slate-700"
+                        title="Color de fotogramas anteriores"
+                      />
+                    </div>
+                    <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                      {([1, 2, 3] as const).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => onUpdateOnionSkinConfig({ prevCount: n })}
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-semibold ${
+                            onionSkinConfig.prevCount === n
+                              ? 'bg-blue-600 text-white'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          -{n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] mb-1 text-slate-300">
+                      <span>Siguientes</span>
+                      <input
+                        type="color"
+                        value={onionSkinConfig.nextColor}
+                        onChange={(e) => onUpdateOnionSkinConfig({ nextColor: e.target.value })}
+                        className="w-5 h-5 rounded cursor-pointer bg-transparent border border-slate-700"
+                        title="Color de fotogramas siguientes"
+                      />
+                    </div>
+                    <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
+                      {([1, 2, 3] as const).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => onUpdateOnionSkinConfig({ nextCount: n })}
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-semibold ${
+                            onionSkinConfig.nextCount === n
+                              ? 'bg-pink-600 text-white'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          +{n}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-[11px] mb-1">
+                    <span className="text-slate-300">Opacidad base</span>
+                    <span className="font-mono text-blue-400">
+                      {Math.round(onionSkinConfig.opacity * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.08}
+                    max={0.65}
+                    step={0.02}
+                    value={onionSkinConfig.opacity}
+                    onChange={(e) => onUpdateOnionSkinConfig({ opacity: Number(e.target.value) })}
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </div>
+
+              {/* Exposure / On 2s & On 3s Hold Controls */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-white">
+                    Exposición Clásica (X-Sheet: En 2s / En 3s)
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onHoldDuplicateFrame(2)}
+                    className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold min-h-[40px]"
+                  >
+                    Exponer en 2s (+1 copia)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onHoldDuplicateFrame(3)}
+                    className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold min-h-[40px]"
+                  >
+                    Exponer en 3s (+2 copias)
                   </button>
                 </div>
               </div>

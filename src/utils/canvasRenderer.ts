@@ -4,15 +4,23 @@ import {
   CanvasElement,
   ClipboardData,
   Frame,
+  GuideOverlayType,
   LayerMeta,
   MotionPathMode,
   MotionPathShape,
+  OnionSkinConfig,
   Point,
   Project,
   SelectionState,
   SymmetryMode,
 } from '../types/animation';
 import { evaluateCameraAtFrame } from './audioSync';
+import {
+  CelShadeSession,
+  drawProGuideOverlay,
+  drawSpeedlinesToContext,
+  SpeedlinesSession,
+} from './proAnimationTools';
 import {
   drawBoneOverlay,
   PuppetMeshData,
@@ -918,6 +926,412 @@ export function drawSmoothStroke(
     return;
   }
 
+  // --- ANIME Y CARICATURA (16 PINCELES ESPECIALIZADOS) ---
+  if (brushStyle === 'anime-lineart') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < sampled.length; i++) {
+      const t = cumDist[i] / Math.max(1, totalLen);
+      const sharp = 0.72 + 0.34 * Math.sin(t * Math.PI);
+      ctx.lineWidth = Math.max(0.7, getWidthAt(i) * sharp);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'sakuga-genga') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const spacing = Math.max(1.8, strokeWidth * 0.25);
+    let acc = spacing;
+    for (let i = 1; i < sampled.length; i++) {
+      const w = getWidthAt(i);
+      ctx.globalAlpha = opacity * 0.72;
+      ctx.lineWidth = Math.max(0.8, w * 0.85);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+
+      const d = cumDist[i] - cumDist[i - 1];
+      acc += d;
+      if (acc >= spacing) {
+        acc = 0;
+        for (let g = 0; g < 3; g++) {
+          const rx = (deterministicRand(i * 19 + g * 7) - 0.5) * w * 0.75;
+          const ry = (deterministicRand(i * 31 + g * 11) - 0.5) * w * 0.75;
+          ctx.globalAlpha = opacity * (0.2 + deterministicRand(i + g) * 0.35);
+          ctx.beginPath();
+          ctx.arc(sampled[i].x + rx, sampled[i].y + ry, Math.max(0.7, w * 0.16), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'anime-hair-shine') {
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+    for (let i = 1; i < sampled.length; i++) {
+      const p0 = sampled[i - 1];
+      const p1 = sampled[i];
+      const w0 = getWidthAt(i - 1) * 0.65;
+      const w1 = getWidthAt(i) * 0.65;
+      const ang = -Math.PI / 5;
+      const cx = Math.cos(ang);
+      const sy = Math.sin(ang);
+      ctx.globalAlpha = opacity * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(p0.x - cx * w0, p0.y - sy * w0);
+      ctx.lineTo(p0.x + cx * w0, p0.y + sy * w0);
+      ctx.lineTo(p1.x + cx * w1, p1.y + sy * w1);
+      ctx.lineTo(p1.x - cx * w1, p1.y - sy * w1);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glossy anime specular split gap accent
+      if (i % 6 === 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.arc(p1.x + cx * w1 * 0.35, p1.y + sy * w1 * 0.35, Math.max(1.2, w1 * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'sakuga-smear') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const offsets = [-0.75, -0.38, 0, 0.38, 0.75];
+    offsets.forEach((off, idx) => {
+      const alphaMul = idx === 2 ? 0.78 : idx === 1 || idx === 3 ? 0.45 : 0.24;
+      const widthMul = idx === 2 ? 0.62 : 0.22;
+      ctx.globalAlpha = opacity * alphaMul;
+      for (let i = 1; i < sampled.length; i++) {
+        const n0 = getNormalAt(i - 1);
+        const n1 = getNormalAt(i);
+        const w0 = getWidthAt(i - 1);
+        const w1 = getWidthAt(i);
+        const shift0 = w0 * off * 1.15;
+        const shift1 = w1 * off * 1.15;
+        ctx.lineWidth = Math.max(0.8, w1 * widthMul);
+        ctx.beginPath();
+        ctx.moveTo(sampled[i - 1].x + n0.nx * shift0, sampled[i - 1].y + n0.ny * shift0);
+        ctx.lineTo(sampled[i].x + n1.nx * shift1, sampled[i].y + n1.ny * shift1);
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'manga-screentone') {
+    const cell = Math.max(4, strokeWidth * 0.42);
+    const dotR = cell * 0.28;
+    const seen = new Set<string>();
+    ctx.globalAlpha = opacity * 0.85;
+    for (let i = 0; i < sampled.length; i++) {
+      const w = getWidthAt(i);
+      const r = w * 0.65;
+      const minGx = Math.floor((sampled[i].x - r) / cell);
+      const maxGx = Math.ceil((sampled[i].x + r) / cell);
+      const minGy = Math.floor((sampled[i].y - r) / cell);
+      const maxGy = Math.ceil((sampled[i].y + r) / cell);
+      for (let gy = minGy; gy <= maxGy; gy++) {
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const px = gx * cell + (gy % 2 === 0 ? 0 : cell * 0.5);
+          const py = gy * cell;
+          if (Math.hypot(px - sampled[i].x, py - sampled[i].y) <= r) {
+            const key = `${gx},${gy}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              ctx.beginPath();
+              ctx.arc(px, py, dotR, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'dbz-ink') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'miter';
+    for (let i = 1; i < sampled.length; i++) {
+      const t = cumDist[i] / Math.max(1, totalLen);
+      // Angular shonen dynamic contrast: bold muscles & sharp tapered points
+      const shonenDyn = 0.68 + 0.52 * Math.sin(t * Math.PI);
+      ctx.lineWidth = Math.max(0.9, getWidthAt(i) * shonenDyn);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'dbz-ki-aura') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Outer glowing Ki aura
+    ctx.save();
+    ctx.globalAlpha = opacity * 0.42;
+    ctx.shadowColor = strokeColor;
+    ctx.shadowBlur = Math.max(12, strokeWidth * 1.6);
+    for (let i = 1; i < sampled.length; i++) {
+      const w = getWidthAt(i);
+      const flame = 1.45 + 0.45 * Math.sin(i * 0.85);
+      ctx.lineWidth = w * flame;
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Jagged Ki flame tongues
+    ctx.globalAlpha = opacity * 0.72;
+    for (let i = 2; i < sampled.length; i += 3) {
+      const { nx, ny } = getNormalAt(i);
+      const w = getWidthAt(i);
+      const side = i % 2 === 0 ? 1 : -1;
+      const spike = w * (0.9 + deterministicRand(i * 19) * 1.15);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 2].x, sampled[i - 2].y);
+      ctx.lineTo(sampled[i - 1].x + nx * spike * side, sampled[i - 1].y + ny * spike * side);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // White-hot inner energy core
+    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = opacity * 0.92;
+    for (let i = 1; i < sampled.length; i++) {
+      ctx.lineWidth = Math.max(1.2, getWidthAt(i) * 0.44);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'dbz-spark-lightning') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'miter';
+    ctx.save();
+    ctx.shadowColor = strokeColor;
+    ctx.shadowBlur = Math.max(8, strokeWidth * 1.1);
+    ctx.globalAlpha = opacity * 0.85;
+    let prevX = sampled[0].x;
+    let prevY = sampled[0].y;
+    for (let i = 2; i < sampled.length; i += 2) {
+      const { nx, ny } = getNormalAt(i);
+      const w = getWidthAt(i);
+      const jag = (deterministicRand(i * 41) - 0.5) * w * 1.85;
+      const tx = sampled[i].x + nx * jag;
+      const ty = sampled[i].y + ny * jag;
+      ctx.lineWidth = Math.max(1.2, w * 0.42);
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      prevX = tx;
+      prevY = ty;
+    }
+    // White electric core
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = opacity * 0.9;
+    prevX = sampled[0].x;
+    prevY = sampled[0].y;
+    for (let i = 2; i < sampled.length; i += 2) {
+      const { nx, ny } = getNormalAt(i);
+      const w = getWidthAt(i);
+      const jag = (deterministicRand(i * 41) - 0.5) * w * 1.85;
+      const tx = sampled[i].x + nx * jag;
+      const ty = sampled[i].y + ny * jag;
+      ctx.lineWidth = Math.max(0.8, w * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(prevX, prevY);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      prevX = tx;
+      prevY = ty;
+    }
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'dbz-impact-cross') {
+    ctx.lineCap = 'round';
+    const spacing = Math.max(3.5, strokeWidth * 0.42);
+    let acc = spacing;
+    ctx.globalAlpha = opacity * 0.85;
+    for (let i = 1; i < sampled.length; i++) {
+      const d = cumDist[i] - cumDist[i - 1];
+      acc += d;
+      if (acc < spacing) continue;
+      acc = 0;
+      const { nx, ny, ang } = getNormalAt(i);
+      const w = getWidthAt(i);
+      const half = w * (0.6 + deterministicRand(i * 23) * 0.65);
+      const slant = Math.cos(ang + 0.4) * w * 0.25;
+      ctx.lineWidth = Math.max(0.8, w * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i].x - nx * half - slant, sampled[i].y - ny * half);
+      ctx.lineTo(sampled[i].x + nx * half + slant, sampled[i].y + ny * half);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'simpsons-monoline') {
+    // Classic Matt Groening / 90s TV uniform monoline with crisp rounded joins
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.2, strokeWidth);
+    ctx.beginPath();
+    ctx.moveTo(sampled[0].x, sampled[0].y);
+    for (let i = 1; i < sampled.length; i++) ctx.lineTo(sampled[i].x, sampled[i].y);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'cartoon-cel-wobble') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < sampled.length; i++) {
+      const w = getWidthAt(i);
+      const wobble = 0.88 + 0.22 * Math.sin(cumDist[i] * 0.18 + deterministicRand(i) * 0.7);
+      ctx.lineWidth = Math.max(1, w * wobble);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'cartoon-squash-line') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 1; i < sampled.length; i++) {
+      const t = cumDist[i] / Math.max(1, totalLen);
+      const swell = 0.72 + 0.58 * Math.pow(Math.sin(t * Math.PI), 0.7);
+      ctx.lineWidth = Math.max(1, getWidthAt(i) * swell);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'totaldrama-vector') {
+    // Ultra-crisp geometric Flash cut-out vector chisel stroke
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+    ctx.miterLimit = 6;
+    for (let i = 1; i < sampled.length; i++) {
+      const p0 = sampled[i - 1];
+      const p1 = sampled[i];
+      const n0 = getNormalAt(i - 1);
+      const n1 = getNormalAt(i);
+      const w0 = getWidthAt(i - 1) * 0.56;
+      const w1 = getWidthAt(i) * 0.56;
+      ctx.beginPath();
+      ctx.moveTo(p0.x - n0.nx * w0, p0.y - n0.ny * w0);
+      ctx.lineTo(p0.x + n0.nx * w0, p0.y + n0.ny * w0);
+      ctx.lineTo(p1.x + n1.nx * w1, p1.y + n1.ny * w1);
+      ctx.lineTo(p1.x - n1.nx * w1, p1.y - n1.ny * w1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'totaldrama-bold-rim') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'miter';
+    // Heavy outer silhouette border
+    ctx.globalAlpha = opacity;
+    for (let i = 1; i < sampled.length; i++) {
+      ctx.lineWidth = Math.max(2, getWidthAt(i) * 1.38);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'cel-shadow-hard') {
+    // Zero-blur hard-edge cel shading brush
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = Math.min(0.65, opacity * 0.45);
+    ctx.lineWidth = Math.max(2, strokeWidth * 1.35);
+    ctx.beginPath();
+    ctx.moveTo(sampled[0].x, sampled[0].y);
+    for (let i = 1; i < sampled.length; i++) ctx.lineTo(sampled[i].x, sampled[i].y);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'rim-light-edge') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.save();
+    ctx.shadowColor = strokeColor;
+    ctx.shadowBlur = Math.max(6, strokeWidth * 0.85);
+    ctx.globalAlpha = opacity * 0.55;
+    for (let i = 1; i < sampled.length; i++) {
+      ctx.lineWidth = getWidthAt(i) * 1.15;
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = opacity * 0.95;
+    for (let i = 1; i < sampled.length; i++) {
+      ctx.lineWidth = Math.max(0.8, getWidthAt(i) * 0.52);
+      ctx.beginPath();
+      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
+      ctx.lineTo(sampled[i].x, sampled[i].y);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
   // --- TINTA Y CÓMIC (cont.) ---
   if (brushStyle === 'doubleink') {
     ctx.lineCap = 'round';
@@ -1188,7 +1602,8 @@ export function renderSingleFrameLayers(
   liquifyOverride?: LiquifySession | null,
   smudgeOverride?: SmudgeSession | null,
   cloneOverride?: CloneSession | null,
-  colorAdjustOverride?: ColorAdjustSession | null
+  colorAdjustOverride?: ColorAdjustSession | null,
+  celShadeOverride?: CelShadeSession | null
 ) {
   const scratch = getScratchCanvas(width, height);
   const sCtx = scratch.getContext('2d');
@@ -1273,6 +1688,9 @@ export function renderSingleFrameLayers(
     } else if (colorAdjustOverride && colorAdjustOverride.layerId === layer.id) {
       sCtx.clearRect(0, 0, width, height);
       sCtx.drawImage(colorAdjustOverride.outputCanvas, 0, 0);
+    } else if (celShadeOverride && celShadeOverride.layerId === layer.id) {
+      sCtx.clearRect(0, 0, width, height);
+      sCtx.drawImage(celShadeOverride.outputCanvas, 0, 0);
     } else {
       const layerEls = elements.filter((el) => el.layerId === layer.id);
       if (layerEls.length === 0) continue;
@@ -1420,6 +1838,11 @@ export interface RenderOptions {
   scatterSession?: ScatterSession | null;
   scatterCursor?: Point | null;
   colorAdjustSession?: ColorAdjustSession | null;
+  onionSkinConfig?: OnionSkinConfig | null;
+  guideOverlay?: GuideOverlayType;
+  speedlinesSession?: SpeedlinesSession | null;
+  celShadeSession?: CelShadeSession | null;
+  celShadeCursor?: Point | null;
 }
 
 export function renderCompositeCanvas(
@@ -1467,16 +1890,31 @@ export function renderCompositeCanvas(
   }
 
   if (opts.onionSkin) {
-    if (opts.currentFrameIndex > 0) {
-      const prevFrame = opts.frames[opts.currentFrameIndex - 1];
-      if (prevFrame) {
-        renderSingleFrameLayers(ctx, width, height, opts.layers, prevFrame.elements, '#3b82f6', 0.22);
+    const osc = opts.onionSkinConfig;
+    const prevCount = osc?.prevCount ?? 1;
+    const nextCount = osc?.nextCount ?? 1;
+    const prevColor = osc?.prevColor ?? '#3b82f6';
+    const nextColor = osc?.nextColor ?? '#ec4899';
+    const baseOpacity = osc?.opacity ?? 0.24;
+
+    for (let step = prevCount; step >= 1; step--) {
+      const idx = opts.currentFrameIndex - step;
+      if (idx >= 0) {
+        const prevFrame = opts.frames[idx];
+        if (prevFrame) {
+          const alpha = baseOpacity * Math.pow(0.58, step - 1);
+          renderSingleFrameLayers(ctx, width, height, opts.layers, prevFrame.elements, prevColor, alpha);
+        }
       }
     }
-    if (opts.currentFrameIndex < opts.frames.length - 1) {
-      const nextFrame = opts.frames[opts.currentFrameIndex + 1];
-      if (nextFrame) {
-        renderSingleFrameLayers(ctx, width, height, opts.layers, nextFrame.elements, '#ec4899', 0.14);
+    for (let step = nextCount; step >= 1; step--) {
+      const idx = opts.currentFrameIndex + step;
+      if (idx < opts.frames.length) {
+        const nextFrame = opts.frames[idx];
+        if (nextFrame) {
+          const alpha = baseOpacity * 0.72 * Math.pow(0.58, step - 1);
+          renderSingleFrameLayers(ctx, width, height, opts.layers, nextFrame.elements, nextColor, alpha);
+        }
       }
     }
   }
@@ -1572,7 +2010,8 @@ export function renderCompositeCanvas(
     opts.liquifySession,
     opts.smudgeSession,
     opts.cloneSession,
-    opts.colorAdjustSession
+    opts.colorAdjustSession,
+    opts.celShadeSession
   );
 
   // Mesh Warp Overlay (N×N deformable grid)
@@ -2035,6 +2474,34 @@ export function renderCompositeCanvas(
   // Interactive Canvas Crop Overlay
   if (opts.cropSession) {
     drawCropOverlay(ctx, width, height, opts.cropSession);
+  }
+
+  // Speedlines & Impact Frame Live Preview
+  if (opts.speedlinesSession) {
+    drawSpeedlinesToContext(ctx, width, height, opts.speedlinesSession, 0, true);
+  }
+
+  // Cel-Shade Brush Ring Cursor
+  if (opts.celShadeSession && opts.celShadeCursor) {
+    ctx.save();
+    ctx.strokeStyle = opts.celShadeSession.mode === 'rim' ? '#fef08a' : '#818cf8';
+    ctx.lineWidth = Math.max(2, width / 400);
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(
+      opts.celShadeCursor.x,
+      opts.celShadeCursor.y,
+      opts.celShadeSession.brushRadius,
+      0,
+      Math.PI * 2
+    );
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Professional Composition Guides (TV Safe / Thirds / Turnaround)
+  if (opts.guideOverlay && opts.guideOverlay !== 'none') {
+    drawProGuideOverlay(ctx, width, height, opts.guideOverlay);
   }
 
   if (opts.cameraTransform) {

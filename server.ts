@@ -13,13 +13,23 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '10mb' }));
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY || '',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('Falta configurar GEMINI_API_KEY en las variables de entorno.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
     },
-  },
+  });
+}
+
+app.get('/api/health', (_req, res) => {
+  res.status(200).json({ ok: true, service: 'jdstudio', timestamp: Date.now() });
 });
 
 app.post('/api/gemini/storyboard', async (req, res) => {
@@ -29,6 +39,7 @@ app.post('/api/gemini/storyboard', async (req, res) => {
       return res.status(400).json({ error: 'Se requiere una descripción de la escena.' });
     }
 
+    const ai = getAiClient();
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: `Eres un director profesional de animación 2D. Crea un guion gráfico (storyboard) de 4 fotogramas clave en español para la idea: "${prompt}" en estilo "${style || 'Animación 2D Sencilla'}".`,
@@ -69,6 +80,7 @@ app.post('/api/gemini/storyboard', async (req, res) => {
 app.post('/api/gemini/animate-tips', async (req, res) => {
   try {
     const { elementDescription } = req.body;
+    const ai = getAiClient();
     const response = await ai.models.generateContent({
       model: 'gemini-4-hydrogen',
       contents: `Dame 3 consejos breves y prácticos en español sobre ritmo, anticipación y estirar/encoger (squash & stretch) para animar en 2D: "${elementDescription || 'personaje saltando'}".`,

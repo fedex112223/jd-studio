@@ -36,7 +36,10 @@ export type ToolType =
   | 'polyline'
   | 'pixel'
   | 'scatter'
-  | 'color-adjust';
+  | 'color-adjust'
+  | 'ref-3d'
+  | 'speedlines'
+  | 'cel-shade';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';
@@ -276,6 +279,7 @@ export interface ReferenceWindowConfig {
 export type UiLayoutMode = 'phone' | 'pc';
 
 export type BrushCategory =
+  | 'Anime y Caricatura'
   | 'Tinta y Cómic'
   | 'Lápices y Carboncillo'
   | 'Pintura y Acuarela'
@@ -369,6 +373,45 @@ export interface CameraKeyframe {
 
 export type SymmetryMode = 'vertical' | 'horizontal' | 'quad' | 'radial';
 
+export type GuideOverlayType =
+  | 'none'
+  | 'thirds'
+  | 'tv-safe'
+  | 'center-cross'
+  | 'turnaround';
+
+export interface OnionSkinConfig {
+  prevCount: 1 | 2 | 3;
+  nextCount: 1 | 2 | 3;
+  prevColor: string;
+  nextColor: string;
+  opacity: number;
+}
+
+export type AnimationStyleId =
+  | 'anime-sakuga'
+  | 'dragon-ball'
+  | 'simpsons'
+  | 'total-drama'
+  | 'genga-paper';
+
+export interface AnimationStylePreset {
+  id: AnimationStyleId;
+  name: string;
+  subtitle: string;
+  badgeColor: string;
+  recommendedBrush: BrushStyle;
+  brushSize: number;
+  taperStart: number;
+  taperEnd: number;
+  stabilizer: number;
+  fps: number;
+  exposureStep: 1 | 2 | 3;
+  paperColor: string;
+  inkColor: string;
+  palette: string[];
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -385,6 +428,9 @@ export interface Project {
   audio?: ProjectAudioConfig | null;
   cameraEnabled?: boolean;
   cameraKeyframes?: CameraKeyframe[];
+  onionSkinConfig?: OnionSkinConfig;
+  guideOverlay?: GuideOverlayType;
+  stylePresetId?: AnimationStyleId;
 }
 
 export interface CanvasPreset {
@@ -454,3 +500,35 @@ export interface StoryboardResult {
   timingTips: string;
   frames: StoryboardFrame[];
 }
+
+export type ThreeDJointId =
+  | 'hip'
+  | 'spine'
+  | 'chest'
+  | 'neck'
+  | 'head'
+  | 'lShoulder'
+  | 'lElbow'
+  | 'lHand'
+  | 'rShoulder'
+  | 'rElbow'
+  | 'rHand'
+  | 'lHip'
+  | 'lKnee'
+  | 'lFoot'
+  | 'rHip'
+  | 'rKnee'
+  | 'rFoot';
+
+export type ThreeDSculptMode = 'none' | 'grab' | 'inflate' | 'pinch' | 'smooth';
+export type ThreeDRenderStyle = 'studio' | 'cel' | 'silhouette' | 'wireframe';
+
+export interface ThreeDRegionProportions {
+  headScale: number;
+  chestWidth: number;
+  waistWidth: number;
+  armThickness: number;
+  legThickness: number;
+  heightScale: number;
+}
+

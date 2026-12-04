@@ -8,9 +8,11 @@ import {
   Pin, PinOff, RotateCcw, RotateCw, Lightbulb, Spline, Trash2, Expand, Minimize2, Wind, Sparkles, PaintRoller,
   Grid3x3, PersonStanding, Shell, Waves, Infinity as InfinityIcon, Activity, Zap, ZoomIn, ZoomOut,
   FlipHorizontal2, Image as ImageIcon, Video, Music, Compass, Droplet, Contrast, ArrowLeftRight, Type,
-  BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan
+  BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan, Box, SunMedium
 } from 'lucide-react';
 import {
+  AnimationStyleId,
+  AnimationStylePreset,
   BodyPresetId,
   BoneNode,
   BrushCategory,
@@ -25,6 +27,7 @@ import {
   Frame,
   FrameScopeMode,
   GradientMode,
+  GuideOverlayType,
   LayerEffectsConfig,
   LiquifyMode,
   MarqueeShape,
@@ -32,6 +35,7 @@ import {
   MaterialItem,
   MotionPathMode,
   MotionPathShape,
+  OnionSkinConfig,
   PerspectiveMode,
   Point,
   PolygonFillMode,
@@ -108,7 +112,26 @@ import {
   stampScatterParticles,
   stepSmudgeStroke,
 } from '../utils/essentialTools';
-import { BRUSH_PRESETS, COLOR_SWATCHES } from '../data/presets';
+import {
+  ANIMATION_STYLE_PRESETS,
+  BRUSH_PRESETS,
+  COLOR_SWATCHES,
+  DEFAULT_ONION_SKIN_CONFIG,
+} from '../data/presets';
+import {
+  applyDirectionalCelShadow,
+  bakeCelShadeSession,
+  bakeSpeedlinesElement,
+  CelShadeMode,
+  CelShadeSession,
+  clearCelShadeSession,
+  createCelShadeSession,
+  createDefaultSpeedlinesSession,
+  renderCelShadePreview,
+  SpeedlinesMode,
+  SpeedlinesSession,
+  stepCelShadeStroke,
+} from '../utils/proAnimationTools';
 import {
   bakePuppetToCanvas,
   captureLayerPuppetMesh,
@@ -187,6 +210,7 @@ import {
 import { EffectsPanel } from './EffectsPanel';
 import { GearMenuModal } from './GearMenuModal';
 import { MaterialsModal } from './MaterialsModal';
+import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
 
 const MATERIALS_STORAGE_KEY = 'animatestudio_materials_v1';
 const FLOATING_UI_STORAGE_KEY = 'animatestudio_floating_ui_v1';
@@ -286,6 +310,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const [gearOpen, setGearOpen] = useState<boolean>(false);
   const [materialsOpen, setMaterialsOpen] = useState<boolean>(false);
+  const [studio3DOpen, setStudio3DOpen] = useState<boolean>(false);
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [toast, setToast] = useState<string>('');
   const [bitmapTick, setBitmapTick] = useState<number>(0);
@@ -469,6 +494,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   // 10. Color Adjust (HSL)
   const [colorAdjustSession, setColorAdjustSession] = useState<ColorAdjustSession | null>(null);
   const [colorAdjustTick, setColorAdjustTick] = useState<number>(0);
+
+  // 11. Pro Animation Configs, Style Profiles, Speedlines & Cel-Shade
+  const [onionSkinConfig, setOnionSkinConfig] = useState<OnionSkinConfig>(
+    () => project.onionSkinConfig || DEFAULT_ONION_SKIN_CONFIG
+  );
+  const [guideOverlay, setGuideOverlay] = useState<GuideOverlayType>(
+    () => project.guideOverlay || 'none'
+  );
+  const [activeStyleId, setActiveStyleId] = useState<AnimationStyleId | null>(
+    () => project.stylePresetId || null
+  );
+  const [palettePresetFilter, setPalettePresetFilter] = useState<'default' | AnimationStyleId>(
+    () => project.stylePresetId || 'default'
+  );
+  const [speedlinesSession, setSpeedlinesSession] = useState<SpeedlinesSession | null>(null);
+  const [speedlinesTick, setSpeedlinesTick] = useState<number>(0);
+  const speedlinesDraggingRef = useRef<boolean>(false);
+
+  const [celShadeSession, setCelShadeSession] = useState<CelShadeSession | null>(null);
+  const [celShadeCursor, setCelShadeCursor] = useState<Point | null>(null);
+  const [celShadeTick, setCelShadeTick] = useState<number>(0);
+  const [celShadeEraser, setCelShadeEraser] = useState<boolean>(false);
+  const celShadeLastPtRef = useRef<Point | null>(null);
 
   // Materials Library
   const [materials, setMaterials] = useState<MaterialItem[]>(() => {
@@ -728,6 +776,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       smudgeSession ||
       cloneSession ||
       colorAdjustSession ||
+      celShadeSession ||
       effectsSession ||
       smartLightSession ||
       autoFillSession ||
@@ -743,6 +792,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setCloneSession(null);
       setCloneCursor(null);
       setColorAdjustSession(null);
+      setCelShadeSession(null);
+      setCelShadeCursor(null);
       setEffectsSession(null);
       setSmartLightSession(null);
       setAutoFillSession(null);
@@ -754,6 +805,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         selectedTool === 'smudge' ||
         selectedTool === 'clone' ||
         selectedTool === 'color-adjust' ||
+        selectedTool === 'cel-shade' ||
         selectedTool === 'effects' ||
         selectedTool === 'smart-light' ||
         selectedTool === 'auto-fill' ||
@@ -1188,6 +1240,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       scatterCursor: selectedTool === 'scatter' && !isPlaying ? scatterCursor : null,
       colorAdjustSession:
         selectedTool === 'color-adjust' && !isPlaying ? colorAdjustSession : null,
+      onionSkinConfig,
+      guideOverlay: !isPlaying ? guideOverlay : 'none',
+      speedlinesSession:
+        selectedTool === 'speedlines' && !isPlaying ? speedlinesSession : null,
+      celShadeSession:
+        selectedTool === 'cel-shade' && !isPlaying ? celShadeSession : null,
+      celShadeCursor:
+        selectedTool === 'cel-shade' && !isPlaying ? celShadeCursor : null,
     });
   }, [
     isDrawingOnly,
@@ -1275,6 +1335,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     scatterTick,
     colorAdjustSession,
     colorAdjustTick,
+    onionSkinConfig,
+    guideOverlay,
+    speedlinesSession,
+    speedlinesTick,
+    celShadeSession,
+    celShadeCursor,
+    celShadeTick,
   ]);
 
   const commitFrames = (newFrames: Frame[]) => {
@@ -1703,6 +1770,57 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setCurrentFrameIndex(currentFrameIndex + 1);
   };
 
+  const handleHoldDuplicateFrame = (count: 2 | 3) => {
+    const curr = project.frames[currentFrameIndex];
+    if (!curr) return;
+    const extraCopies = count - 1;
+    const dups: Frame[] = Array.from({ length: extraCopies }, (_, i) => ({
+      id: `f-${Date.now()}-${i}`,
+      elements: JSON.parse(JSON.stringify(curr.elements)),
+    }));
+    const nextFrames = [...project.frames];
+    nextFrames.splice(currentFrameIndex + 1, 0, ...dups);
+    commitFrames(nextFrames);
+    setCurrentFrameIndex(currentFrameIndex + extraCopies);
+    showToastMsg(`Exposición en ${count}s aplicada (+${extraCopies} copias)`);
+  };
+
+  const handleUpdateOnionSkinConfig = (patch: Partial<OnionSkinConfig>) => {
+    const next = { ...onionSkinConfig, ...patch };
+    setOnionSkinConfig(next);
+    onUpdateProject({ ...project, onionSkinConfig: next, updatedAt: Date.now() });
+  };
+
+  const handleChangeGuideOverlay = (g: GuideOverlayType) => {
+    setGuideOverlay(g);
+    onUpdateProject({ ...project, guideOverlay: g, updatedAt: Date.now() });
+  };
+
+  const handleChangePaperColor = (color: string) => {
+    onUpdateProject({ ...project, paperColor: color, updatedAt: Date.now() });
+  };
+
+  const handleApplyStylePreset = (preset: AnimationStylePreset) => {
+    setActiveStyleId(preset.id);
+    setPalettePresetFilter(preset.id);
+    setBrushStyle(preset.recommendedBrush);
+    setBrushSize(preset.brushSize);
+    setTaperStart(preset.taperStart);
+    setTaperEnd(preset.taperEnd);
+    setStabilizer(preset.stabilizer);
+    setBrushColor(preset.inkColor);
+    setSelectedTool('pencil');
+    setQuickBrushCat('Anime y Caricatura');
+    onUpdateProject({
+      ...project,
+      fps: preset.fps,
+      paperColor: preset.paperColor,
+      stylePresetId: preset.id,
+      updatedAt: Date.now(),
+    });
+    showToastMsg(`Estilo "${preset.name}" activado · ${preset.fps} FPS`);
+  };
+
   const handleDeleteFrame = () => {
     if (project.frames.length <= 1) return;
     const nextFrames = project.frames.filter((_, idx) => idx !== currentFrameIndex);
@@ -1955,6 +2073,118 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       showToastMsg('Imagen importada al lienzo: arrastra o ajusta escala y opacidad');
     };
     img.src = dataUrl;
+  };
+
+  const handleStamp3DPoseTo2DLayer = (
+    dataUrl: string,
+    label: string,
+    createNewLayer: boolean
+  ) => {
+    handleImportImageToCanvas(dataUrl, `3D-${label}`, {
+      createNewLayer,
+      opacity: 0.65,
+      scale: 1,
+      fitMode: 'fit',
+    });
+  };
+
+  const handleStamp3DMotionSequenceTo2D = (framesDataUrls: string[], label: string) => {
+    if (framesDataUrls.length === 0) return;
+
+    const loadBitmap = (url: string) =>
+      new Promise<{ url: string; w: number; h: number }>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const natW = Math.max(1, img.naturalWidth || 400);
+          const natH = Math.max(1, img.naturalHeight || 400);
+          const off = document.createElement('canvas');
+          off.width = natW;
+          off.height = natH;
+          const octx = off.getContext('2d');
+          if (octx) octx.drawImage(img, 0, 0);
+          registerBitmapCanvas(url, off);
+          resolve({ url, w: natW, h: natH });
+        };
+        img.src = url;
+      });
+
+    Promise.all(framesDataUrls.map(loadBitmap)).then((loaded) => {
+      setBitmapTick((t) => t + 1);
+      const refLayerId = `layer-3d-${Date.now()}`;
+      const cleanName = (label || 'Ref3D').slice(0, 14);
+      const nextLayers = [
+        ...project.layers,
+        { id: refLayerId, name: `3D: ${cleanName}`, visible: true, opacity: 0.55 },
+      ];
+      setActiveLayerId(refLayerId);
+
+      const totalNeeded = currentFrameIndex + loaded.length;
+      const workingFrames: Frame[] = [...project.frames];
+      while (workingFrames.length < totalNeeded) {
+        workingFrames.push({
+          id: `f-${Date.now()}-${workingFrames.length}`,
+          elements: [],
+        });
+      }
+
+      const nextFrames = workingFrames.map((f, idx) => {
+        const rel = idx - currentFrameIndex;
+        if (rel < 0 || rel >= loaded.length) return f;
+        const item = loaded[rel];
+        const fitFactor = Math.min(
+          (project.width * 0.84) / item.w,
+          (project.height * 0.84) / item.h,
+          2.5
+        );
+        const w = Math.max(24, Math.round(item.w * fitFactor));
+        const h = Math.max(24, Math.round(item.h * fitFactor));
+        const el: CanvasElement = {
+          id: `ref3d-${Date.now()}-${rel}`,
+          layerId: refLayerId,
+          type: 'bitmap',
+          x: Math.round((project.width - w) / 2),
+          y: Math.round((project.height - h) / 2),
+          width: w,
+          height: h,
+          dataUrl: item.url,
+          fill: 'transparent',
+          stroke: 'transparent',
+          strokeWidth: 0,
+          opacity: 1,
+        };
+        return { ...f, elements: [...f.elements, el] };
+      });
+
+      onUpdateProject({
+        ...project,
+        layers: nextLayers,
+        frames: nextFrames,
+        updatedAt: Date.now(),
+      });
+      setHistory((prev) => [...prev.slice(0, historyIndex + 1), nextFrames]);
+      setHistoryIndex((idx) => idx + 1);
+      showToastMsg(`${loaded.length} poses 3D transferidas a fotogramas 2D`);
+    });
+  };
+
+  const handleApply3DPoseTo2DPuppet = (bones2D: BoneNode[]) => {
+    const mesh = captureLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
+    if (!mesh) {
+      showToastMsg('Dibuja primero un personaje en la capa 2D para aplicarle el esqueleto 3D');
+      return;
+    }
+    setPuppetMesh(mesh);
+    setBones(bones2D);
+    setBoneMode('animate');
+    setSelectedBoneId(bones2D[0]?.id || null);
+    setSelectedTool('bone-puppet');
+    setStudio3DOpen(false);
+    showToastMsg('Esqueleto 3D sincronizado con Bone Puppet 2D');
+  };
+
+  const handleRequestDetect2DPose = (): BoneNode[] | null => {
+    const detected = detectDrawnBody(project, currentFrameIndex, activeLayerId);
+    return detected ? detected.restBones : null;
   };
 
   const handleDeleteMaterial = (id: string) => {
@@ -3205,6 +3435,75 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg('Ajuste de color HSL aplicado');
   };
 
+  const handleApplySpeedlines = () => {
+    if (!speedlinesSession) return;
+    const el = bakeSpeedlinesElement(
+      project.width,
+      project.height,
+      activeLayerId,
+      speedlinesSession,
+      0
+    );
+    const nextFrames = project.frames.map((frame, idx) =>
+      idx === currentFrameIndex
+        ? { ...frame, elements: [...frame.elements, el] }
+        : frame
+    );
+    commitFrames(nextFrames);
+    setSpeedlinesSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Líneas de acción aplicadas en la capa actual');
+  };
+
+  const handleAnimateSpeedlines = (frameCount = 4) => {
+    if (!speedlinesSession || isDrawingOnly) return;
+    const nextFrames = [...project.frames];
+    for (let i = 0; i < frameCount; i++) {
+      const targetIdx = currentFrameIndex + i;
+      const el = bakeSpeedlinesElement(
+        project.width,
+        project.height,
+        activeLayerId,
+        speedlinesSession,
+        i * 7
+      );
+      if (targetIdx < nextFrames.length) {
+        nextFrames[targetIdx] = {
+          ...nextFrames[targetIdx],
+          elements: [...nextFrames[targetIdx].elements, el],
+        };
+      } else {
+        nextFrames.push({
+          id: `f-${Date.now()}-sl-${i}`,
+          elements: [el],
+        });
+      }
+    }
+    commitFrames(nextFrames);
+    setSpeedlinesSession(null);
+    setSelectedTool('pencil');
+    showToastMsg(`Líneas animadas en ${frameCount} fotogramas`);
+  };
+
+  const handleApplyCelShade = () => {
+    if (!celShadeSession) return;
+    const baked = bakeCelShadeSession(celShadeSession);
+    if (!baked) {
+      showToastMsg('Pinta o genera una sombra cel primero');
+      return;
+    }
+    const nextFrames = project.frames.map((frame, idx) =>
+      idx === currentFrameIndex
+        ? { ...frame, elements: [...frame.elements, baked] }
+        : frame
+    );
+    commitFrames(nextFrames);
+    setCelShadeSession(null);
+    setCelShadeCursor(null);
+    setSelectedTool('pencil');
+    showToastMsg('Sombra Cel aplicada dentro de la silueta');
+  };
+
   const handleSelectToolUnified = (t: ToolType) => {
     if (
       isDrawingOnly &&
@@ -3245,6 +3544,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setScatterCursor(null);
     }
     if (t !== 'color-adjust') setColorAdjustSession(null);
+    if (t !== 'speedlines') setSpeedlinesSession(null);
+    if (t !== 'cel-shade') {
+      setCelShadeSession(null);
+      setCelShadeCursor(null);
+    }
 
     if (t === 'transform') {
       activateTransformTool('free');
@@ -3272,6 +3576,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     if (t === 'auto-fill') {
       activateAutoFillTool();
+      return;
+    }
+    if (t === 'ref-3d') {
+      setStudio3DOpen(true);
       return;
     }
     if (t === 'perspective-grid') {
@@ -3351,6 +3659,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       }
       setColorAdjustSession(sess);
       setSelectedTool('color-adjust');
+      return;
+    }
+    if (t === 'speedlines') {
+      setSpeedlinesSession(
+        createDefaultSpeedlinesSession(project.width, project.height, brushColor)
+      );
+      setSelectedTool('speedlines');
+      return;
+    }
+    if (t === 'cel-shade') {
+      const sess = createCelShadeSession(project, currentFrameIndex, activeLayerId, brushColor);
+      if (!sess) {
+        showToastMsg('Dibuja o rellena primero en la capa actual para aplicar Sombra Cel');
+        return;
+      }
+      setCelShadeSession(sess);
+      setSelectedTool('cel-shade');
       return;
     }
     setSelectedTool(t);
@@ -4206,6 +4531,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'speedlines' && speedlinesSession) {
+      isDrawingRef.current = true;
+      speedlinesDraggingRef.current = true;
+      setSpeedlinesSession((prev) => (prev ? { ...prev, center: pt } : null));
+      return;
+    }
+
+    if (selectedTool === 'cel-shade' && celShadeSession) {
+      isDrawingRef.current = true;
+      celShadeLastPtRef.current = pt;
+      stepCelShadeStroke(celShadeSession, pt, pt, celShadeEraser);
+      setCelShadeCursor(pt);
+      setCelShadeTick((t) => t + 1);
+      return;
+    }
+
     if (selectedTool === 'pencil' || selectedTool === 'eraser') {
       smoothPointRef.current = pt;
       drawPointsRef.current = [pt];
@@ -4674,6 +5015,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'speedlines' && speedlinesDraggingRef.current && speedlinesSession) {
+      setSpeedlinesSession((prev) => (prev ? { ...prev, center: pt } : null));
+      return;
+    }
+
+    if (selectedTool === 'cel-shade' && celShadeSession) {
+      const prevPt = celShadeLastPtRef.current || pt;
+      stepCelShadeStroke(celShadeSession, prevPt, pt, celShadeEraser);
+      celShadeLastPtRef.current = pt;
+      setCelShadeCursor(pt);
+      setCelShadeTick((t) => t + 1);
+      return;
+    }
+
     if (selectedTool === 'lasso') {
       const pts = drawPointsRef.current;
       const last = pts[pts.length - 1];
@@ -5019,6 +5374,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         );
         commitFrames(nextFrames);
       }
+      return;
+    }
+
+    if (selectedTool === 'speedlines') {
+      speedlinesDraggingRef.current = false;
+      return;
+    }
+
+    if (selectedTool === 'cel-shade') {
+      celShadeLastPtRef.current = null;
       return;
     }
 
@@ -5535,6 +5900,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       pixel: <Grid2x2 className="w-5 h-5" />,
       scatter: <SprayCan className="w-5 h-5" />,
       'color-adjust': <SlidersHorizontal className="w-5 h-5" />,
+      'ref-3d': <Box className="w-5 h-5" />,
+      speedlines: <Zap className="w-5 h-5" />,
+      'cel-shade': <SunMedium className="w-5 h-5" />,
     };
 
     return {
@@ -5635,6 +6003,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <SprayCan className="w-4 h-4" />;
       case 'color-adjust':
         return <SlidersHorizontal className="w-4 h-4" />;
+      case 'speedlines':
+        return <Zap className="w-4 h-4" />;
+      case 'cel-shade':
+        return <SunMedium className="w-4 h-4" />;
+      case 'ref-3d':
+        return <Box className="w-4 h-4" />;
       default:
         return null;
     }
@@ -5734,6 +6108,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <RefreshCw className="w-3.5 h-3.5" />
               </button>
             )}
+
+            <button
+              onClick={() => setStudio3DOpen(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/50 text-indigo-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors"
+              title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span className="hidden xs:inline">3D</span>
+            </button>
 
             <button
               onClick={handleToggleFullscreen}
@@ -8672,6 +9055,279 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </div>
         )}
 
+        {/* HERRAMIENTA PRO 11: LÍNEAS DE ACCIÓN / IMPACTO (ANIME & DRAGON BALL) */}
+        {selectedTool === 'speedlines' && speedlinesSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+              <Zap className="w-4 h-4" />
+              <span className="hidden sm:inline">Líneas Acción</span>
+            </span>
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'radial', label: 'Radial' },
+                  { id: 'parallel', label: 'Paralelo' },
+                  { id: 'impact', label: 'Impacto' },
+                ] as { id: SpeedlinesMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    setSpeedlinesSession((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            mode: m.id,
+                            jagged: m.id === 'impact' ? true : prev.jagged,
+                            flashBackground: m.id === 'impact',
+                          }
+                        : null
+                    );
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
+                    speedlinesSession.mode === m.id
+                      ? 'bg-amber-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Dens</span>
+              <input
+                type="range"
+                min={20}
+                max={140}
+                step={4}
+                value={speedlinesSession.density}
+                onChange={(e) =>
+                  setSpeedlinesSession((p) => (p ? { ...p, density: Number(e.target.value) } : null))
+                }
+                className="w-14 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Gros</span>
+              <input
+                type="range"
+                min={2}
+                max={20}
+                step={1}
+                value={speedlinesSession.thickness}
+                onChange={(e) =>
+                  setSpeedlinesSession((p) => (p ? { ...p, thickness: Number(e.target.value) } : null))
+                }
+                className="w-12 studio-slider"
+              />
+            </div>
+            {speedlinesSession.mode === 'parallel' ? (
+              <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+                <span className="text-[11px] text-slate-300">Áng</span>
+                <input
+                  type="range"
+                  min={-90}
+                  max={90}
+                  step={5}
+                  value={speedlinesSession.angleDeg}
+                  onChange={(e) =>
+                    setSpeedlinesSession((p) =>
+                      p ? { ...p, angleDeg: Number(e.target.value) } : null
+                    )
+                  }
+                  className="w-12 studio-slider"
+                />
+              </div>
+            ) : (
+              <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+                <span className="text-[11px] text-slate-300">Hueco</span>
+                <input
+                  type="range"
+                  min={40}
+                  max={Math.round(Math.min(project.width, project.height) * 0.55)}
+                  step={10}
+                  value={speedlinesSession.innerRadius}
+                  onChange={(e) =>
+                    setSpeedlinesSession((p) =>
+                      p ? { ...p, innerRadius: Number(e.target.value) } : null
+                    )
+                  }
+                  className="w-12 studio-slider"
+                />
+              </div>
+            )}
+            <button
+              onClick={() =>
+                setSpeedlinesSession((p) => (p ? { ...p, jagged: !p.jagged } : null))
+              }
+              className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
+                speedlinesSession.jagged
+                  ? 'bg-orange-600/30 border-orange-400 text-orange-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+              title="Puntas angulares estilo Dragon Ball / Shonen"
+            >
+              Shonen
+            </button>
+            <button
+              onClick={() =>
+                setSpeedlinesSession((p) => (p ? { ...p, seed: p.seed + 1 } : null))
+              }
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              title="Variar trazos"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+            {!isDrawingOnly && (
+              <button
+                onClick={() => handleAnimateSpeedlines(4)}
+                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                title="Generar 4 fotogramas animados de líneas de acción"
+              >
+                Animar 4f
+              </button>
+            )}
+            <button
+              onClick={handleApplySpeedlines}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setSpeedlinesSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              title="Salir de Líneas de Acción"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* HERRAMIENTA PRO 12: SOMBRA CEL & CONTRA-LUZ (CLIPPING AUTOMÁTICO) */}
+        {selectedTool === 'cel-shade' && celShadeSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-indigo-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-indigo-300 whitespace-nowrap px-1">
+              <SunMedium className="w-4 h-4" />
+              <span className="hidden sm:inline">Sombra Cel</span>
+            </span>
+            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'shadow', label: 'Cel 1' },
+                  { id: 'deep-shadow', label: 'Cel Oscura' },
+                  { id: 'rim', label: 'Contra-Luz' },
+                ] as { id: CelShadeMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => {
+                    celShadeSession.mode = m.id;
+                    if (m.id === 'rim') celShadeSession.opacity = 0.78;
+                    else if (m.id === 'deep-shadow') celShadeSession.opacity = 0.52;
+                    else celShadeSession.opacity = 0.38;
+                    renderCelShadePreview(celShadeSession);
+                    setCelShadeTick((t) => t + 1);
+                  }}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
+                    celShadeSession.mode === m.id
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => {
+                applyDirectionalCelShadow(celShadeSession, 135, 0.36);
+                setCelShadeTick((t) => t + 1);
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-amber-600/25 hover:bg-amber-600/35 border border-amber-500/50 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              title="Generar sombra Cel automática en el borde opuesto a la luz"
+            >
+              Auto Cel ↘
+            </button>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Tam</span>
+              <input
+                type="range"
+                min={6}
+                max={90}
+                step={2}
+                value={celShadeSession.brushRadius}
+                onChange={(e) => {
+                  celShadeSession.brushRadius = Number(e.target.value);
+                  setCelShadeTick((t) => t + 1);
+                }}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
+              <span className="text-[11px] text-slate-300">Opac</span>
+              <input
+                type="range"
+                min={0.15}
+                max={0.95}
+                step={0.05}
+                value={celShadeSession.opacity}
+                onChange={(e) => {
+                  celShadeSession.opacity = Number(e.target.value);
+                  renderCelShadePreview(celShadeSession);
+                  setCelShadeTick((t) => t + 1);
+                }}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() => setCelShadeEraser((v) => !v)}
+              className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
+                celShadeEraser
+                  ? 'bg-red-600/30 border-red-400 text-red-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-300'
+              }`}
+            >
+              {celShadeEraser ? 'Borrador' : 'Pintar'}
+            </button>
+            <button
+              onClick={() => {
+                clearCelShadeSession(celShadeSession);
+                setCelShadeTick((t) => t + 1);
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Limpiar
+            </button>
+            <button
+              onClick={handleApplyCelShade}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setCelShadeSession(null);
+                setCelShadeCursor(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              title="Cancelar Sombra Cel"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* RIGHT-SIDE COLLAPSIBLE ANCHOR PANEL (hidden in Fullscreen) */}
         {dragHoverRightEdge && !isFullscreen && (
           <div className="absolute right-0 top-12 bottom-12 w-14 bg-blue-500/20 border-l-2 border-blue-400 pointer-events-none z-20 flex items-center justify-center">
@@ -8934,6 +9590,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <ChevronRight className="w-4 h-4" />
               </button>
               <button
+                onClick={() => handleHoldDuplicateFrame(2)}
+                className="px-2 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 text-[11px] font-mono font-bold min-h-[40px] flex items-center justify-center"
+                title="Exponer en 2s (duplicar fotograma para ritmo clásico)"
+              >
+                2s
+              </button>
+              <button
                 onClick={handleDuplicateFrame}
                 className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 min-h-[40px] min-w-[40px] flex items-center justify-center"
                 title="Duplicar fotograma"
@@ -9082,13 +9745,43 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   />
                 </label>
               </div>
+
+              <div className="border-t border-slate-800 pt-2.5">
+                <span className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+                  Guías de Encuadre Pro
+                </span>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'none', label: 'Off' },
+                      { id: 'tv-safe', label: 'TV Safe' },
+                      { id: 'thirds', label: 'Tercios' },
+                      { id: 'turnaround', label: '8 Cab.' },
+                      { id: 'center-cross', label: 'Ejes' },
+                    ] as { id: GuideOverlayType; label: string }[]
+                  ).map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => handleChangeGuideOverlay(g.id)}
+                      className={`py-1.5 rounded-lg text-[10px] font-semibold border ${
+                        guideOverlay === g.id
+                          ? 'bg-blue-600 border-blue-400 text-white'
+                          : 'bg-slate-800 border-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {g.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
           {openPopover === 'color' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-200">Color de Pincel</span>
+                <span className="text-xs font-semibold text-slate-200">Color y Paletas</span>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => {
@@ -9109,8 +9802,46 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   />
                 </div>
               </div>
+
+              {/* Curated Animation Style Palettes */}
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPalettePresetFilter('default')}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap border ${
+                    palettePresetFilter === 'default'
+                      ? 'bg-blue-600 border-blue-400 text-white'
+                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Clásica
+                </button>
+                {ANIMATION_STYLE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setPalettePresetFilter(preset.id)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap border ${
+                      palettePresetFilter === preset.id
+                        ? 'bg-blue-600 border-blue-400 text-white'
+                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {preset.name.split(' ')[0] === 'Los'
+                      ? 'Simpson'
+                      : preset.name.split(' ')[0] === 'Drama'
+                      ? 'Drama Total'
+                      : preset.name.split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+
               <div className="grid grid-cols-6 gap-2">
-                {COLOR_SWATCHES.map((hex) => (
+                {(
+                  (palettePresetFilter !== 'default' &&
+                    ANIMATION_STYLE_PRESETS.find((p) => p.id === palettePresetFilter)?.palette) ||
+                  COLOR_SWATCHES
+                ).map((hex) => (
                   <button
                     key={hex}
                     onClick={() => {
@@ -9265,6 +9996,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     {(
                       [
                         'Todas',
+                        'Anime y Caricatura',
                         'Tinta y Cómic',
                         'Lápices y Carboncillo',
                         'Pintura y Acuarela',
@@ -9282,7 +10014,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                             : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        {cat === 'Todas' ? 'Todos' : cat.split(' ')[0]}
+                        {cat === 'Todas'
+                          ? 'Todos'
+                          : cat === 'Anime y Caricatura'
+                          ? 'Anime/Toon'
+                          : cat.split(' ')[0]}
                       </button>
                     ))}
                   </div>
@@ -9655,6 +10391,28 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onRemoveAudio={handleRemoveAudio}
         onFitFramesToAudio={handleFitFramesToAudio}
         onFitFpsToAudio={handleFitFpsToAudio}
+        onOpen3DStudio={() => setStudio3DOpen(true)}
+        onionSkinConfig={onionSkinConfig}
+        onUpdateOnionSkinConfig={handleUpdateOnionSkinConfig}
+        guideOverlay={guideOverlay}
+        onChangeGuideOverlay={handleChangeGuideOverlay}
+        activeStyleId={activeStyleId}
+        onApplyStylePreset={handleApplyStylePreset}
+        onChangePaperColor={handleChangePaperColor}
+        onHoldDuplicateFrame={handleHoldDuplicateFrame}
+      />
+
+      {/* 3D REFERENCE & ARTICULATION STUDIO */}
+      <ThreeDReferenceStudio
+        open={studio3DOpen}
+        onClose={() => setStudio3DOpen(false)}
+        canvasWidth={project.width}
+        canvasHeight={project.height}
+        isDrawingOnly={isDrawingOnly}
+        onStampPoseTo2DLayer={handleStamp3DPoseTo2DLayer}
+        onStampMotionSequenceTo2D={handleStamp3DMotionSequenceTo2D}
+        onApply3DPoseTo2DPuppet={handleApply3DPoseTo2DPuppet}
+        onRequestDetect2DPose={handleRequestDetect2DPose}
       />
     </div>
   );
