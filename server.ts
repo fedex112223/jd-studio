@@ -8,8 +8,9 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-// Prevent Node 22 Happy Eyeballs from stalling indefinitely when IPv4 is unreachable and IPv6 is active.
-if (typeof net.setDefaultAutoSelectFamily === 'function') {
+// Prevent Node 22 Happy Eyeballs from stalling in environments where IPv4 is blocked and IPv6 is active,
+// while preserving standard Happy Eyeballs on Render (where IPv4 is primary).
+if (!process.env.RENDER && typeof net.setDefaultAutoSelectFamily === 'function') {
   net.setDefaultAutoSelectFamily(false);
 }
 
@@ -19,10 +20,21 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '15mb' }));
 
+function getCleanApiKey(): string {
+  const raw =
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY ||
+    process.env.API_KEY ||
+    '';
+  return raw.trim().replace(/^['"]+|['"]+$/g, '');
+}
+
 function getAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = getCleanApiKey();
   if (!apiKey) {
-    throw new Error('Falta configurar GEMINI_API_KEY. Configúrala en Settings > Secrets.');
+    throw new Error(
+      'Falta configurar GEMINI_API_KEY en el servidor. En AI Studio agrégala en Settings > Secrets; en Render agrégala en Environment > Environment Variables (sin comillas) y vuelve a desplegar.'
+    );
   }
   return new GoogleGenAI({
     apiKey,
@@ -119,7 +131,12 @@ async function generateWithRetryAndFallback(
 }
 
 app.get('/api/health', (_req, res) => {
-  res.status(200).json({ ok: true, service: 'jdstudio', timestamp: Date.now() });
+  res.status(200).json({
+    ok: true,
+    service: 'jdstudio',
+    aiConfigured: Boolean(getCleanApiKey()),
+    timestamp: Date.now(),
+  });
 });
 
 app.post('/api/gemini/storyboard', async (req, res) => {
@@ -436,7 +453,8 @@ app.post('/api/gyx/direct', async (req, res) => {
     const rawMsg = String(error?.message || 'No se pudo completar la dirección de Gyx Ai.');
     if (rawMsg.includes('API_KEY') || rawMsg.includes('PERMISSION_DENIED') || rawMsg.includes('403')) {
       return res.status(500).json({
-        error: 'Clave API inválida o no configurada. Revisa Settings > Secrets para activar Gyx Ai.',
+        error:
+          'Clave GEMINI_API_KEY no configurada o inválida en este servidor. En AI Studio revísala en Settings > Secrets; si estás en Render, agrégala en Environment > Environment Variables como GEMINI_API_KEY y haz Manual Deploy.',
       });
     }
     if (rawMsg.includes('503') || rawMsg.includes('UNAVAILABLE') || rawMsg.includes('high demand')) {
