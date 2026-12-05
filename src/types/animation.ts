@@ -124,7 +124,8 @@ export type ToolType =
   | 'audio-scrub'
   | 'auto-lipsync'
   | 'asset-library'
-  | 'render-passes';
+  | 'render-passes'
+  | 'gyx-ai';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';

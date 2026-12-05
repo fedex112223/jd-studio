@@ -1,12 +1,21 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
-  ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus
+  ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import { CanvasPreset, Project, ProjectMode } from '../types/animation';
 import { renderProjectThumbnail } from '../utils/canvasRenderer';
 import { HowToGuideSection } from './HowToGuideSection';
+import {
+  DEFAULT_UI_GLASS_COLOR,
+  UI_GLASS_COLOR_PRESETS,
+  UI_GLASS_MODES,
+  getGlassModePreviewStyle,
+  useUiGlassColor,
+  useUiGlassMode,
+} from '../utils/uiGlassTheme';
 
 const DISCORD_INVITE_URL = 'https://discord.gg/4XWZmVvm3';
 
@@ -37,8 +46,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onImportProject,
 }) => {
   const [creatorOpen, setCreatorOpen] = useState(false);
+  const [glassMenuOpen, setGlassMenuOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [importError, setImportError] = useState('');
+  const [glassMode, setGlassMode] = useUiGlassMode();
+  const [glassColor, setGlassColor] = useUiGlassColor();
 
   // Canvas creator form state
   const [selectedPresetId, setSelectedPresetId] = useState<string>('mobile-vertical');
@@ -134,25 +146,68 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col">
-      {/* Clean Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-4 px-5 md:px-10 py-4 border-b border-neutral-800/90 bg-neutral-950/92 backdrop-blur-md">
-        <div className="flex items-center gap-3 shrink-0">
-          <div className="w-12 h-9 rounded-xl bg-black border border-neutral-700/80 overflow-hidden flex items-center justify-center shadow-lg shadow-black/40 shrink-0">
+    <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col relative">
+      {/* Monochrome ambient lighting so Translucent & Liquid glass visibly refract */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none overflow-hidden z-0"
+      >
+        <div
+          className="w-[520px] h-[520px] rounded-full opacity-35"
+          style={{
+            position: 'absolute',
+            top: '-140px',
+            left: '-110px',
+            background: 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
+          }}
+        />
+        <div
+          className="w-[460px] h-[460px] rounded-full opacity-30"
+          style={{
+            position: 'absolute',
+            top: '28%',
+            right: '-120px',
+            background: 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
+          }}
+        />
+        <div
+          className="w-[420px] h-[420px] rounded-full opacity-25"
+          style={{
+            position: 'absolute',
+            bottom: '-120px',
+            left: '26%',
+            background: 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
+          }}
+        />
+      </div>
+
+      {/* Clean Single-Row Top Bar */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3.5 sm:px-6 md:px-10 py-3 border-b border-white/15 frosted-matte">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+          <div className="w-10 h-8 sm:w-12 sm:h-9 rounded-xl bg-black border border-neutral-700/80 overflow-hidden flex items-center justify-center shadow-lg shadow-black/40 shrink-0">
             <img
               src="/assets/aistudio/file_00000000cf24820e855ae2ee6e812cd9_d0b840f9.png"
               alt="JDstudio logo"
               className="w-full h-full object-cover scale-150"
             />
           </div>
-          <span className="text-lg font-bold tracking-tight text-neutral-100 whitespace-nowrap">
+          <span className="text-base sm:text-lg font-bold tracking-tight text-neutral-100 whitespace-nowrap">
             JDstudio
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setGlassMenuOpen(true)}
+            className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl transition-all flex items-center justify-center shrink-0 studio-interactive"
+            title="Estilo de vidrio de la interfaz (UI)"
+          >
+            <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-neutral-200" />
+          </button>
+
           <label
-            className="px-3.5 py-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer min-h-[44px]"
+            className="h-10 sm:h-11 px-3 sm:px-3.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shrink-0 studio-interactive"
             title="Importar respaldo de proyecto (.json)"
           >
             <Upload className="w-4 h-4 text-neutral-300" />
@@ -170,16 +225,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </label>
           <button
             onClick={() => setCreatorOpen(true)}
-            className="px-4 py-2.5 bg-neutral-200 hover:bg-white active:scale-[0.98] text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center gap-2 whitespace-nowrap shrink-0 min-h-[44px]"
+            className="h-10 sm:h-11 px-3 sm:px-4 bg-neutral-200 hover:bg-white active:scale-[0.98] text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 studio-interactive"
           >
             <Plus className="w-4 h-4" />
-            Nuevo Lienzo
+            <span>Nuevo Lienzo</span>
           </button>
         </div>
       </header>
 
       {/* Main Home Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-5 md:px-10 py-8 space-y-10">
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-5 md:px-10 py-8 space-y-10">
         {importError && (
           <div className="bg-neutral-900 border border-neutral-600 rounded-2xl px-4 py-3 text-xs text-neutral-200 flex items-center justify-between">
             <span>{importError}</span>
@@ -490,30 +545,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       </main>
 
-      {/* CREATE CANVAS MODAL (Tamaño, Resolución, FPS, Papel) */}
-      {creatorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
+      {/* CREATE CANVAS MODAL (Portal to document.body so it always centers in viewport) */}
+      {creatorOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setCreatorOpen(false)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+        >
           <form
             onSubmit={handleSubmit}
-            className="bg-neutral-900 border border-neutral-800 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-xl max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden studio-modal-content"
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-800 shrink-0">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 shrink-0">
               <div>
                 <h2 className="text-lg font-bold text-neutral-100">Crear Nuevo Lienzo</h2>
-                <p className="text-xs text-neutral-400">Elige tamaño, resolución y fotogramas por segundo</p>
+                <p className="text-xs text-neutral-300/80">Elige tamaño, resolución y fotogramas por segundo</p>
               </div>
               <button
                 type="button"
                 onClick={() => setCreatorOpen(false)}
-                className="w-11 h-11 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-neutral-300"
+                className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 studio-interactive"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Scrollable Body */}
-            <div className="p-6 space-y-5 overflow-y-auto flex-1">
+            <div className="p-6 space-y-5 touch-scroll-y flex-1 min-h-0">
               {/* Studio Mode Selector */}
               <div>
                 <label className="block text-xs font-semibold text-neutral-300 mb-2">
@@ -758,7 +818,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
 
             {/* Footer CTA */}
-            <div className="p-5 border-t border-neutral-800 bg-neutral-900 shrink-0">
+            <div className="p-5 border-t border-white/10 frosted-matte-subtle shrink-0">
               <button
                 type="submit"
                 className="w-full py-3.5 bg-neutral-200 hover:bg-white active:scale-[0.99] text-neutral-950 text-sm font-semibold rounded-2xl transition-all flex items-center justify-center gap-2 min-h-[48px] shadow-lg shadow-black/30"
@@ -768,7 +828,188 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
+      )}
+
+      {/* GLASS UI THEME & COLOR SELECTOR MODAL (Opened from header gear icon) */}
+      {glassMenuOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setGlassMenuOpen(false)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[100] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md max-h-[88dvh] shadow-2xl overflow-hidden flex flex-col studio-modal-content"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-neutral-100">
+                  <Settings className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Estilo y Color de Vidrio UI</h3>
+                  <p className="text-[11px] text-neutral-300/80">
+                    Personaliza el cristal y su tinte en toda la app
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGlassMenuOpen(false)}
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 studio-interactive"
+                title="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4 touch-scroll-y flex-1 min-h-0">
+              <div className="space-y-2.5">
+                {UI_GLASS_MODES.map((g) => {
+                  const active = glassMode === g.id;
+                  const previewStyle = getGlassModePreviewStyle(g.id, glassColor);
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setGlassMode(g.id)}
+                      className={`w-full p-3 rounded-2xl border text-left transition-all flex items-center gap-3.5 studio-interactive ${
+                        active
+                          ? 'bg-white/12 border-white/45 text-white shadow-lg'
+                          : 'bg-black/25 border-white/10 text-neutral-200 hover:border-white/25'
+                      }`}
+                    >
+                      <div
+                        className="w-16 h-11 rounded-xl border shrink-0 flex items-center justify-center"
+                        style={previewStyle}
+                      >
+                        <span className="text-[10px] font-bold text-white/95 drop-shadow">
+                          {g.shortLabel}
+                        </span>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-xs sm:text-sm font-semibold text-white">
+                          {g.label}
+                        </div>
+                        <div className="text-[11px] text-neutral-300/80 leading-snug mt-0.5">
+                          {g.description}
+                        </div>
+                      </div>
+                      {active && (
+                        <div className="w-6 h-6 rounded-full bg-neutral-200 text-neutral-950 flex items-center justify-center shrink-0">
+                          <Check className="w-3.5 h-3.5" />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Glass Color Tint Palette */}
+              <div className="pt-3 border-t border-white/10 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Palette className="w-4 h-4 text-neutral-200" />
+                    <span className="text-xs font-bold text-white">
+                      Color del vidrio
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono uppercase text-neutral-300 bg-black/30 px-2 py-0.5 rounded-md border border-white/10">
+                      {glassColor}
+                    </span>
+                    {glassColor !== DEFAULT_UI_GLASS_COLOR && (
+                      <button
+                        type="button"
+                        onClick={() => setGlassColor(DEFAULT_UI_GLASS_COLOR)}
+                        className="text-[11px] text-neutral-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 px-2 py-0.5 rounded-lg flex items-center gap-1 studio-interactive"
+                        title="Restaurar gris original"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Gris
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-5 gap-2">
+                  {UI_GLASS_COLOR_PRESETS.map((preset) => {
+                    const isSelected = glassColor.toLowerCase() === preset.hex.toLowerCase();
+                    return (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        onClick={() => setGlassColor(preset.hex)}
+                        title={preset.label}
+                        className={`h-10 rounded-xl border flex items-center justify-center transition-all studio-interactive ${
+                          isSelected
+                            ? 'border-white ring-2 ring-white/40 scale-[1.04]'
+                            : 'border-white/20 hover:border-white/45'
+                        }`}
+                        style={{
+                          backgroundColor: preset.hex,
+                          backgroundImage:
+                            'linear-gradient(150deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,0.28) 100%)',
+                        }}
+                      >
+                        {isSelected && (
+                          <Check className="w-4 h-4 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label className="w-full p-2.5 rounded-xl bg-black/30 hover:bg-black/40 border border-white/15 flex items-center justify-between gap-3 cursor-pointer studio-interactive">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span
+                      className="w-7 h-7 rounded-lg border border-white/35 shrink-0 shadow-inner"
+                      style={{
+                        background:
+                          'conic-gradient(from 90deg, #ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ec4899, #ef4444)',
+                      }}
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-white truncate">
+                        Elegir color personalizado
+                      </div>
+                      <div className="text-[10px] text-neutral-300/80 truncate">
+                        Toca para abrir el selector libre de color
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className="w-6 h-6 rounded-full border border-white/40 shadow"
+                      style={{ backgroundColor: glassColor }}
+                    />
+                    <input
+                      type="color"
+                      value={glassColor}
+                      onChange={(e) => setGlassColor(e.target.value)}
+                      className="sr-only"
+                      aria-label="Selector libre de color del vidrio"
+                    />
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-white/10 frosted-matte-subtle shrink-0">
+              <button
+                type="button"
+                onClick={() => setGlassMenuOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 studio-interactive"
+              >
+                <Check className="w-4 h-4" />
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
     </div>
   );

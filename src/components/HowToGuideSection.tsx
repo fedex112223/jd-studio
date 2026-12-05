@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   CheckCircle2,
@@ -340,13 +341,13 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
       </div>
 
       {/* Detail Guide Modal for any clicked Tool or Effect */}
-      {selectedItem && (
+      {selectedItem && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
+          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
           onClick={() => setSelectedItem(null)}
         >
           <div
-            className="bg-neutral-900 border border-neutral-800 rounded-t-3xl md:rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-lg max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl studio-modal-content"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-800 shrink-0">
@@ -438,7 +439,8 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );

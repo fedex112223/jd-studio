@@ -8,6 +8,7 @@ import { createStarterProjects } from './data/presets';
 import { Project, ProjectMode } from './types/animation';
 import { HomeView } from './components/HomeView';
 import { AnimationStudio } from './components/AnimationStudio';
+import { useUiGlassMode } from './utils/uiGlassTheme';
 
 const STORAGE_KEY = 'animatestudio_projects_v1';
 
@@ -27,6 +28,7 @@ function loadSavedProjects(): Project[] {
 }
 
 export default function App() {
+  useUiGlassMode();
   const [projects, setProjects] = useState<Project[]>(loadSavedProjects);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Aperture,
   Award,
@@ -15,6 +15,7 @@ import {
   Film,
   Flame,
   Grid,
+  GripHorizontal,
   Infinity as InfinityIcon,
   Layers,
   Monitor,
@@ -135,6 +136,45 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   const [activeTab, setActiveTab] = useState<EffectTabId>('outerGlow');
   const [collapsed, setCollapsed] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
+  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+    };
+  }, []);
+
+  const handleHeaderDragDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragCleanupRef.current?.();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = dragOffset.x;
+    const origY = dragOffset.y;
+    const onMove = (me: PointerEvent) => {
+      const dx = origX + (me.clientX - startX);
+      const dy = origY + (me.clientY - startY);
+      const maxX = Math.max(40, window.innerWidth / 2 - 80);
+      const minY = -(window.innerHeight - 130);
+      setDragOffset({
+        x: Math.max(-maxX, Math.min(maxX, dx)),
+        y: Math.max(minY, Math.min(6, dy)),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      dragCleanupRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    dragCleanupRef.current = onUp;
+  };
 
   const effectTabs: {
     id: EffectTabId;
@@ -445,18 +485,30 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed bottom-3 left-2 right-2 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-40 bg-neutral-900/95 backdrop-blur-md border border-neutral-700 rounded-2xl shadow-2xl overflow-hidden"
+      onWheel={(e) => e.stopPropagation()}
+      style={{
+        left: `calc(50% + ${dragOffset.x}px)`,
+        bottom: `${Math.max(8, 12 - dragOffset.y)}px`,
+        transform: 'translateX(-50%)',
+        width: 'min(36rem, calc(100vw - 16px))',
+      }}
+      className="fixed z-40 max-h-[75dvh] frosted-matte border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
     >
-      {/* Top Action Header */}
-      <div className="flex items-center justify-between gap-1.5 px-3 py-2 border-b border-neutral-800">
+      {/* Top Action Header (Draggable) */}
+      <div
+        onPointerDown={handleHeaderDragDown}
+        style={{ touchAction: 'none' }}
+        className="flex items-center justify-between gap-1.5 px-3 py-2 border-b border-white/10 cursor-grab active:cursor-grabbing select-none shrink-0"
+      >
         <div className="flex items-center gap-1.5 min-w-0">
+          <GripHorizontal className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
           <Sparkles className="w-4 h-4 text-neutral-300 shrink-0" />
           <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap truncate">
             Efectos
           </span>
           <button
             onClick={() => setCollapsed((c) => !c)}
-            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center"
+            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center studio-interactive"
             title={collapsed ? 'Expandir controles' : 'Minimizar para ver lienzo'}
           >
             {collapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -612,9 +664,9 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
       )}
 
       {!collapsed && (
-        <div className="p-3 space-y-2.5">
+        <div className="p-3 space-y-2.5 flex-1 min-h-0 touch-scroll-y">
           {/* Quick 1-Tap Presets */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-1.5 touch-scroll-x pb-0.5">
             <button
               onClick={toggleAllActiveLoops}
               className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1 ${
@@ -677,7 +729,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           </div>
 
           {/* Effect Selector Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-1.5 touch-scroll-x pb-1">
             {effectTabs.map((t) => {
               const Icon = t.icon;
               const isSelected = activeTab === t.id;

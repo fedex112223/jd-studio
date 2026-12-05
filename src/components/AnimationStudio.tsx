@@ -15,7 +15,7 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon,
-  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download
+  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal
 } from 'lucide-react';
 import {
   AnimationStyleId,
@@ -356,9 +356,16 @@ import {
 import { BrushStrokePreview } from './BrushStrokePreview';
 import { EffectsPanel } from './EffectsPanel';
 import { GearMenuModal } from './GearMenuModal';
+import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
 import { NodeViewOverlay } from './NodeViewOverlay';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
+import {
+  applyGyxDirectionToProject,
+  GYX_AI_ICON_SRC,
+  GyxDirectionPlan,
+} from '../utils/gyxDirector';
+import { UI_GLASS_MODES, useUiGlassMode } from '../utils/uiGlassTheme';
 
 interface HistorySnapshot {
   frames: Frame[];
@@ -499,6 +506,83 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [marchingAntsOffset, setMarchingAntsOffset] = useState<number>(0);
 
   const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'brush' | 'view' | 'layers'>('none');
+  const [glassMode, setGlassMode] = useUiGlassMode();
+  const [toolDockOffset, setToolDockOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [toolDockHidden, setToolDockHidden] = useState<boolean>(false);
+  const [popoverOffset, setPopoverOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dockDragCleanupRef = useRef<(() => void) | null>(null);
+  const popoverDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (openPopover === 'none') {
+      setPopoverOffset({ x: 0, y: 0 });
+    }
+  }, [openPopover]);
+
+  useEffect(() => {
+    return () => {
+      dockDragCleanupRef.current?.();
+      popoverDragCleanupRef.current?.();
+    };
+  }, []);
+
+  const handleToolDockDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dockDragCleanupRef.current?.();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = toolDockOffset.x;
+    const origY = toolDockOffset.y;
+    const onMove = (me: PointerEvent) => {
+      const maxX = Math.max(40, window.innerWidth / 2 - 70);
+      const maxY = Math.max(80, window.innerHeight - 140);
+      setToolDockOffset({
+        x: Math.max(-maxX, Math.min(maxX, origX + (me.clientX - startX))),
+        y: Math.max(-6, Math.min(maxY, origY + (me.clientY - startY))),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      dockDragCleanupRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    dockDragCleanupRef.current = onUp;
+  };
+
+  const handlePopoverDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    popoverDragCleanupRef.current?.();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = popoverOffset.x;
+    const origY = popoverOffset.y;
+    const onMove = (me: PointerEvent) => {
+      const maxX = Math.max(60, window.innerWidth - 120);
+      const maxY = Math.max(80, window.innerHeight - 140);
+      setPopoverOffset({
+        x: Math.max(-maxX, Math.min(maxX, origX + (me.clientX - startX))),
+        y: Math.max(-maxY, Math.min(maxY, origY + (me.clientY - startY))),
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      popoverDragCleanupRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    popoverDragCleanupRef.current = onUp;
+  };
 
   // Undo / Redo history (full project snapshots covering every action)
   const [history, setHistory] = useState<HistorySnapshot[]>(() => [
@@ -880,6 +964,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [graphEditorOpen, setGraphEditorOpen] = useState<boolean>(false);
   const [assetLibraryOpen, setAssetLibraryOpen] = useState<boolean>(false);
   const [renderPassesOpen, setRenderPassesOpen] = useState<boolean>(false);
+  const [gyxAiOpen, setGyxAiOpen] = useState<boolean>(false);
   const multiplaneDragLastRef = useRef<Point | null>(null);
 
   // Materials Library
@@ -3305,6 +3390,53 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     );
     commitFrames(nextFrames);
     showToastMsg(`Pose combinada (${Math.round(ratio * 100)}%) aplicada en F${currentFrameIndex + 1}`);
+  };
+
+  const getGyxCanvasPreviewDataUrl = (): string | null => {
+    try {
+      const c = canvasRef.current;
+      if (!c || c.width === 0 || c.height === 0) return null;
+      const maxDim = 512;
+      if (c.width <= maxDim && c.height <= maxDim) {
+        return c.toDataURL('image/jpeg', 0.68);
+      }
+      const scale = Math.min(maxDim / c.width, maxDim / c.height);
+      const tmp = document.createElement('canvas');
+      tmp.width = Math.max(64, Math.round(c.width * scale));
+      tmp.height = Math.max(64, Math.round(c.height * scale));
+      const tCtx = tmp.getContext('2d');
+      if (!tCtx) return c.toDataURL('image/jpeg', 0.65);
+      tCtx.drawImage(c, 0, 0, tmp.width, tmp.height);
+      return tmp.toDataURL('image/jpeg', 0.65);
+    } catch {
+      return null;
+    }
+  };
+
+  const handleApplyGyxPlan = (plan: GyxDirectionPlan) => {
+    const latest = projectRef.current;
+    const result = applyGyxDirectionToProject(latest, plan, activeLayerIdRef.current);
+    const targetFrameIdx =
+      result.createdElementsCount > 0
+        ? result.firstPopulatedFrameIndex
+        : Math.min(currentFrameIndexRef.current, Math.max(0, result.nextProject.frames.length - 1));
+
+    commitProjectChange(result.nextProject, {
+      frameIndex: targetFrameIdx,
+      activeLayerId: result.targetActiveLayerId || activeLayerIdRef.current,
+    });
+    setBitmapTick((t) => t + 1);
+
+    if (result.createdElementsCount > 0) {
+      showToastMsg(
+        `Gyx Ai dibujó ${result.createdElementsCount} trazos en ${result.createdFramesCount} fot.`
+      );
+    } else if (result.createdNodesCount > 0 || result.createdCameraKeysCount > 0) {
+      showToastMsg(`Gyx Ai aplicó dirección en "${plan.sceneTitle || 'Escena'}"`);
+    } else {
+      showToastMsg(`Gyx Ai: "${plan.sceneTitle || 'Nota de dirección'}"`);
+    }
+    return result;
   };
 
   const handleRenameProject = (name: string) => {
@@ -5792,6 +5924,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
     setOpenPopover('none');
+    setToolDockHidden(false);
     setFloatingPasteId(null);
     if (t !== 'transform') setTransformSession(null);
     if (t !== 'rotate-3d-2d') setRotate3D2DSession(null);
@@ -6313,6 +6446,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       if (t === 'auto-lipsync') {
         showToastMsg(`Lip-Sync automático generado para ${project.frames.length} fotogramas`);
       }
+      return;
+    }
+    if (t === 'gyx-ai') {
+      setGyxAiOpen(true);
       return;
     }
     if (t === 'multiplane-3d') {
@@ -9395,6 +9532,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'auto-lipsync': <MessageSquarePlus className="w-5 h-5" />,
       'asset-library': <SwatchBook className="w-5 h-5" />,
       'render-passes': <SplitSquareVertical className="w-5 h-5" />,
+      'gyx-ai': (
+        <img
+          src={GYX_AI_ICON_SRC}
+          alt="Gyx Ai"
+          className="w-6 h-6 rounded-full object-cover"
+        />
+      ),
     };
 
     return {
@@ -9732,8 +9876,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             )}
 
             <button
+              onClick={() => setGyxAiOpen((v) => !v)}
+              className={`px-2 py-1 rounded-xl border min-h-[36px] flex items-center gap-1.5 text-xs font-semibold studio-interactive ${
+                gyxAiOpen
+                  ? 'bg-neutral-700 border-neutral-400 text-white'
+                  : 'bg-neutral-800/40 hover:bg-neutral-800 border-neutral-600/60 text-neutral-200'
+              }`}
+              title="Gyx Ai — Directora y Productora de Animación"
+            >
+              <img
+                src={GYX_AI_ICON_SRC}
+                alt="Gyx Ai"
+                className="w-5 h-5 rounded-md object-cover shrink-0"
+              />
+              <span className="hidden xs:inline">Gyx Ai</span>
+            </button>
+
+            <button
               onClick={() => setStudio3DOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors studio-interactive"
               title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
             >
               <Box className="w-3.5 h-3.5" />
@@ -9761,7 +9922,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onPointerLeave={() => setPointerCircle(null)}
         onWheel={handleWheel}
         style={{ touchAction: 'none' }}
-        className="flex-1 relative overflow-hidden bg-neutral-950 flex items-center justify-center"
+        className="flex-1 relative overflow-hidden bg-neutral-950 studio-canvas-desk flex items-center justify-center"
       >
         <div
           className="absolute inset-0 pointer-events-none opacity-20"
@@ -9847,13 +10008,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {referenceWindow.open && referenceWindow.dataUrl && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
             style={{
               transform: `translate(${referenceWindow.x}px, ${referenceWindow.y}px)`,
               width: referenceWindow.width,
               height: referenceWindow.height,
               opacity: referenceWindow.opacity,
             }}
-            className="absolute top-0 left-0 z-25 bg-neutral-900/90 border-2 border-neutral-500/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto"
+            className="absolute top-0 left-0 z-25 frosted-matte border-2 border-white/20 rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto"
           >
             <div
               className="flex items-center justify-between px-3 py-1.5 bg-neutral-800 cursor-move"
@@ -9933,6 +10095,80 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </div>
         )}
 
+        {/* PANEL DE EFECTOS (Movable, Collapsible, Frosted Glass) */}
+        {selectedTool === 'effects' && effectsSession && !isPlaying && (
+          <EffectsPanel
+            config={effectsSession.config}
+            onChangeConfig={handleChangeEffectsConfig}
+            totalFrames={project.frames.length}
+            currentFrameIndex={currentFrameIndex}
+            isDrawingOnly={isDrawingOnly}
+            scopeMode={fxScopeMode}
+            onChangeScopeMode={setFxScopeMode}
+            scopeCount={fxScopeCount}
+            onChangeScopeCount={setFxScopeCount}
+            customFrames={fxCustomFrames}
+            onToggleCustomFrame={(idx) =>
+              setFxCustomFrames((prev) =>
+                prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]
+              )
+            }
+            onApply={handleApplyEffects}
+            onCancel={() => {
+              setEffectsSession(null);
+              setSelectedTool('pencil');
+            }}
+            hasLiveOnLayer={Boolean(
+              project.layers.find((l) => l.id === effectsSession.layerId)?.liveEffects
+            )}
+            isLoopPreviewPlaying={!effectsLoopPaused}
+            onToggleLoopPreview={() => setEffectsLoopPaused((p) => !p)}
+            onActivateLive={handleActivateLiveEffects}
+            onClearLive={handleClearLiveEffects}
+          />
+        )}
+
+        {/* MOVABLE, HIDEABLE & TOUCH-SCROLLABLE TOOL DOCK FOR ALL ACTIVE TOOLBARS */}
+        <div
+          style={{
+            left: `calc(50% + ${toolDockOffset.x}px)`,
+            top: `${Math.max(6, 12 + toolDockOffset.y)}px`,
+            transform: 'translateX(-50%)',
+          }}
+          className="absolute z-30 max-w-[96vw] hidden has-[>.tool-bar-slot:not(:empty)]:flex flex-col items-center pointer-events-none"
+        >
+          <div
+            onPointerDown={handleToolDockDragStart}
+            onWheel={(e) => e.stopPropagation()}
+            style={{ touchAction: 'none' }}
+            className="pointer-events-auto frosted-matte border border-white/15 rounded-full px-2.5 py-1 mb-1 flex items-center gap-2 text-[11px] text-neutral-200 shadow-xl cursor-grab active:cursor-grabbing select-none"
+          >
+            <GripHorizontal className="w-3.5 h-3.5 text-neutral-300 shrink-0" />
+            <span className="text-[10px] font-medium text-neutral-300/90 hidden xs:inline">
+              Mover panel
+            </span>
+            <button
+              type="button"
+              onClick={() => setToolDockHidden((h) => !h)}
+              className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-neutral-100 text-[10px] font-semibold flex items-center gap-1 studio-interactive"
+              title={toolDockHidden ? 'Mostrar barra de herramientas' : 'Ocultar para ver más lienzo'}
+            >
+              {toolDockHidden ? (
+                <>
+                  <Eye className="w-3 h-3" /> Mostrar
+                </>
+              ) : (
+                <>
+                  <EyeOff className="w-3 h-3" /> Ocultar
+                </>
+              )}
+            </button>
+          </div>
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            className={toolDockHidden ? 'tool-bar-slot hidden' : 'tool-bar-slot'}
+          >
         {/* BONE PUPPET / BONE DEFORMER FLOATING CONTROL BAR */}
         {(selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying && (
           <div
@@ -11660,38 +11896,6 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </div>
         )}
 
-        {/* PANEL DE EFECTOS (Resplandor Exterior/Interior y FX) */}
-        {selectedTool === 'effects' && effectsSession && !isPlaying && (
-          <EffectsPanel
-            config={effectsSession.config}
-            onChangeConfig={handleChangeEffectsConfig}
-            totalFrames={project.frames.length}
-            currentFrameIndex={currentFrameIndex}
-            isDrawingOnly={isDrawingOnly}
-            scopeMode={fxScopeMode}
-            onChangeScopeMode={setFxScopeMode}
-            scopeCount={fxScopeCount}
-            onChangeScopeCount={setFxScopeCount}
-            customFrames={fxCustomFrames}
-            onToggleCustomFrame={(idx) =>
-              setFxCustomFrames((prev) =>
-                prev.includes(idx) ? prev.filter((x) => x !== idx) : [...prev, idx]
-              )
-            }
-            onApply={handleApplyEffects}
-            onCancel={() => {
-              setEffectsSession(null);
-              setSelectedTool('pencil');
-            }}
-            hasLiveOnLayer={Boolean(
-              project.layers.find((l) => l.id === effectsSession.layerId)?.liveEffects
-            )}
-            isLoopPreviewPlaying={!effectsLoopPaused}
-            onToggleLoopPreview={() => setEffectsLoopPaused((p) => !p)}
-            onActivateLive={handleActivateLiveEffects}
-            onClearLive={handleClearLiveEffects}
-          />
-        )}
 
         {/* HERRAMIENTA 1: SIMETRÍA (Espejo / Caleidoscopio en tiempo real) */}
         {selectedTool === 'symmetry' && !isPlaying && (
@@ -16125,6 +16329,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
           );
         })()}
+          </div>
+        </div>
 
         {/* RIGHT-SIDE COLLAPSIBLE ANCHOR PANEL (hidden in Fullscreen) */}
         {dragHoverRightEdge && !isFullscreen && (
@@ -16136,6 +16342,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {!isPlaying && !isFullscreen && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
             className="absolute right-0 top-1/2 -translate-y-1/2 z-30 flex items-center"
           >
             {!rightPanelOpen ? (
@@ -16143,7 +16350,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {gearDocked && selectedTool !== 'effects' && (
                   <button
                     onClick={openGearModal}
-                    className="w-10 h-11 rounded-l-2xl bg-neutral-900/95 hover:bg-neutral-800 border border-r-0 border-neutral-500/70 text-neutral-300 shadow-2xl flex items-center justify-center backdrop-blur-md active:scale-95 transition-transform"
+                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex items-center justify-center active:scale-95 transition-transform"
                     title="Abrir panel de herramientas y ajustes"
                   >
                     <Settings
@@ -16154,7 +16361,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 )}
                 <button
                   onClick={() => setRightPanelOpen(true)}
-                  className="w-10 min-h-[58px] rounded-l-2xl bg-neutral-900/90 hover:bg-neutral-800 border border-r-0 border-neutral-700 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 backdrop-blur-md transition-all"
+                  className="w-10 min-h-[58px] rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 transition-all"
                   title="Mostrar panel derecho de iconos anclados"
                 >
                   <PanelRightOpen className="w-4 h-4 text-neutral-300" />
@@ -16170,8 +16377,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="mr-2 bg-neutral-900/92 backdrop-blur-md border border-neutral-700/90 rounded-2xl p-1.5 shadow-2xl flex flex-col items-center gap-1.5 max-h-[68vh]">
-                <div className="flex flex-col items-center gap-1 pb-1 border-b border-neutral-800 w-full">
+              <div className="mr-2 frosted-matte border border-white/15 rounded-2xl p-1.5 shadow-2xl flex flex-col items-center gap-1.5 max-h-[68vh]">
+                <div className="flex flex-col items-center gap-1 pb-1 border-b border-white/10 w-full shrink-0">
                   <button
                     onClick={() => setRightPanelOpen(false)}
                     className="w-10 h-9 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center"
@@ -16196,7 +16403,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </button>
                 </div>
 
-                <div className="flex flex-col items-center gap-1.5 overflow-y-auto py-0.5 px-0.5">
+                <div className="flex flex-col items-center gap-1.5 flex-1 min-h-0 touch-scroll-y py-0.5 px-0.5">
                   {gearDocked && selectedTool !== 'effects' && (
                     <button
                       onClick={() => {
@@ -16413,16 +16620,48 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         </div>
       )}
 
-      {/* POPOVERS (ABOVE BOTTOM BAR OR TOP-RIGHT IN FULLSCREEN / HEADER) */}
+      {/* POPOVERS (DRAGGABLE, SCROLLABLE, MATTE FROSTED GLASS) */}
       {openPopover !== 'none' && (
         <div
+          style={{
+            transform: `translate(${popoverOffset.x}px, ${popoverOffset.y}px)`,
+          }}
           className={`fixed ${
             openPopover === 'view' || isFullscreen
               ? 'top-14 right-3 left-3 sm:left-auto sm:w-80'
               : 'bottom-[78px] left-3 right-3 sm:left-auto sm:right-6 sm:w-80'
-          } bg-neutral-900/95 backdrop-blur-md border border-neutral-700 rounded-2xl p-4 shadow-2xl z-40 max-h-[75vh] overflow-y-auto`}
+          } frosted-matte border border-white/15 rounded-2xl shadow-2xl z-40 max-h-[75dvh] flex flex-col overflow-hidden`}
           onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
         >
+          <div
+            onPointerDown={handlePopoverDragStart}
+            style={{ touchAction: 'none' }}
+            className="px-3.5 py-2 border-b border-white/10 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none shrink-0 bg-black/20"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-200">
+              <GripHorizontal className="w-3.5 h-3.5 text-neutral-400" />
+              <span>
+                {openPopover === 'view'
+                  ? 'Vista'
+                  : openPopover === 'color'
+                  ? 'Color'
+                  : openPopover === 'brush'
+                  ? 'Pincel'
+                  : 'Capas'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpenPopover('none')}
+              className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-neutral-200 studio-interactive"
+              title="Ocultar panel"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="p-4 flex-1 min-h-0 touch-scroll-y">
           {openPopover === 'view' && (
             <div className="space-y-3.5">
               <div className="flex items-center justify-between">
@@ -16569,6 +16808,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       }`}
                     >
                       {g.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border-t border-white/10 pt-2.5">
+                <span className="block text-[11px] font-semibold text-neutral-300 mb-1.5">
+                  Estilo de Vidrio UI (Glass Effect)
+                </span>
+                <div className="grid grid-cols-3 gap-1">
+                  {UI_GLASS_MODES.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setGlassMode(g.id)}
+                      title={g.description}
+                      className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold border studio-interactive ${
+                        glassMode === g.id
+                          ? 'bg-neutral-200 border-white text-neutral-950'
+                          : 'bg-black/30 border-white/15 text-neutral-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {g.shortLabel}
                     </button>
                   ))}
                 </div>
@@ -17108,6 +17370,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               })()}
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -17150,6 +17413,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             title="Tamaño y opacidad"
           >
             <SlidersHorizontal className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => setGyxAiOpen((v) => !v)}
+            className={`w-10 h-10 rounded-xl flex items-center justify-center studio-interactive ${
+              gyxAiOpen ? 'bg-neutral-700 ring-1 ring-neutral-400' : 'hover:bg-neutral-800'
+            }`}
+            title="Gyx Ai Directora"
+          >
+            <img
+              src={GYX_AI_ICON_SRC}
+              alt="Gyx Ai"
+              className="w-6 h-6 rounded-md object-cover"
+            />
           </button>
           <button
             onClick={() => setGearOpen(true)}
@@ -17483,6 +17759,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onExportProjectJson={handleExportProjectJson}
         onImportProjectJson={handleImportProjectJson}
         onUpdateLayerMeta={handleUpdateLayerMeta}
+        onOpenGyxAi={() => setGyxAiOpen(true)}
       />
 
       {/* NODE VIEW COMPOSITOR OVERLAY */}
@@ -17504,9 +17781,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* X-SHEET MODAL */}
       {xSheetOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+        <div onWheel={(e) => e.stopPropagation()} className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="frosted-matte border border-white/15 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <Table2 className="w-5 h-5 text-neutral-300" />
                 <h3 className="text-base font-semibold text-neutral-100">Carta de Rodaje (X-Sheet)</h3>
@@ -17515,9 +17792,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 overflow-y-auto flex-1 space-y-3">
+            <div className="p-5 touch-scroll-y flex-1 min-h-0 space-y-3">
               <p className="text-xs text-neutral-400">Tabla vertical de tiempos, exposiciones y columnas por capa para controlar el ritmo de la animación.</p>
-              <div className="border border-neutral-800 rounded-xl overflow-hidden">
+              <div className="border border-white/10 rounded-xl overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-neutral-800/90 text-neutral-300">
                     <tr>
@@ -17549,7 +17826,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </table>
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end gap-2">
+            <div className="px-5 py-3 border-t border-white/10 flex justify-end gap-2 shrink-0">
               <button onClick={() => setXSheetOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
             </div>
           </div>
@@ -17558,9 +17835,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* DRAWING SUBSTITUTION MODAL */}
       {drawingSubOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+        <div onWheel={(e) => e.stopPropagation()} className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="frosted-matte border border-white/15 rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <CopyPlus className="w-5 h-5 text-neutral-300" />
                 <h3 className="text-base font-semibold text-neutral-100">Sustitución de Dibujos</h3>
@@ -17569,7 +17846,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 flex-1 min-h-0 touch-scroll-y">
               <p className="text-xs text-neutral-400">Selecciona una variante de símbolo (bocas, manos, ojos) para sustituir en el fotograma actual sin crear nuevos fotogramas.</p>
               <div className="grid grid-cols-3 gap-2.5">
                 {['Boca A (Abierta)', 'Boca B (Sonrisa)', 'Boca C (O)', 'Mano Abierta', 'Mano Puño', 'Ojos Parpadeo'].map((v, i) => (
@@ -17587,7 +17864,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 ))}
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+            <div className="px-5 py-3 border-t border-white/10 flex justify-end shrink-0">
               <button onClick={() => setDrawingSubOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
             </div>
           </div>
@@ -17596,9 +17873,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* GRAPH EDITOR MODAL */}
       {graphEditorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-lg flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+        <div onWheel={(e) => e.stopPropagation()} className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="frosted-matte border border-white/15 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-5 h-5 text-neutral-300" />
                 <h3 className="text-base font-semibold text-neutral-100">Editor de Curvas (Graph Editor)</h3>
@@ -17607,15 +17884,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 flex-1 min-h-0 touch-scroll-y">
               <p className="text-xs text-neutral-400">Controla la aceleración y desaceleración (ease-in / ease-out) del movimiento y las curvas de velocidad.</p>
               <div className="h-44 bg-neutral-950 border border-neutral-800 rounded-xl relative flex items-center justify-center p-4">
-                <svg className="w-full h-full text-blue-500" viewBox="0 0 200 100" fill="none">
+                <svg className="w-full h-full text-neutral-200" viewBox="0 0 200 100" fill="none">
                   <path d="M 10 90 Q 100 90 190 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
                   <circle cx="100" cy="50" r="5" fill="#ffffff" />
                 </svg>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {['Ease In', 'Ease Out', 'Ease In-Out', 'Lineal', 'Rebote'].map((preset, idx) => (
                   <button
                     key={idx}
@@ -17623,14 +17900,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       showToastMsg(`Curva ${preset} aplicada`);
                       setGraphEditorOpen(false);
                     }}
-                    className="flex-1 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold"
+                    className="flex-1 min-w-[80px] py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold"
                   >
                     {preset}
                   </button>
                 ))}
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+            <div className="px-5 py-3 border-t border-white/10 flex justify-end shrink-0">
               <button onClick={() => setGraphEditorOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
             </div>
           </div>
@@ -17639,9 +17916,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* ASSET LIBRARY MODAL */}
       {assetLibraryOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-lg flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+        <div onWheel={(e) => e.stopPropagation()} className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="frosted-matte border border-white/15 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <SwatchBook className="w-5 h-5 text-neutral-300" />
                 <h3 className="text-base font-semibold text-neutral-100">Bibliotecas de Activos</h3>
@@ -17650,13 +17927,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 space-y-3">
+            <div className="p-5 space-y-3 flex-1 min-h-0 touch-scroll-y">
               <p className="text-xs text-neutral-400">Guarda o inserta ciclos de caminata, giros de cabeza y fondos reutilizables en cualquier escena.</p>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {['Ciclo Caminata 8f', 'Giro Cabeza 360', 'Fondo Cielo Nublado', 'Efecto Explosión FX'].map((asset, i) => (
-                  <div key={i} className="p-3 bg-neutral-800/80 border border-neutral-700 rounded-xl flex items-center justify-between">
-                    <div>
-                      <div className="text-xs font-semibold text-neutral-200">{asset}</div>
+                  <div key={i} className="p-3 bg-neutral-800/80 border border-neutral-700 rounded-xl flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-neutral-200 truncate">{asset}</div>
                       <div className="text-[10px] text-neutral-400">Vectorial / Reutilizable</div>
                     </div>
                     <button
@@ -17664,7 +17941,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         showToastMsg(`Activo "${asset}" insertado`);
                         setAssetLibraryOpen(false);
                       }}
-                      className="px-3 py-1.5 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-medium"
+                      className="px-3 py-1.5 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-medium shrink-0"
                     >
                       Insertar
                     </button>
@@ -17672,7 +17949,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 ))}
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+            <div className="px-5 py-3 border-t border-white/10 flex justify-end shrink-0">
               <button onClick={() => setAssetLibraryOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
             </div>
           </div>
@@ -17681,9 +17958,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* RENDER PASSES MODAL */}
       {renderPassesOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+        <div onWheel={(e) => e.stopPropagation()} className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="frosted-matte border border-white/15 rounded-2xl w-full max-w-md max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <SplitSquareVertical className="w-5 h-5 text-neutral-300" />
                 <h3 className="text-base font-semibold text-neutral-100">Exportación por Pases (Render Passes)</h3>
@@ -17692,7 +17969,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 space-y-3">
+            <div className="p-5 space-y-3 flex-1 min-h-0 touch-scroll-y">
               <p className="text-xs text-neutral-400">Exporta líneas, colores, iluminación y sombras por separado para posproducción en After Effects o Premiere.</p>
               <div className="space-y-2">
                 {['Pase de Tinta / Línea (Line Art)', 'Pase de Color Base (Color Art)', 'Pase de Iluminación y Glow (FX)', 'Pase Compuesto (Composite)'].map((pass, i) => (
@@ -17711,7 +17988,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 ))}
               </div>
             </div>
-            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+            <div className="px-5 py-3 border-t border-white/10 flex justify-end shrink-0">
               <button onClick={() => setRenderPassesOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
             </div>
           </div>
@@ -17729,6 +18006,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onStampMotionSequenceTo2D={handleStamp3DMotionSequenceTo2D}
         onApply3DPoseTo2DPuppet={handleApply3DPoseTo2DPuppet}
         onRequestDetect2DPose={handleRequestDetect2DPose}
+      />
+
+      {/* GYX AI DIRECTOR PANEL (Movable & Hideable) */}
+      <GyxDirectorPanel
+        open={gyxAiOpen}
+        onClose={() => setGyxAiOpen(false)}
+        project={project}
+        currentFrameIndex={currentFrameIndex}
+        getCanvasPreviewDataUrl={getGyxCanvasPreviewDataUrl}
+        onApplyPlan={handleApplyGyxPlan}
+        onPlayAnimation={() => {
+          if (!isPlaying) setIsPlaying(true);
+        }}
       />
     </div>
   );

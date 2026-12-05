@@ -982,9 +982,10 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
       }
       className={
         floatingMode
-          ? 'fixed top-0 left-0 z-40 rounded-2xl border-2 border-neutral-500/80 bg-neutral-950/90 shadow-2xl flex flex-col overflow-hidden'
-          : 'fixed inset-0 z-40 bg-neutral-950 flex flex-col overflow-hidden'
+          ? 'fixed top-0 left-0 z-40 rounded-2xl border-2 border-white/20 frosted-matte shadow-2xl flex flex-col overflow-hidden'
+          : 'fixed inset-0 z-40 bg-neutral-950 studio-canvas-desk flex flex-col overflow-hidden'
       }
+      onWheel={(e) => e.stopPropagation()}
     >
       {/* Hidden Multi-File 3D Input */}
       <input

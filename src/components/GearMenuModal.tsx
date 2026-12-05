@@ -21,7 +21,17 @@ import {
   PAPER_COLORS,
 } from '../data/presets';
 import { registerCustomBrushCanvas } from '../utils/canvasRenderer';
+import { GYX_AI_ICON_SRC } from '../utils/gyxDirector';
+import { UI_GLASS_MODES, useUiGlassMode } from '../utils/uiGlassTheme';
 import { BrushStrokePreview } from './BrushStrokePreview';
+
+const GyxAiIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <img
+    src={GYX_AI_ICON_SRC}
+    alt="Gyx Ai"
+    className={`${className || 'w-5 h-5'} rounded-md object-cover`}
+  />
+);
 import {
   AnimationStyleId,
   AnimationStylePreset,
@@ -179,6 +189,7 @@ interface GearMenuModalProps {
   onExportProjectJson?: () => void;
   onImportProjectJson?: (file: File) => void;
   onUpdateLayerMeta?: (id: string, patch: Partial<LayerMeta>) => void;
+  onOpenGyxAi?: () => void;
 }
 
 type ModalTab =
@@ -305,8 +316,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onExportProjectJson,
   onImportProjectJson,
   onUpdateLayerMeta,
+  onOpenGyxAi,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
+  const [glassMode, setGlassMode] = useUiGlassMode();
   const [brushCategory, setBrushCategory] = useState<'Todas' | BrushCategory>('Todas');
   const [brushQuery, setBrushQuery] = useState<string>('');
   const [importNewLayer, setImportNewLayer] = useState(true);
@@ -515,6 +528,20 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'node-autopatch', label: 'Nodo Auto-Patch', icon: Layers, highlight: true },
     { id: 'node-fx-pack', label: 'Glow/Bloom/Tone', icon: Sparkles, highlight: true },
     { id: 'multiplane-3d', label: 'Cámara 3D Multi', icon: Video, highlight: true },
+    { id: 'x-sheet', label: 'Carta X-Sheet', icon: Table2, highlight: true },
+    { id: 'drawing-sub', label: 'Sustitución Dib.', icon: CopyPlus, highlight: true },
+    { id: 'graph-editor', label: 'Editor Curvas', icon: TrendingUp, highlight: true },
+    { id: 'reference-layer', label: 'Capa Ref. Exp.', icon: Layers, highlight: true },
+    { id: 'stabilizer', label: 'Estabilizador', icon: SlidersHorizontal, highlight: true },
+    { id: 'canvas-rotation-safe', label: 'Giro y Márgenes', icon: Compass, highlight: true },
+    { id: 'pegs', label: 'Capas Pegs', icon: Orbit, highlight: true },
+    { id: 'inverse-kinematics', label: 'Cinemática IK', icon: Bone, highlight: true },
+    { id: 'mesh-liquify', label: 'Malla y Licuar', icon: Grid3x3, highlight: true },
+    { id: 'audio-scrub', label: 'Fregado Audio', icon: Volume2, highlight: true },
+    { id: 'auto-lipsync', label: 'Lip-Sync Auto', icon: MessageSquarePlus, highlight: true },
+    { id: 'asset-library', label: 'Bib. Activos', icon: SwatchBook, highlight: true },
+    { id: 'render-passes', label: 'Pases Render', icon: SplitSquareVertical, highlight: true },
+    { id: 'gyx-ai', label: 'Gyx Ai (Directora)', icon: GyxAiIcon, highlight: true },
   ];
 
   const toolItems = isDrawingOnly
@@ -592,6 +619,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4 animate-[gearBackdropIn_0.22s_ease-out]"
+      onWheel={(e) => e.stopPropagation()}
       onPointerDown={(e) => {
         backdropPointerDownRef.current = e.target === e.currentTarget;
       }}
@@ -603,21 +631,21 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
       }}
     >
       <div
-        className="bg-neutral-900 border border-neutral-800 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-[gearPanelDeploy_0.34s_cubic-bezier(0.16,1,0.3,1)] origin-bottom md:origin-center"
+        className="frosted-matte border border-white/15 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-[gearPanelDeploy_0.34s_cubic-bezier(0.16,1,0.3,1)] origin-bottom md:origin-center"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="md:hidden w-10 h-1.5 bg-neutral-700 rounded-full mx-auto mt-2.5" />
+        <div className="md:hidden w-10 h-1.5 bg-neutral-600/80 rounded-full mx-auto mt-2.5 shrink-0" />
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-neutral-800 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-neutral-800/20 text-neutral-300 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-white/10 text-neutral-200 flex items-center justify-center shrink-0">
               <Settings className="w-5 h-5 animate-[spin_10s_linear_infinite]" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-white truncate">{project.name}</h3>
-              <p className="text-[11px] font-mono text-neutral-400 tabular-nums truncate">
+              <p className="text-[11px] font-mono text-neutral-300/80 tabular-nums truncate">
                 {isDrawingOnly
                   ? `${project.width}×${project.height} px · ${project.dpi} DPI · Solo Dibujo`
                   : `${project.width}×${project.height} px · ${project.dpi} DPI · ${project.fps} FPS`}
@@ -646,7 +674,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
             <button
               onClick={onClose}
-              className="w-11 h-11 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-neutral-300 shrink-0"
+              className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 shrink-0 studio-interactive"
               title="Cerrar panel"
             >
               <X className="w-5 h-5" />
@@ -655,7 +683,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-neutral-800 px-3 gap-1 overflow-x-auto shrink-0">
+        <div className="flex border-b border-white/10 px-3 gap-1 touch-scroll-x shrink-0">
           {[
             { id: 'herramientas', label: 'Herramientas' },
             { id: 'pinceles', label: `${BRUSH_PRESETS.length} Pinceles` },
@@ -667,6 +695,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   { id: 'animacion', label: `Animación (${project.frames.length})` },
                 ]
               : []),
+            { id: 'ia', label: 'Gyx Ai' },
             { id: 'ajustes', label: 'Ajustes' },
             { id: 'exportar', label: 'Exportar' },
           ].map((item) => (
@@ -675,7 +704,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               onClick={() => setTab(item.id as ModalTab)}
               className={`px-3 py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
                 tab === item.id
-                  ? 'border-neutral-500 text-white'
+                  ? 'border-white/70 text-white'
                   : 'border-transparent text-neutral-400 hover:text-neutral-200'
               }`}
             >
@@ -685,7 +714,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto flex-1 space-y-5">
+        <div className="p-5 flex-1 min-h-0 touch-scroll-y space-y-5">
           {tab === 'herramientas' && (
             <div className="space-y-5">
               {/* Drawing & Selection & Bone Puppet Grid */}
@@ -1244,6 +1273,78 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'interfaz' && (
             <div className="space-y-5">
+              {/* 3 Glass Effect UI Theme Selector */}
+              <div className="bg-neutral-950 border border-white/10 rounded-2xl p-4 space-y-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-white flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-neutral-300" />
+                    Estilo de Vidrio UI (Glass Effect)
+                  </div>
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    Cambia en tiempo real entre vidrio esmerilado mate, cristal translúcido o cristal líquido.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {UI_GLASS_MODES.map((g) => {
+                    const active = glassMode === g.id;
+                    const previewStyle: React.CSSProperties =
+                      g.id === 'matte'
+                        ? {
+                            backgroundColor: 'rgba(28, 28, 32, 0.78)',
+                            backgroundImage:
+                              'linear-gradient(160deg, rgba(255,255,255,0.12) 0%, rgba(0,0,0,0.28) 100%)',
+                            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)',
+                            borderColor: 'rgba(255,255,255,0.16)',
+                          }
+                        : g.id === 'frosted'
+                        ? {
+                            backgroundColor: 'rgba(255, 255, 255, 0.14)',
+                            backgroundImage:
+                              'linear-gradient(145deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 100%)',
+                            boxShadow:
+                              'inset 0 0 14px rgba(255,255,255,0.22), inset 0 1px 0 rgba(255,255,255,0.55)',
+                            borderColor: 'rgba(255,255,255,0.36)',
+                          }
+                        : {
+                            backgroundColor: 'rgba(14, 14, 18, 0.56)',
+                            backgroundImage:
+                              'linear-gradient(164deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 40%, rgba(0,0,0,0.28) 42%, rgba(255,255,255,0.04) 100%)',
+                            boxShadow:
+                              'inset 0 1.5px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.22)',
+                            borderColor: 'rgba(255,255,255,0.32)',
+                          };
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setGlassMode(g.id)}
+                        className={`p-3 rounded-2xl border text-left transition-all flex flex-col gap-2 studio-interactive ${
+                          active
+                            ? 'bg-white/12 border-white/45 text-white shadow-lg'
+                            : 'bg-black/25 border-white/10 text-neutral-300 hover:border-white/25'
+                        }`}
+                      >
+                        <div
+                          className="h-9 rounded-xl border flex items-center justify-between px-2.5"
+                          style={previewStyle}
+                        >
+                          <span className="text-[10px] font-bold text-white/95 tracking-wide">
+                            {g.shortLabel}
+                          </span>
+                          {active && <Check className="w-3.5 h-3.5 text-white" />}
+                        </div>
+                        <div>
+                          <div className="text-xs font-semibold text-white">{g.label}</div>
+                          <div className="text-[10px] text-neutral-400 leading-snug mt-0.5">
+                            {g.description}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* PC / Phone UI Layout Mode */}
               <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="min-w-0">
@@ -2643,6 +2744,102 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     Eliminar fotograma
                   </button>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'ia' && (
+            <div className="space-y-4">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <img
+                    src={GYX_AI_ICON_SRC}
+                    alt="Gyx Ai"
+                    className="w-12 h-12 rounded-2xl border border-neutral-700 object-cover shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-white truncate">Gyx Ai · Directora de Animación</h4>
+                    <p className="text-xs text-neutral-400">
+                      Produce escenas completas, capas, dibujos animados cuadro a cuadro, cámara y FX directamente en el lienzo.
+                    </p>
+                  </div>
+                </div>
+                {onOpenGyxAi && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenGyxAi();
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold shrink-0 studio-interactive"
+                  >
+                    Abrir Estudio Gyx Ai
+                  </button>
+                )}
+              </div>
+
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
+                <label className="block text-xs font-semibold text-neutral-300">
+                  Guion Gráfico y Consejos Rápidos de Gyx Ai
+                </label>
+                <textarea
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  rows={2}
+                  className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                  placeholder="Describe tu escena o personaje..."
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={handleGenerateStoryboard}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold disabled:opacity-50 studio-interactive"
+                  >
+                    {aiLoading ? 'Generando...' : 'Generar Storyboard'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={handleGetTips}
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold disabled:opacity-50 studio-interactive"
+                  >
+                    Consejos de Ritmo
+                  </button>
+                </div>
+
+                {aiError && (
+                  <p className="text-xs text-neutral-300 bg-neutral-900 border border-neutral-700 rounded-xl p-2.5">
+                    {aiError}
+                  </p>
+                )}
+
+                {aiTips && (
+                  <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-3 text-xs text-neutral-200 whitespace-pre-wrap">
+                    {aiTips}
+                  </div>
+                )}
+
+                {storyboard && (
+                  <div className="space-y-2 pt-2 border-t border-neutral-800">
+                    <div className="text-xs font-bold text-white">{storyboard.title}</div>
+                    <p className="text-[11px] text-neutral-400">{storyboard.description}</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {(storyboard.frames || []).map((fr) => (
+                        <div
+                          key={fr.frameNumber}
+                          className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 space-y-1"
+                        >
+                          <div className="text-[11px] font-bold text-neutral-200">
+                            #{fr.frameNumber} · {fr.title}
+                          </div>
+                          <p className="text-[11px] text-neutral-400">{fr.description}</p>
+                          <p className="text-[10px] text-neutral-300 font-mono">{fr.actionNotes}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
