@@ -1,7 +1,7 @@
 import { MotionPathMode, MotionPathShape, Point, Project, SelectionState } from '../types/animation';
 import { drawElement, getCachedBitmap, registerBitmapCanvas } from './canvasRenderer';
 
-export type TransformMode = 'free' | 'perspective' | 'warp' | 'building' | 'tube' | 'planet';
+export type TransformMode = 'uniform' | 'free' | 'perspective' | 'warp' | 'building' | 'tube' | 'planet';
 
 export interface TransformSession {
   layerId: string;
@@ -275,7 +275,7 @@ function evalWarpGrid(warpPoints: Point[], u: number, v: number): Point {
   return { x, y };
 }
 
-function drawTexturedTriangle(
+export function drawTexturedTriangle(
   ctx: CanvasRenderingContext2D,
   img: HTMLCanvasElement,
   u0: number,
@@ -460,6 +460,62 @@ export function getQuadCenter(corners: [Point, Point, Point, Point]): Point {
   };
 }
 
+export function normalizeUniformQuad(
+  corners: [Point, Point, Point, Point],
+  aspectRatio?: number
+): [Point, Point, Point, Point] {
+  const center = getQuadCenter(corners);
+  const topVecX = corners[1].x - corners[0].x;
+  const topVecY = corners[1].y - corners[0].y;
+  const width = Math.max(12, Math.hypot(topVecX, topVecY));
+  const leftVecX = corners[3].x - corners[0].x;
+  const leftVecY = corners[3].y - corners[0].y;
+  const height = aspectRatio
+    ? Math.max(12, width / Math.max(0.05, aspectRatio))
+    : Math.max(12, Math.hypot(leftVecX, leftVecY));
+
+  const ang = Math.atan2(topVecY, topVecX);
+  const ux = Math.cos(ang);
+  const uy = Math.sin(ang);
+  const vx = -uy;
+  const vy = ux;
+  const hw = width / 2;
+  const hh = height / 2;
+
+  return [
+    { x: center.x - ux * hw - vx * hh, y: center.y - uy * hw - vy * hh },
+    { x: center.x + ux * hw - vx * hh, y: center.y + uy * hw - vy * hh },
+    { x: center.x + ux * hw + vx * hh, y: center.y + uy * hw + vy * hh },
+    { x: center.x - ux * hw + vx * hh, y: center.y - uy * hw + vy * hh },
+  ];
+}
+
+export function scaleQuadUniformFromCorner(
+  corners: [Point, Point, Point, Point],
+  handleIdx: number,
+  pointerPt: Point
+): [Point, Point, Point, Point] {
+  const oppIdx = (handleIdx + 2) % 4;
+  const anchor = corners[oppIdx];
+  const cur = corners[handleIdx];
+  const diagX = cur.x - anchor.x;
+  const diagY = cur.y - anchor.y;
+  const origLen = Math.hypot(diagX, diagY);
+  if (origLen < 1e-3) return corners;
+
+  const ux = diagX / origLen;
+  const uy = diagY / origLen;
+  const proj = (pointerPt.x - anchor.x) * ux + (pointerPt.y - anchor.y) * uy;
+  const minDiag = 24;
+  const newLen = Math.max(minDiag, proj);
+  const scale = newLen / origLen;
+
+  return corners.map((c) => ({
+    x: anchor.x + (c.x - anchor.x) * scale,
+    y: anchor.y + (c.y - anchor.y) * scale,
+  })) as [Point, Point, Point, Point];
+}
+
 export function getRotateHandlePos(
   corners: [Point, Point, Point, Point],
   canvasWidth: number
@@ -551,7 +607,12 @@ export function drawTransformOverlay(
     }
 
     // Outer boundary
-    ctx.strokeStyle = session.mode === 'perspective' ? '#7c3aed' : '#2563eb';
+    ctx.strokeStyle =
+      session.mode === 'perspective'
+        ? '#7c3aed'
+        : session.mode === 'uniform'
+        ? '#e4e4e7'
+        : '#2563eb';
     ctx.lineWidth = lineW;
     ctx.beginPath();
     ctx.moveTo(p0.x, p0.y);
@@ -586,6 +647,8 @@ export function drawTransformOverlay(
         ? '#f59e0b'
         : session.mode === 'perspective'
         ? '#7c3aed'
+        : session.mode === 'uniform'
+        ? '#27272a'
         : '#2563eb';
       ctx.fill();
       ctx.lineWidth = 2.5 * scaleFactor;

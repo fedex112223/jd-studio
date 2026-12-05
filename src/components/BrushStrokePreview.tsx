@@ -213,7 +213,7 @@ export const BrushStrokePreview: React.FC<BrushStrokePreviewProps> = ({
       <canvas
         ref={canvasRef}
         style={{ width, height }}
-        className={`rounded-lg border border-slate-700/80 block shrink-0 ${className}`}
+        className={`rounded-lg border border-neutral-700/80 block shrink-0 ${className}`}
       />
     );
   }
@@ -225,7 +225,7 @@ export const BrushStrokePreview: React.FC<BrushStrokePreviewProps> = ({
       width={width}
       height={height}
       loading="lazy"
-      className={`rounded-lg border border-slate-800/90 object-cover block ${className}`}
+      className={`rounded-lg border border-neutral-800/90 object-cover block ${className}`}
     />
   );
 };

@@ -221,7 +221,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.setClearColor(0x0b1120, 1);
+    renderer.setClearColor(0x111114, 1);
 
     const w = Math.max(120, container.clientWidth);
     const h = Math.max(120, container.clientHeight);
@@ -233,7 +233,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x0b1120, 0.045);
+    scene.fog = new THREE.FogExp2(0x111114, 0.045);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -289,7 +289,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
     floorMesh.position.y = 0.002;
     scene.add(floorMesh);
 
-    const gridHelper = new THREE.GridHelper(6, 18, 0x334155, 0x1e293b);
+    const gridHelper = new THREE.GridHelper(6, 18, 0x3f3f46, 0x27272a);
     gridHelper.position.y = 0;
     scene.add(gridHelper);
 
@@ -982,8 +982,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
       }
       className={
         floatingMode
-          ? 'fixed top-0 left-0 z-40 rounded-2xl border-2 border-blue-500/80 bg-slate-950/90 shadow-2xl flex flex-col overflow-hidden'
-          : 'fixed inset-0 z-40 bg-slate-950 flex flex-col overflow-hidden'
+          ? 'fixed top-0 left-0 z-40 rounded-2xl border-2 border-neutral-500/80 bg-neutral-950/90 shadow-2xl flex flex-col overflow-hidden'
+          : 'fixed inset-0 z-40 bg-neutral-950 flex flex-col overflow-hidden'
       }
     >
       {/* Hidden Multi-File 3D Input */}
@@ -1022,23 +1022,23 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
           window.addEventListener('pointermove', onMove);
           window.addEventListener('pointerup', onUp);
         }}
-        className={`flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 bg-slate-900 shrink-0 ${
+        className={`flex items-center justify-between gap-2 px-3 py-2 border-b border-neutral-800 bg-neutral-900 shrink-0 ${
           floatingMode ? 'cursor-move' : ''
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-400 flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-neutral-800/20 border border-neutral-500/40 text-neutral-300 flex items-center justify-center shrink-0">
             <Box className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold text-white truncate">{rigInfo.name}</span>
-              <span className="px-1.5 py-0.5 rounded bg-blue-600/20 text-blue-300 font-mono text-[10px] shrink-0">
+              <span className="px-1.5 py-0.5 rounded bg-neutral-800/20 text-neutral-300 font-mono text-[10px] shrink-0">
                 {rigInfo.format}
               </span>
             </div>
             {!floatingMode && (
-              <p className="text-[11px] text-slate-400 truncate">{rigInfo.summary}</p>
+              <p className="text-[11px] text-neutral-400 truncate">{rigInfo.summary}</p>
             )}
           </div>
         </div>
@@ -1048,7 +1048,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-2.5 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[34px]"
+              className="px-2.5 py-1.5 bg-neutral-700 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[34px]"
               title="Importar cualquier archivo 3D (.glb, .gltf, .fbx, .obj, .stl, .dae, .ply, .bvh, .vrm, .3ds, .3mf, .usdz...)"
             >
               <Upload className="w-3.5 h-3.5" />
@@ -1065,7 +1065,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                 return next;
               });
             }}
-            className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[34px]"
+            className="px-2.5 py-1.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[34px]"
             title={floatingMode ? 'Expandir Estudio 3D completo' : 'Flotar sobre el lienzo 2D para calcar'}
           >
             {floatingMode ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
@@ -1075,7 +1075,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+            className="w-8 h-8 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center"
             title="Cerrar referencia 3D"
           >
             <X className="w-4 h-4" />
@@ -1093,8 +1093,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
             <div
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xl border ${
                 errorMsg
-                  ? 'bg-red-950/95 border-red-500/60 text-red-200'
-                  : 'bg-slate-900/95 border-blue-500/50 text-blue-100'
+                  ? 'bg-neutral-800/95 border-neutral-500/60 text-neutral-200'
+                  : 'bg-neutral-900/95 border-neutral-500/50 text-neutral-200'
               }`}
             >
               {loadingMsg || errorMsg || statusMsg}
@@ -1110,7 +1110,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                 key={cv.id}
                 type="button"
                 onClick={() => handleCameraPreset(cv.pos)}
-                className="px-2 py-1 rounded-lg bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-semibold text-slate-200"
+                className="px-2 py-1 rounded-lg bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-700/80 text-[11px] font-semibold text-neutral-200"
               >
                 {cv.label}
               </button>
@@ -1120,8 +1120,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
               onClick={() => setShowSkeleton((s) => !s)}
               className={`px-2 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 ${
                 showSkeleton
-                  ? 'bg-blue-600/90 border-blue-400 text-white'
-                  : 'bg-slate-900/90 border-slate-700 text-slate-400'
+                  ? 'bg-neutral-800/90 border-neutral-400 text-white'
+                  : 'bg-neutral-900/90 border-neutral-700 text-neutral-400'
               }`}
             >
               {showSkeleton ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
@@ -1136,16 +1136,16 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
             <button
               type="button"
               onClick={() => setDockCollapsed((c) => !c)}
-              className="px-3 py-1 rounded-t-xl bg-slate-900 border border-b-0 border-slate-700 text-[11px] font-semibold text-slate-300 flex items-center gap-1.5"
+              className="px-3 py-1 rounded-t-xl bg-neutral-900 border border-b-0 border-neutral-700 text-[11px] font-semibold text-neutral-300 flex items-center gap-1.5"
             >
               {dockCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               {dockCollapsed ? 'Mostrar controles 3D' : 'Ocultar controles'}
             </button>
 
             {!dockCollapsed && (
-              <div className="w-full bg-slate-900 border border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden">
+              <div className="w-full bg-neutral-900 border border-neutral-700/90 rounded-2xl shadow-2xl overflow-hidden">
                 {/* Dock Tabs */}
-                <div className="flex items-center justify-between border-b border-slate-800 px-2 overflow-x-auto">
+                <div className="flex items-center justify-between border-b border-neutral-800 px-2 overflow-x-auto">
                   <div className="flex items-center gap-1">
                     {[
                       { id: 'articular', label: 'Articular 3D', icon: Bone },
@@ -1165,8 +1165,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                           }}
                           className={`px-3 py-2.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 whitespace-nowrap ${
                             active
-                              ? 'border-blue-500 text-white'
-                              : 'border-transparent text-slate-400 hover:text-slate-200'
+                              ? 'border-neutral-500 text-white'
+                              : 'border-transparent text-neutral-400 hover:text-neutral-200'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5" />
@@ -1179,7 +1179,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                   <button
                     type="button"
                     onClick={handleStampCurrentPose}
-                    className="px-3 py-1.5 my-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="px-3 py-1.5 my-1 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
                     <Layers className="w-3.5 h-3.5" />
                     Estampar en 2D
@@ -1199,10 +1199,10 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                             onClick={() => threeRef.current?.syncJointSelection(j.id)}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap border ${
                               selectedJointId === j.id
-                                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                ? 'bg-neutral-800/20 border-neutral-400 text-neutral-200'
                                 : j.standardId
-                                ? 'bg-slate-950 border-slate-800 text-slate-200 hover:border-blue-500/60'
-                                : 'bg-slate-950 border-slate-800 text-slate-400'
+                                ? 'bg-neutral-950 border-neutral-800 text-neutral-200 hover:border-neutral-500/60'
+                                : 'bg-neutral-950 border-neutral-800 text-neutral-400'
                             }`}
                           >
                             {j.label}
@@ -1212,12 +1212,12 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
 
                       {/* Rotation XYZ Sliders for Selected Joint */}
                       {selectedJointId ? (
-                        <div className="grid grid-cols-3 gap-3 bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+                        <div className="grid grid-cols-3 gap-3 bg-neutral-950 border border-neutral-800 rounded-xl p-2.5">
                           {(['x', 'y', 'z'] as const).map((ax) => (
                             <div key={ax}>
                               <div className="flex justify-between text-[11px] mb-1">
-                                <span className="font-semibold text-slate-300 uppercase">Eje {ax}</span>
-                                <span className="font-mono text-amber-400">{jointEulerDeg[ax]}°</span>
+                                <span className="font-semibold text-neutral-300 uppercase">Eje {ax}</span>
+                                <span className="font-mono text-neutral-300">{jointEulerDeg[ax]}°</span>
                               </div>
                               <input
                                 type="range"
@@ -1231,7 +1231,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-[11px] text-neutral-400">
                           Toca cualquier esfera azul en el cuerpo 3D (o elige una junta arriba) para rotarla con el gizmo 3D o con los deslizadores.
                         </p>
                       )}
@@ -1240,7 +1240,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                         <button
                           type="button"
                           onClick={handleDetect2DPoseTo3D}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/35 border border-indigo-500/50 text-indigo-200 text-xs font-semibold flex items-center gap-1.5"
+                          className="px-3 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/35 border border-neutral-500/50 text-neutral-200 text-xs font-semibold flex items-center gap-1.5"
                         >
                           <Scan className="w-3.5 h-3.5" />
                           Detectar Dibujo 2D → Pose 3D
@@ -1255,7 +1255,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               threeRef.current.requestRender();
                             }
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5"
+                          className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
                           Pose Neutral
@@ -1269,7 +1269,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                       {/* Detectors & Proportion Morphing */}
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-semibold text-slate-300 mr-1">
+                          <span className="text-[11px] font-semibold text-neutral-300 mr-1">
                             Moldes rápidos:
                           </span>
                           {[
@@ -1294,7 +1294,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               key={mp.label}
                               type="button"
                               onClick={() => setProportions(mp.p)}
-                              className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-blue-600/30 border border-slate-700 text-[11px] font-semibold text-slate-200"
+                              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-800/30 border border-neutral-700 text-[11px] font-semibold text-neutral-200"
                             >
                               {mp.label}
                             </button>
@@ -1305,7 +1305,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                           <button
                             type="button"
                             onClick={handleReRunAutoRig}
-                            className="px-2.5 py-1 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/50 text-[11px] font-semibold text-indigo-200 flex items-center gap-1"
+                            className="px-2.5 py-1 rounded-lg bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-[11px] font-semibold text-neutral-200 flex items-center gap-1"
                             title="Re-analiza la malla 3D con el detector anatómico"
                           >
                             <RefreshCw className="w-3 h-3" />
@@ -1320,7 +1320,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                                 threeRef.current.requestRender();
                               }
                             }}
-                            className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300"
+                            className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-neutral-300"
                           >
                             Resetear Molde
                           </button>
@@ -1328,7 +1328,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                       </div>
 
                       {/* Zone Proportion Sliders */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 bg-neutral-950 border border-neutral-800 rounded-xl p-2.5">
                         {[
                           { key: 'headScale', label: 'Cabeza', min: 0.6, max: 1.7 },
                           { key: 'chestWidth', label: 'Pecho / Hombros', min: 0.7, max: 1.5 },
@@ -1341,8 +1341,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                           return (
                             <div key={item.key}>
                               <div className="flex justify-between text-[11px] mb-0.5">
-                                <span className="text-slate-300">{item.label}</span>
-                                <span className="font-mono text-blue-400">{Math.round(val * 100)}%</span>
+                                <span className="text-neutral-300">{item.label}</span>
+                                <span className="font-mono text-neutral-300">{Math.round(val * 100)}%</span>
                               </div>
                               <input
                                 type="range"
@@ -1364,10 +1364,10 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                       </div>
 
                       {/* Freeform 3D Sculpting Brush */}
-                      <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                      <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2.5 space-y-2">
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <span className="text-[11px] font-semibold text-white flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                            <Sparkles className="w-3.5 h-3.5 text-neutral-300" />
                             Pincel Escultor 3D (moldear arrastrando sobre el cuerpo)
                           </span>
                           <button
@@ -1375,8 +1375,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                             onClick={() => setSculptMirrorX((m) => !m)}
                             className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${
                               sculptMirrorX
-                                ? 'bg-blue-600/25 border-blue-500/60 text-blue-200'
-                                : 'bg-slate-900 border-slate-700 text-slate-400'
+                                ? 'bg-neutral-800/25 border-neutral-500/60 text-neutral-200'
+                                : 'bg-neutral-900 border-neutral-700 text-neutral-400'
                             }`}
                           >
                             Simetría X {sculptMirrorX ? 'ON' : 'OFF'}
@@ -1399,8 +1399,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               onClick={() => setSculptMode(sm.id)}
                               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                                 sculptMode === sm.id
-                                  ? 'bg-amber-600 border-amber-400 text-white'
-                                  : 'bg-slate-900 border-slate-800 text-slate-300'
+                                  ? 'bg-neutral-700 border-neutral-400 text-white'
+                                  : 'bg-neutral-900 border-neutral-800 text-neutral-300'
                               }`}
                             >
                               {sm.label}
@@ -1411,9 +1411,9 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                         {sculptMode !== 'none' && (
                           <div className="grid grid-cols-2 gap-3 pt-1">
                             <div>
-                              <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                              <div className="flex justify-between text-[10px] text-neutral-400 mb-0.5">
                                 <span>Radio pincel 3D</span>
-                                <span className="font-mono text-amber-400">{sculptRadius.toFixed(2)}m</span>
+                                <span className="font-mono text-neutral-300">{sculptRadius.toFixed(2)}m</span>
                               </div>
                               <input
                                 type="range"
@@ -1426,9 +1426,9 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               />
                             </div>
                             <div>
-                              <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                              <div className="flex justify-between text-[10px] text-neutral-400 mb-0.5">
                                 <span>Fuerza</span>
-                                <span className="font-mono text-amber-400">{Math.round(sculptStrength * 100)}%</span>
+                                <span className="font-mono text-neutral-300">{Math.round(sculptStrength * 100)}%</span>
                               </div>
                               <input
                                 type="range"
@@ -1454,15 +1454,15 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                             type="button"
                             onClick={() => setMotionPlaying((p) => !p)}
                             className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 ${
-                              motionPlaying ? 'bg-amber-600 text-white' : 'bg-blue-600 text-white'
+                              motionPlaying ? 'bg-neutral-700 text-white' : 'bg-neutral-700 text-white'
                             }`}
                           >
                             {motionPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                             {motionPlaying ? 'Pausar' : 'Reproducir'}
                           </button>
 
-                          <div className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1">
-                            <span className="text-[11px] text-slate-400">Fase</span>
+                          <div className="flex items-center gap-1.5 bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-1">
+                            <span className="text-[11px] text-neutral-400">Fase</span>
                             <input
                               type="range"
                               min={0}
@@ -1483,14 +1483,14 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               }}
                               className="w-24 sm:w-36 studio-slider"
                             />
-                            <span className="text-[10px] font-mono text-blue-400 w-8 text-right">
+                            <span className="text-[10px] font-mono text-neutral-300 w-8 text-right">
                               {Math.round(motionPhase * 100)}%
                             </span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] text-slate-400">Intensidad</span>
+                          <span className="text-[11px] text-neutral-400">Intensidad</span>
                           {[0.65, 1, 1.35].map((lvl) => (
                             <button
                               key={lvl}
@@ -1507,8 +1507,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               }}
                               className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${
                                 Math.abs(motionIntensity - lvl) < 0.05
-                                  ? 'bg-indigo-600 text-white'
-                                  : 'bg-slate-800 text-slate-300'
+                                  ? 'bg-neutral-700 text-white'
+                                  : 'bg-neutral-800 text-neutral-300'
                               }`}
                             >
                               {lvl < 1 ? 'Suave' : lvl > 1 ? 'Fuerte' : 'Normal'}
@@ -1520,7 +1520,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                       {/* Embedded Clips (from .glb/.fbx/.dae/.bvh) */}
                       {rigInfo.clips.length > 0 && (
                         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                          <span className="text-[11px] font-semibold text-emerald-300 shrink-0">
+                          <span className="text-[11px] font-semibold text-neutral-300 shrink-0">
                             Clips del archivo:
                           </span>
                           {rigInfo.clips.map((cname, idx) => (
@@ -1534,8 +1534,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               }}
                               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap border ${
                                 motionSource === 'clip' && activeClipIndex === idx
-                                  ? 'bg-emerald-600 border-emerald-400 text-white'
-                                  : 'bg-slate-950 border-slate-800 text-slate-300'
+                                  ? 'bg-neutral-700 border-neutral-400 text-white'
+                                  : 'bg-neutral-950 border-neutral-800 text-neutral-300'
                               }`}
                             >
                               {cname}
@@ -1564,8 +1564,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               }}
                               className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap ${
                                 isSel
-                                  ? 'bg-blue-600 text-white'
-                                  : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                                  ? 'bg-neutral-700 text-white'
+                                  : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200'
                               }`}
                             >
                               {item.label}
@@ -1580,7 +1580,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between flex-wrap gap-2">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-slate-300">Estilo visual:</span>
+                          <span className="text-[11px] font-semibold text-neutral-300">Estilo visual:</span>
                           {(
                             [
                               { id: 'studio', label: 'Estudio 3D' },
@@ -1595,8 +1595,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               onClick={() => setRenderStyle(st.id)}
                               className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                                 renderStyle === st.id
-                                  ? 'bg-blue-600 border-blue-400 text-white'
-                                  : 'bg-slate-950 border-slate-800 text-slate-300'
+                                  ? 'bg-neutral-700 border-neutral-400 text-white'
+                                  : 'bg-neutral-950 border-neutral-800 text-neutral-300'
                               }`}
                             >
                               {st.label}
@@ -1609,8 +1609,8 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                           onClick={() => setStampNewLayer((v) => !v)}
                           className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                             stampNewLayer
-                              ? 'bg-emerald-600/20 border-emerald-500/60 text-emerald-300'
-                              : 'bg-slate-950 border-slate-800 text-slate-400'
+                              ? 'bg-neutral-800/20 border-neutral-500/60 text-neutral-300'
+                              : 'bg-neutral-950 border-neutral-800 text-neutral-400'
                           }`}
                         >
                           {stampNewLayer ? 'Crear Capa Ref. 3D' : 'En Capa 2D Actual'}
@@ -1621,7 +1621,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                         <button
                           type="button"
                           onClick={handleStampCurrentPose}
-                          className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                          className="py-2 px-3 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
                         >
                           <Layers className="w-4 h-4" />
                           Estampar Pose en Capa 2D
@@ -1632,7 +1632,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                             <select
                               value={sequenceFrameCount}
                               onChange={(e) => setSequenceFrameCount(Number(e.target.value))}
-                              className="h-full px-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white font-mono"
+                              className="h-full px-2 rounded-xl bg-neutral-950 border border-neutral-700 text-xs text-white font-mono"
                               title="Cantidad de fotogramas a generar"
                             >
                               {[4, 6, 8, 12, 16].map((n) => (
@@ -1644,7 +1644,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                             <button
                               type="button"
                               onClick={handleStampSequence}
-                              className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                              className="flex-1 py-2 px-3 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
                             >
                               <Film className="w-4 h-4" />
                               Secuencia → 2D
@@ -1655,7 +1655,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                         <button
                           type="button"
                           onClick={handleProject3DSkeletonTo2D}
-                          className="py-2 px-3 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/50 text-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                          className="py-2 px-3 rounded-xl bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/50 text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5"
                           title="Proyecta las juntas del personaje 3D al Bone Puppet 2D de tu dibujo"
                         >
                           <PersonStanding className="w-4 h-4" />
@@ -1673,13 +1673,13 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
 
       {/* FLOATING MODE MINI CONTROLS + RESIZE HANDLE */}
       {floatingMode && (
-        <div className="px-2.5 py-1.5 bg-slate-900 border-t border-slate-800 space-y-1.5 shrink-0">
+        <div className="px-2.5 py-1.5 bg-neutral-900 border-t border-neutral-800 space-y-1.5 shrink-0">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setMotionPlaying((p) => !p)}
               className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 ${
-                motionPlaying ? 'bg-amber-600 text-white' : 'bg-blue-600 text-white'
+                motionPlaying ? 'bg-neutral-700 text-white' : 'bg-neutral-700 text-white'
               }`}
             >
               {motionPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
@@ -1697,7 +1697,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
             <button
               type="button"
               onClick={handleStampCurrentPose}
-              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold"
+              className="px-2 py-1 rounded-lg bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold"
               title="Estampar pose 3D en capa 2D"
             >
               2D
@@ -1724,7 +1724,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                 window.addEventListener('pointermove', onMove);
                 window.addEventListener('pointerup', onUp);
               }}
-              className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-blue-600 text-slate-300 flex items-center justify-center cursor-nwse-resize"
+              className="w-6 h-6 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center cursor-nwse-resize"
               title="Redimensionar ventana 3D"
             >
               <Move className="w-3 h-3" />

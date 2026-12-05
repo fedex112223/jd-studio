@@ -179,6 +179,7 @@ export const PAPER_COLORS: { label: string; value: string }[] = [
   { label: 'Gris Suave', value: '#f1f5f9' },
   { label: 'Azul Genga', value: '#f0f7ff' },
   { label: 'Verde Cel', value: '#ecfdf5' },
+  { label: 'Transparente', value: 'transparent' },
 ];
 
 export const DEFAULT_ONION_SKIN_CONFIG: OnionSkinConfig = {

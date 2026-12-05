@@ -87,6 +87,30 @@ export default function App() {
     }
   };
 
+  const handleDuplicateProject = (projectId: string) => {
+    const source = projects.find((p) => p.id === projectId);
+    if (!source) return;
+    const copyId = `proj-${Date.now()}`;
+    const cloned: Project = {
+      ...JSON.parse(JSON.stringify(source)),
+      id: copyId,
+      name: `${source.name} (Copia)`,
+      updatedAt: Date.now(),
+    };
+    setProjects((prev) => [cloned, ...prev]);
+  };
+
+  const handleImportProject = (imported: Project) => {
+    const newId = `proj-${Date.now()}`;
+    const normalized: Project = {
+      ...imported,
+      id: newId,
+      updatedAt: Date.now(),
+    };
+    setProjects((prev) => [normalized, ...prev]);
+    setActiveProjectId(newId);
+  };
+
   if (activeProject) {
     return (
       <AnimationStudio
@@ -104,6 +128,8 @@ export default function App() {
       onOpenProject={(id) => setActiveProjectId(id)}
       onCreateProject={handleCreateProject}
       onDeleteProject={handleDeleteProject}
+      onDuplicateProject={handleDuplicateProject}
+      onImportProject={handleImportProject}
     />
   );
 }

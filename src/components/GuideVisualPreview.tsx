@@ -16,6 +16,16 @@ export const GuideVisualPreview: React.FC<GuideVisualPreviewProps> = ({
 }) => {
   const renderDiagram = () => {
     switch (id) {
+      case 'rotate-3d-2d':
+        return (
+          <g>
+            <ellipse cx="120" cy="60" rx="46" ry="18" fill="none" stroke="#737373" strokeWidth="1.5" strokeDasharray="4 3" />
+            <ellipse cx="120" cy="60" rx="18" ry="44" fill="none" stroke="#a3a3a3" strokeWidth="1.5" strokeDasharray="4 3" />
+            <polygon points="88,36 154,28 144,86 78,94" fill="rgba(212,212,216,0.18)" stroke="#e5e5e5" strokeWidth="2.5" />
+            <polygon points="88,36 154,28 160,34 94,42" fill="#a3a3a3" opacity="0.5" />
+            <circle cx="120" cy="60" r="3.5" fill="#f5f5f5" />
+          </g>
+        );
       // ================== DIBUJO Y FORMAS ==================
       case 'pencil':
         return (
@@ -899,7 +909,7 @@ export const GuideVisualPreview: React.FC<GuideVisualPreviewProps> = ({
 
   return (
     <div
-      className={`relative w-full overflow-hidden rounded-xl bg-slate-950 border border-slate-800/90 flex items-center justify-center ${
+      className={`relative w-full overflow-hidden rounded-xl bg-neutral-950 border border-neutral-800/90 flex items-center justify-center ${
         large ? 'h-48' : 'h-28'
       }`}
     >
@@ -907,7 +917,7 @@ export const GuideVisualPreview: React.FC<GuideVisualPreviewProps> = ({
         className="absolute inset-0 opacity-20 pointer-events-none"
         style={{
           backgroundImage:
-            'radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.35) 1px, transparent 0)',
+            'radial-gradient(circle at 1px 1px, rgba(163, 163, 163, 0.35) 1px, transparent 0)',
           backgroundSize: '14px 14px',
         }}
       />

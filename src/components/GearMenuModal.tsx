@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X, Settings, RotateCw, ZoomIn, FlipHorizontal2, Grid, Layers,
   Eye, EyeOff, Plus, Trash2, Copy, Film, Sparkles, Download, Home,
@@ -12,7 +12,8 @@ import {
   Ghost, Orbit, Table2, TrendingUp, Palette, Maximize, Disc,
   SplitSquareVertical, FlipHorizontal, CloudSun, Activity, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
-  ShieldAlert, Award, Moon, CircleDot
+  ShieldAlert, Award, Moon, CircleDot,
+  Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield
 } from 'lucide-react';
 import {
   ANIMATION_STYLE_PRESETS,
@@ -31,6 +32,7 @@ import {
   FloatingActionId,
   FloatingButtonConfig,
   GuideOverlayType,
+  LayerBlendMode,
   LayerMeta,
   OnionSkinConfig,
   Project,
@@ -39,6 +41,7 @@ import {
   ReferenceWindowConfig,
   SelectionState,
   StoryboardResult,
+  StudioInteractionSettings,
   ToolType,
   UiLayoutMode,
 } from '../types/animation';
@@ -153,6 +156,29 @@ interface GearMenuModalProps {
   onApplyStylePreset: (preset: AnimationStylePreset) => void;
   onChangePaperColor: (color: string) => void;
   onHoldDuplicateFrame: (count: 2 | 3) => void;
+  // Layer Merge / Alpha Lock / Lock / Blend Mode
+  onMergeLayerUp?: (allFrames: boolean) => void;
+  onMergeLayerDown?: (allFrames: boolean) => void;
+  onFlattenLayers?: (allFrames: boolean) => void;
+  onDuplicateLayer?: (id: string) => void;
+  onClearLayer?: (id: string, allFrames: boolean) => void;
+  onToggleLayerLocked?: (id: string) => void;
+  onToggleLayerAlphaLock?: (id: string) => void;
+  onChangeLayerBlendMode?: (id: string, mode: LayerBlendMode) => void;
+  // Project, Canvas & Interaction Settings
+  onRenameProject?: (name: string) => void;
+  onResizeCanvas?: (width: number, height: number) => void;
+  onUpdateGridConfig?: (patch: {
+    gridSize?: number;
+    gridOpacity?: number;
+    snapToGrid?: boolean;
+    paperCheckerboard?: boolean;
+  }) => void;
+  studioSettings: StudioInteractionSettings;
+  onUpdateStudioSettings: (patch: Partial<StudioInteractionSettings>) => void;
+  onExportProjectJson?: () => void;
+  onImportProjectJson?: (file: File) => void;
+  onUpdateLayerMeta?: (id: string, patch: Partial<LayerMeta>) => void;
 }
 
 type ModalTab =
@@ -163,6 +189,7 @@ type ModalTab =
   | 'capas'
   | 'animacion'
   | 'ia'
+  | 'ajustes'
   | 'exportar';
 
 export const GearMenuModal: React.FC<GearMenuModalProps> = ({
@@ -262,6 +289,22 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onApplyStylePreset,
   onChangePaperColor,
   onHoldDuplicateFrame,
+  onMergeLayerUp,
+  onMergeLayerDown,
+  onFlattenLayers,
+  onDuplicateLayer,
+  onClearLayer,
+  onToggleLayerLocked,
+  onToggleLayerAlphaLock,
+  onChangeLayerBlendMode,
+  onRenameProject,
+  onResizeCanvas,
+  onUpdateGridConfig,
+  studioSettings,
+  onUpdateStudioSettings,
+  onExportProjectJson,
+  onImportProjectJson,
+  onUpdateLayerMeta,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [brushCategory, setBrushCategory] = useState<'Todas' | BrushCategory>('Todas');
@@ -274,6 +317,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   const [dragOverLayerIdx, setDragOverLayerIdx] = useState<number | null>(null);
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
   const [editingLayerName, setEditingLayerName] = useState<string>('');
+  const [projectNameDraft, setProjectNameDraft] = useState<string>(project.name);
+  const [resizeW, setResizeW] = useState<number>(project.width);
+  const [resizeH, setResizeH] = useState<number>(project.height);
   const backdropPointerDownRef = useRef(false);
 
   const [aiPrompt, setAiPrompt] = useState('Un personaje saltando con anticipación y rebote');
@@ -281,6 +327,14 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   const [storyboard, setStoryboard] = useState<StoryboardResult | null>(null);
   const [aiTips, setAiTips] = useState('');
   const [aiError, setAiError] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setProjectNameDraft(project.name);
+      setResizeW(project.width);
+      setResizeH(project.height);
+    }
+  }, [open, project.id, project.name, project.width, project.height]);
 
   if (!open) return null;
 
@@ -355,6 +409,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'lasso-fill', label: 'Relleno Lazo', icon: Highlighter },
     { id: 'move-object', label: 'Mover Objeto', icon: Move, highlight: true },
     { id: 'transform', label: 'Transformar', icon: Maximize2, highlight: true },
+    { id: 'rotate-3d-2d', label: 'Rotar 3D→2D', icon: Rotate3d, highlight: true },
     { id: 'mesh-warp', label: 'Deform. Malla', icon: Grid3x3, highlight: true },
     { id: 'body-motion', label: 'Cuerpo Auto', icon: PersonStanding, highlight: true },
     { id: 'motion-path', label: 'Mov. Auto', icon: MoveRight, highlight: true },
@@ -390,7 +445,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'speedlines', label: 'Líneas Acción', icon: Zap, highlight: true },
     { id: 'cel-shade', label: 'Sombra Cel', icon: SunMedium, highlight: true },
     { id: 'ref-3d', label: 'Ref. 3D / Rig', icon: Box, highlight: true },
-    { id: 'frame-shift', label: 'Shift & Trace', icon: Ghost, highlight: true },
+    { id: 'frame-shift', label: 'Mover y Trazar', icon: Ghost, highlight: true },
     { id: 'arc-tracker', label: 'Arcos Mov.', icon: Orbit, highlight: true },
     { id: 'dope-sheet', label: 'Carta X-Sheet', icon: Table2, highlight: true },
     { id: 'magic-vector-clean', label: 'Suavizar Tinta', icon: Wand2, highlight: true },
@@ -437,6 +492,29 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'canvas-vignette-frame', label: 'Viñeta Rápida', icon: Moon, highlight: true },
     { id: 'canvas-film-grain', label: 'Grano Analógico', icon: Film, highlight: true },
     { id: 'canvas-soft-glow', label: 'Brillo Suave', icon: Sparkles, highlight: true },
+    // Toon Pro Pipeline Tools (Vector Pencil, Sublayers, Ink/Paint, Deformers, Nodes & 3D Multiplane)
+    { id: 'vector-pencil', label: 'Lápiz (Pencil)', icon: Pencil, highlight: true },
+    { id: 'pencil-editor', label: 'Editor de Lápiz', icon: Edit3, highlight: true },
+    { id: 'sublayer-art', label: 'Subcapas Line/Color', icon: Layers, highlight: true },
+    { id: 'create-color-art', label: 'Color Art ← Line', icon: Wand2, highlight: true },
+    { id: 'invisible-stroke', label: 'Stroke', icon: Minus, highlight: true },
+    { id: 'close-gap', label: 'Close Gap', icon: Minimize2, highlight: true },
+    { id: 'paint-unpainted', label: 'Paint Unpainted', icon: PaintBucket, highlight: true },
+    { id: 'repaint', label: 'Repaint', icon: PaintRoller, highlight: true },
+    { id: 'symmetry-perspective-guides', label: 'Guías Sim/Persp', icon: Compass, highlight: true },
+    { id: 'advanced-onion', label: 'Papel Cebolla Pro', icon: Ghost, highlight: true },
+    { id: 'morphing', label: 'Morphing', icon: ArrowLeftRight, highlight: true },
+    { id: 'bone-deformer', label: 'Bone Deformer', icon: Bone, highlight: true },
+    { id: 'curve-deformer', label: 'Curve Deformer', icon: Spline, highlight: true },
+    { id: 'envelope-deformer', label: 'Envelope Deformer', icon: BoxSelect, highlight: true },
+    { id: 'master-controllers', label: 'Master Controllers', icon: Sliders, highlight: true },
+    { id: 'breakdown-assistant', label: 'Breakdown Assist', icon: TrendingUp, highlight: true },
+    { id: 'dynamic-palettes', label: 'Paletas Dinámicas', icon: Palette, highlight: true },
+    { id: 'node-view', label: 'Vista de Nodos', icon: Waypoints, highlight: true },
+    { id: 'node-cutter', label: 'Nodo Cutter', icon: Scissors, highlight: true },
+    { id: 'node-autopatch', label: 'Nodo Auto-Patch', icon: Layers, highlight: true },
+    { id: 'node-fx-pack', label: 'Glow/Bloom/Tone', icon: Sparkles, highlight: true },
+    { id: 'multiplane-3d', label: 'Cámara 3D Multi', icon: Video, highlight: true },
   ];
 
   const toolItems = isDrawingOnly
@@ -455,7 +533,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           item.id !== 'camera-shake-fx' &&
           item.id !== 'frame-pace-timer' &&
           item.id !== 'batch-frame-edit' &&
-          item.id !== 'loop-seam-helper'
+          item.id !== 'loop-seam-helper' &&
+          item.id !== 'advanced-onion' &&
+          item.id !== 'morphing' &&
+          item.id !== 'master-controllers' &&
+          item.id !== 'breakdown-assistant'
       )
     : allToolItems;
 
@@ -468,37 +550,37 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   }[] = [
     {
       id: 'add-frame',
-      label: '+ Fotograma (Azul)',
+      label: '+ Fotograma (Claro)',
       desc: 'Añade un nuevo fotograma al instante',
-      accent: 'bg-blue-600 text-white',
+      accent: 'bg-neutral-200 text-neutral-950',
       icon: Plus,
     },
     {
       id: 'del-frame',
       label: '- Fotograma (Oscuro)',
       desc: 'Elimina el fotograma actual rápido',
-      accent: 'bg-slate-900 border border-slate-600 text-slate-200',
+      accent: 'bg-neutral-900 border border-neutral-600 text-neutral-200',
       icon: Minus,
     },
     {
       id: 'materials',
       label: 'Materiales',
       desc: 'Caras, ojos, bocas, cuerpos y trazos guardados',
-      accent: 'bg-emerald-600/20 border border-emerald-500/60 text-emerald-400',
+      accent: 'bg-neutral-800 border border-neutral-600 text-neutral-200',
       icon: Package,
     },
     {
       id: 'undo',
       label: 'Deshacer',
       desc: 'Botón táctil libre para deshacer',
-      accent: 'bg-slate-800 text-slate-200',
+      accent: 'bg-neutral-800 text-neutral-200',
       icon: Undo2,
     },
     {
       id: 'redo',
       label: 'Rehacer',
       desc: 'Botón táctil libre para rehacer',
-      accent: 'bg-slate-800 text-slate-200',
+      accent: 'bg-neutral-800 text-neutral-200',
       icon: Redo2,
     },
   ];
@@ -521,21 +603,21 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
       }}
     >
       <div
-        className="bg-slate-900 border border-slate-800 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-[gearPanelDeploy_0.34s_cubic-bezier(0.16,1,0.3,1)] origin-bottom md:origin-center"
+        className="bg-neutral-900 border border-neutral-800 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-[gearPanelDeploy_0.34s_cubic-bezier(0.16,1,0.3,1)] origin-bottom md:origin-center"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="md:hidden w-10 h-1.5 bg-slate-700 rounded-full mx-auto mt-2.5" />
+        <div className="md:hidden w-10 h-1.5 bg-neutral-700 rounded-full mx-auto mt-2.5" />
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-neutral-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-neutral-800/20 text-neutral-300 flex items-center justify-center shrink-0">
               <Settings className="w-5 h-5 animate-[spin_10s_linear_infinite]" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-white truncate">{project.name}</h3>
-              <p className="text-[11px] font-mono text-slate-400 tabular-nums truncate">
+              <p className="text-[11px] font-mono text-neutral-400 tabular-nums truncate">
                 {isDrawingOnly
                   ? `${project.width}×${project.height} px · ${project.dpi} DPI · Solo Dibujo`
                   : `${project.width}×${project.height} px · ${project.dpi} DPI · ${project.fps} FPS`}
@@ -549,8 +631,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               onClick={onToggleGearDock}
               className={`px-2.5 h-10 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition-colors ${
                 gearDocked
-                  ? 'bg-indigo-600/25 border-indigo-400/60 text-indigo-200'
-                  : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/25 border-neutral-400/60 text-neutral-200'
+                  : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-300'
               }`}
               title={
                 gearDocked
@@ -564,7 +646,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
             <button
               onClick={onClose}
-              className="w-11 h-11 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 shrink-0"
+              className="w-11 h-11 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-neutral-300 shrink-0"
               title="Cerrar panel"
             >
               <X className="w-5 h-5" />
@@ -573,7 +655,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-slate-800 px-3 gap-1 overflow-x-auto shrink-0">
+        <div className="flex border-b border-neutral-800 px-3 gap-1 overflow-x-auto shrink-0">
           {[
             { id: 'herramientas', label: 'Herramientas' },
             { id: 'pinceles', label: `${BRUSH_PRESETS.length} Pinceles` },
@@ -585,6 +667,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   { id: 'animacion', label: `Animación (${project.frames.length})` },
                 ]
               : []),
+            { id: 'ajustes', label: 'Ajustes' },
             { id: 'exportar', label: 'Exportar' },
           ].map((item) => (
             <button
@@ -592,8 +675,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               onClick={() => setTab(item.id as ModalTab)}
               className={`px-3 py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
                 tab === item.id
-                  ? 'border-blue-500 text-white'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
+                  ? 'border-neutral-500 text-white'
+                  : 'border-transparent text-neutral-400 hover:text-neutral-200'
               }`}
             >
               {item.label}
@@ -607,7 +690,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
             <div className="space-y-5">
               {/* Drawing & Selection & Bone Puppet Grid */}
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-2">
+                <label className="block text-xs font-semibold text-neutral-300 mb-2">
                   Herramienta activa
                 </label>
                 <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
@@ -623,10 +706,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         }}
                         className={`py-2.5 px-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 min-h-[60px] transition-all ${
                           active
-                            ? 'bg-blue-600 border-blue-400 text-white shadow-md shadow-blue-600/25'
+                            ? 'bg-neutral-700 border-neutral-400 text-white shadow-md shadow-black/40'
                             : item.highlight
-                            ? 'bg-indigo-600/15 border-indigo-500/50 text-indigo-200 hover:border-indigo-400'
-                            : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                            ? 'bg-neutral-800/15 border-neutral-500/50 text-neutral-200 hover:border-neutral-400'
+                            : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
@@ -639,7 +722,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClose();
                       onOpenMaterials();
                     }}
-                    className="py-2.5 px-1.5 rounded-xl border border-emerald-500/50 bg-emerald-600/15 text-emerald-300 hover:border-emerald-400 flex flex-col items-center justify-center gap-1 min-h-[60px] transition-all"
+                    className="py-2.5 px-1.5 rounded-xl border border-neutral-500/50 bg-neutral-800/15 text-neutral-300 hover:border-neutral-400 flex flex-col items-center justify-center gap-1 min-h-[60px] transition-all"
                   >
                     <Package className="w-4 h-4" />
                     <span className="text-[10px] font-medium truncate max-w-full">Materiales</span>
@@ -648,9 +731,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Size + Reference Circle + Opacity + Stabilizer */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-4">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-4">
                 <div className="flex items-center gap-4">
-                  <div className="w-16 h-16 rounded-2xl bg-white border border-slate-700 flex items-center justify-center shrink-0 overflow-hidden">
+                  <div className="w-16 h-16 rounded-2xl bg-white border border-neutral-700 flex items-center justify-center shrink-0 overflow-hidden">
                     <div
                       style={{
                         width: Math.max(4, Math.min(54, currentSize)),
@@ -659,8 +742,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       }}
                       className={`rounded-full ${
                         selectedTool === 'eraser'
-                          ? 'border-2 border-slate-900 bg-slate-200/60'
-                          : 'border border-slate-900 bg-slate-900'
+                          ? 'border-2 border-neutral-900 bg-neutral-200/60'
+                          : 'border border-neutral-900 bg-neutral-900'
                       }`}
                     />
                   </div>
@@ -668,10 +751,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   <div className="flex-1 space-y-3">
                     <div>
                       <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-semibold text-slate-200">
+                        <span className="font-semibold text-neutral-200">
                           {selectedTool === 'eraser' ? 'Tamaño de goma' : 'Tamaño de pincel'}
                         </span>
-                        <span className="font-mono tabular-nums text-blue-400">{currentSize} px</span>
+                        <span className="font-mono tabular-nums text-neutral-300">{currentSize} px</span>
                       </div>
                       <input
                         type="range"
@@ -685,8 +768,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
                     <div>
                       <div className="flex items-center justify-between text-xs mb-1.5">
-                        <span className="font-semibold text-slate-200">Opacidad</span>
-                        <span className="font-mono tabular-nums text-blue-400">
+                        <span className="font-semibold text-neutral-200">Opacidad</span>
+                        <span className="font-mono tabular-nums text-neutral-300">
                           {Math.round(brushOpacity * 100)}%
                         </span>
                       </div>
@@ -704,10 +787,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
 
                 {/* Stroke Stabilizer */}
-                <div className="border-t border-slate-800 pt-3">
+                <div className="border-t border-neutral-800 pt-3">
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-semibold text-slate-200">Estabilizador de trazos</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="font-semibold text-neutral-200">Estabilizador de trazos</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {stabilizer === 0 ? 'Desactivado (0)' : `Nivel ${stabilizer} / 10`}
                     </span>
                   </div>
@@ -724,12 +807,12 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Copy / Paste / Cut / Deselect */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200">
+                  <span className="text-xs font-semibold text-neutral-200">
                     Portapapeles y Selección
                   </span>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-neutral-400">
                     {selection ? 'Área seleccionada' : 'Capa actual completa'}
                   </span>
                 </div>
@@ -739,9 +822,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onCopy();
                       onClose();
                     }}
-                    className="py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
+                    className="py-2.5 px-3 bg-neutral-800 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
                   >
-                    <Copy className="w-4 h-4 text-blue-400" />
+                    <Copy className="w-4 h-4 text-neutral-300" />
                     Copiar
                   </button>
                   <button
@@ -750,7 +833,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClose();
                     }}
                     disabled={!clipboard}
-                    className="py-2.5 px-3 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
+                    className="py-2.5 px-3 bg-neutral-700 hover:bg-neutral-700 disabled:bg-neutral-800 disabled:text-neutral-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
                   >
                     <ClipboardPaste className="w-4 h-4" />
                     Pegar
@@ -762,7 +845,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           onCutSelection();
                           onClose();
                         }}
-                        className="py-2.5 px-3 bg-slate-800 hover:bg-red-600/20 text-red-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
+                        className="py-2.5 px-3 bg-neutral-800 hover:bg-neutral-800/20 text-neutral-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
                       >
                         <Scissors className="w-4 h-4" />
                         Borrar selección
@@ -772,7 +855,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           onDeselect();
                           onClose();
                         }}
-                        className="py-2.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
+                        className="py-2.5 px-3 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
                       >
                         Deseleccionar
                       </button>
@@ -786,13 +869,13 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           {tab === 'pinceles' && (
             <div className="space-y-5">
               {/* Studio Animation Style Profiles (Anime, Acción Manga, Caricatura, Cut-Out, Genga) */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    <Sparkles className="w-3.5 h-3.5 text-neutral-300" />
                     Perfiles de Estilo (Pincel + Paleta + FPS)
                   </span>
-                  <span className="text-[10px] text-slate-400">1 toque</span>
+                  <span className="text-[10px] text-neutral-400">1 toque</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {ANIMATION_STYLE_PRESETS.map((preset) => {
@@ -807,8 +890,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         }}
                         className={`p-2.5 rounded-xl border text-left transition-all ${
                           isCurrent
-                            ? 'bg-blue-600/20 border-blue-500 text-white'
-                            : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                            ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                            : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:border-neutral-700'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1.5">
@@ -819,11 +902,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                             />
                             {preset.name}
                           </span>
-                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                          <span className="text-[10px] font-mono text-neutral-400 shrink-0">
                             {preset.fps} FPS
                           </span>
                         </div>
-                        <p className="text-[10px] text-slate-400 truncate mt-0.5">{preset.subtitle}</p>
+                        <p className="text-[10px] text-neutral-400 truncate mt-0.5">{preset.subtitle}</p>
                         <div className="flex items-center gap-1 mt-1.5">
                           {preset.palette.slice(0, 8).map((hex, i) => (
                             <span
@@ -842,10 +925,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               {/* Categorized Brushes Library */}
               <div>
                 <div className="flex items-center justify-between mb-2 gap-2">
-                  <label className="text-xs font-semibold text-slate-300">
+                  <label className="text-xs font-semibold text-neutral-300">
                     Biblioteca de Pinceles ({BRUSH_PRESETS.length})
                   </label>
-                  <span className="text-[11px] text-blue-400 font-medium truncate">
+                  <span className="text-[11px] text-neutral-300 font-medium truncate">
                     {BRUSH_PRESETS.find((b) => b.id === brushStyle)?.name ||
                       customBrushes.find((c) => c.id === brushStyle)?.name ||
                       'Personalizado'}
@@ -853,7 +936,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
 
                 {/* Live Active Brush Preview Strip */}
-                <div className="bg-slate-950 border border-slate-800 rounded-xl p-2.5 mb-3 flex items-center gap-3">
+                <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2.5 mb-3 flex items-center gap-3">
                   <BrushStrokePreview
                     live
                     brushStyle={brushStyle}
@@ -871,7 +954,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         customBrushes.find((c) => c.id === brushStyle)?.name ||
                         'Pincel activo'}
                     </div>
-                    <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                    <div className="text-[10px] text-neutral-400 font-mono mt-0.5">
                       {brushSize}px · {Math.round(brushOpacity * 100)}% opacidad · {Math.round(taperStart * 100)}/{Math.round(taperEnd * 100)}% punta
                     </div>
                   </div>
@@ -880,19 +963,19 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 {/* Search & Category Filters */}
                 <div className="space-y-2 mb-3">
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       value={brushQuery}
                       onChange={(e) => setBrushQuery(e.target.value)}
                       placeholder="Buscar pincel (anime, aura, llama, cartoon, vector, cel)..."
-                      className="w-full pl-8 pr-8 py-2 bg-slate-950 border border-slate-800 focus:border-blue-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
+                      className="w-full pl-8 pr-8 py-2 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
                     />
                     {brushQuery && (
                       <button
                         type="button"
                         onClick={() => setBrushQuery('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -916,8 +999,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         onClick={() => setBrushCategory(cat)}
                         className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap border transition-colors ${
                           brushCategory === cat
-                            ? 'bg-blue-600 border-blue-400 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? 'bg-neutral-700 border-neutral-400 text-white'
+                            : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
                         }`}
                       >
                         {cat}
@@ -938,7 +1021,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   });
                   if (filtered.length === 0) {
                     return (
-                      <p className="text-xs text-slate-400 py-6 text-center bg-slate-950 border border-slate-800 rounded-xl">
+                      <p className="text-xs text-neutral-400 py-6 text-center bg-neutral-950 border border-neutral-800 rounded-xl">
                         No hay pinceles que coincidan con "{brushQuery}".
                       </p>
                     );
@@ -957,8 +1040,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                             }}
                             className={`p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5 ${
                               active
-                                ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm'
-                                : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                                ? 'bg-neutral-800/20 border-neutral-500 text-white shadow-sm'
+                                : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
                             }`}
                           >
                             <BrushStrokePreview
@@ -974,11 +1057,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                 <div className="text-xs font-semibold truncate">
                                   {globalIdx + 1}. {b.name}
                                 </div>
-                                <div className="text-[10px] text-slate-400 truncate">
+                                <div className="text-[10px] text-neutral-400 truncate">
                                   {b.category || 'General'}
                                 </div>
                               </div>
-                              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-blue-400' : 'bg-slate-700'}`} />
+                              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-neutral-700' : 'bg-neutral-700'}`} />
                             </div>
                           </button>
                         );
@@ -989,13 +1072,13 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Importable Custom Brushes */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-white flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-blue-400" />
+                    <ImageIcon className="w-4 h-4 text-neutral-300" />
                     Pinceles Importados por Imagen
                   </span>
-                  <label className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold cursor-pointer flex items-center gap-1.5 min-h-[36px]">
+                  <label className="px-3 py-1.5 bg-neutral-700 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold cursor-pointer flex items-center gap-1.5 min-h-[36px]">
                     <Plus className="w-3.5 h-3.5" /> Importar Pincel
                     <input
                       type="file"
@@ -1035,7 +1118,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </label>
                 </div>
                 {customBrushes.length === 0 ? (
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-neutral-400">
                     Sube una textura, fuego, acuarela o forma para convertirla en pincel personalizado al instante.
                   </p>
                 ) : (
@@ -1047,8 +1130,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           key={cb.id}
                           className={`p-2 rounded-xl border flex items-center gap-2 transition-all min-h-[48px] ${
                             active
-                              ? 'bg-blue-600/25 border-blue-500 text-white'
-                              : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                              ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                              : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:border-neutral-700'
                           }`}
                         >
                           <button
@@ -1062,14 +1145,14 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                             <img src={cb.dataUrl} alt={cb.name} className="w-7 h-7 rounded object-cover bg-white shrink-0" />
                             <div className="min-w-0 flex-1">
                               <div className="text-xs font-semibold truncate">{cb.name}</div>
-                              <div className="text-[10px] text-slate-400 font-mono">Personalizado</div>
+                              <div className="text-[10px] text-neutral-400 font-mono">Personalizado</div>
                             </div>
                           </button>
                           {onDeleteCustomBrush && (
                             <button
                               type="button"
                               onClick={() => onDeleteCustomBrush(cb.id)}
-                              className="p-1.5 rounded-lg hover:bg-red-600/25 text-slate-400 hover:text-red-300 shrink-0"
+                              className="p-1.5 rounded-lg hover:bg-neutral-800/25 text-neutral-400 hover:text-neutral-300 shrink-0"
                               title="Eliminar pincel importado"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1083,9 +1166,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Start & End Taper Customization */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-4">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200">
+                  <span className="text-xs font-semibold text-neutral-200">
                     Trazado fino (Grosor de Inicio y Fin)
                   </span>
                   <button
@@ -1093,14 +1176,14 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onChangeTaperStart(0.2);
                       onChangeTaperEnd(0.1);
                     }}
-                    className="text-[11px] text-blue-400 hover:underline"
+                    className="text-[11px] text-neutral-300 hover:underline"
                   >
                     Punta fina
                   </button>
                 </div>
 
                 {/* Visual SVG Taper Preview */}
-                <div className="h-12 bg-white rounded-xl border border-slate-700 flex items-center justify-center px-4">
+                <div className="h-12 bg-white rounded-xl border border-neutral-700 flex items-center justify-center px-4">
                   <svg viewBox="0 0 240 40" className="w-full h-full">
                     {(() => {
                       const sR = Math.max(1, taperStart * 12);
@@ -1122,8 +1205,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-semibold text-slate-200">Tamaño de inicio</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="font-semibold text-neutral-200">Tamaño de inicio</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {Math.round(taperStart * 100)}%
                     </span>
                   </div>
@@ -1140,8 +1223,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
                 <div>
                   <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-semibold text-slate-200">Tamaño de fin</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="font-semibold text-neutral-200">Tamaño de fin</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {Math.round(taperEnd * 100)}%
                     </span>
                   </div>
@@ -1162,13 +1245,13 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           {tab === 'interfaz' && (
             <div className="space-y-5">
               {/* PC / Phone UI Layout Mode */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white flex items-center gap-2">
-                    <Monitor className="w-4 h-4 text-blue-400" />
+                    <Monitor className="w-4 h-4 text-neutral-300" />
                     Diseño de Interfaz (PC / Teléfono)
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
                     Ajusta la ergonomía de los controles flotantes y barras de herramientas según tu dispositivo.
                   </p>
                 </div>
@@ -1177,8 +1260,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     onClick={() => onUpdateUiLayoutMode('phone')}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px] ${
                       uiLayoutMode === 'phone'
-                        ? 'bg-blue-600/25 border-blue-500 text-white'
-                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                        ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                        : 'bg-neutral-900 border-neutral-800 text-neutral-400'
                     }`}
                   >
                     <Smartphone className="w-4 h-4" /> Teléfono (Táctil)
@@ -1187,8 +1270,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     onClick={() => onUpdateUiLayoutMode('pc')}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px] ${
                       uiLayoutMode === 'pc'
-                        ? 'bg-blue-600/25 border-blue-500 text-white'
-                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                        ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                        : 'bg-neutral-900 border-neutral-800 text-neutral-400'
                     }`}
                   >
                     <Monitor className="w-4 h-4" /> PC (Escritorio)
@@ -1196,26 +1279,26 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
               </div>
 
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white flex items-center gap-2">
-                    <LayoutGrid className="w-4 h-4 text-blue-400" />
+                    <LayoutGrid className="w-4 h-4 text-neutral-300" />
                     Botones libres y Panel Derecho
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
                     Activa iconos para usarlos flotando sobre el lienzo o ánclalos al panel derecho ocultable para dibujar sin estorbos.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={onDockAllToRightPanel}
-                    className="px-3 py-2 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap min-h-[40px]"
+                    className="px-3 py-2 bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/40 text-neutral-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap min-h-[40px]"
                   >
                     <Pin className="w-3.5 h-3.5" /> Anclar activos al panel
                   </button>
                   <button
                     onClick={onResetFloatingPositions}
-                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap min-h-[40px]"
+                    className="px-3 py-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap min-h-[40px]"
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Reordenar flotantes
                   </button>
@@ -1223,24 +1306,24 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-2">
+                <label className="block text-xs font-semibold text-neutral-300 mb-2">
                   Acciones rápidas, Engranaje y Materiales
                 </label>
                 <div className="space-y-2">
                   <div
                     className={`w-full p-3 rounded-2xl border flex items-center justify-between gap-2 min-h-[58px] transition-colors ${
                       gearDocked
-                        ? 'bg-indigo-600/15 border-indigo-500/60'
-                        : 'bg-blue-600/15 border-blue-500/60'
+                        ? 'bg-neutral-800/15 border-neutral-500/60'
+                        : 'bg-neutral-800/15 border-neutral-500/60'
                     }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-slate-900 border-2 border-blue-500/70 text-blue-400">
+                      <div className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-neutral-900 border-2 border-neutral-500/70 text-neutral-300">
                         <Settings className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-white truncate">Engranaje Principal (⚙️)</div>
-                        <div className="text-[11px] text-slate-400 truncate">
+                        <div className="text-[11px] text-neutral-400 truncate">
                           Menú de herramientas, pinceles, capas y vista
                         </div>
                       </div>
@@ -1251,8 +1334,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClick={onToggleGearDock}
                       className={`px-2.5 py-2 rounded-xl text-[11px] font-semibold flex items-center gap-1 min-h-[38px] whitespace-nowrap border transition-colors shrink-0 ${
                         gearDocked
-                          ? 'bg-indigo-600/25 border-indigo-400/60 text-indigo-200'
-                          : 'bg-slate-900 border-slate-700 text-slate-300'
+                          ? 'bg-neutral-800/25 border-neutral-400/60 text-neutral-200'
+                          : 'bg-neutral-900 border-neutral-700 text-neutral-300'
                       }`}
                       title={gearDocked ? 'Desanclar y dejar flotando' : 'Anclar al panel derecho'}
                     >
@@ -1270,8 +1353,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         key={item.id}
                         className={`w-full p-3 rounded-2xl border flex items-center justify-between gap-2 min-h-[58px] transition-colors ${
                           enabled
-                            ? 'bg-blue-600/15 border-blue-500/60'
-                            : 'bg-slate-950 border-slate-800'
+                            ? 'bg-neutral-800/15 border-neutral-500/60'
+                            : 'bg-neutral-950 border-neutral-800'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -1280,7 +1363,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-white truncate">{item.label}</div>
-                            <div className="text-[11px] text-slate-400 truncate">{item.desc}</div>
+                            <div className="text-[11px] text-neutral-400 truncate">{item.desc}</div>
                           </div>
                         </div>
 
@@ -1291,8 +1374,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               onClick={() => onToggleDockButton(item.id)}
                               className={`px-2.5 py-2 rounded-xl text-[11px] font-semibold flex items-center gap-1 min-h-[38px] whitespace-nowrap border transition-colors ${
                                 docked
-                                  ? 'bg-indigo-600/25 border-indigo-400/60 text-indigo-200'
-                                  : 'bg-slate-900 border-slate-700 text-slate-300'
+                                  ? 'bg-neutral-800/25 border-neutral-400/60 text-neutral-200'
+                                  : 'bg-neutral-900 border-neutral-700 text-neutral-300'
                               }`}
                               title={docked ? 'Desanclar y dejar flotando' : 'Anclar al panel derecho'}
                             >
@@ -1304,7 +1387,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                             type="button"
                             onClick={() => onToggleFloatingButton(item.id)}
                             className={`px-3 py-2 rounded-xl text-[11px] font-semibold min-h-[38px] whitespace-nowrap ${
-                              enabled ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'
+                              enabled ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-400'
                             }`}
                           >
                             {enabled ? 'Visible' : 'Oculto'}
@@ -1317,7 +1400,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-2">
+                <label className="block text-xs font-semibold text-neutral-300 mb-2">
                   Iconos de herramientas (Flotantes o Anclados)
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1332,8 +1415,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         key={actionId}
                         className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 min-h-[50px] transition-all ${
                           enabled
-                            ? 'bg-blue-600/20 border-blue-500 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400'
+                            ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                            : 'bg-neutral-950 border-neutral-800 text-neutral-400'
                         }`}
                       >
                         <button
@@ -1351,8 +1434,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               onClick={() => onToggleDockButton(actionId)}
                               className={`px-2 py-1.5 rounded-lg text-[10px] font-semibold flex items-center gap-1 min-h-[34px] border ${
                                 docked
-                                  ? 'bg-indigo-600/30 border-indigo-400/60 text-indigo-200'
-                                  : 'bg-slate-900 border-slate-700 text-slate-300'
+                                  ? 'bg-neutral-800/30 border-neutral-400/60 text-neutral-200'
+                                  : 'bg-neutral-900 border-neutral-700 text-neutral-300'
                               }`}
                               title={docked ? 'Soltar a pantalla' : 'Anclar al panel derecho'}
                             >
@@ -1364,7 +1447,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                             type="button"
                             onClick={() => onToggleFloatingButton(actionId)}
                             className={`px-2.5 py-1.5 rounded-lg text-[10px] font-semibold min-h-[34px] ${
-                              enabled ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-400'
+                              enabled ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-400'
                             }`}
                           >
                             {enabled ? 'Sí' : 'No'}
@@ -1381,14 +1464,14 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           {tab === 'vista' && (
             <div className="space-y-5">
               {/* 3D Reference & Articulation Studio */}
-              <div className="bg-slate-950 border border-blue-500/40 rounded-2xl p-4 space-y-2.5">
+              <div className="bg-neutral-950 border border-neutral-500/40 rounded-2xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-white flex items-center gap-2">
-                      <Box className="w-4 h-4 text-blue-400" />
+                      <Box className="w-4 h-4 text-neutral-300" />
                       Estudio 3D Articulable (Referencia Corporal)
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-0.5">
+                    <p className="text-[11px] text-neutral-400 mt-0.5">
                       Importa modelos 3D (.glb, .fbx, .obj, .stl, .dae, .ply, .bvh, .vrm, .3ds, .usdz...), articula huesos, moldea con detectores y estampa poses o movimientos en capas 2D.
                     </p>
                   </div>
@@ -1399,7 +1482,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     onClose();
                     onOpen3DStudio();
                   }}
-                  className="w-full py-2.5 px-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]"
+                  className="w-full py-2.5 px-3 bg-neutral-700 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[42px]"
                 >
                   <Box className="w-4 h-4" />
                   Abrir Referencia 3D Articulable
@@ -1407,10 +1490,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Reference Window */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-white flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-blue-400" />
+                    <ImageIcon className="w-4 h-4 text-neutral-300" />
                     Ventana de Referencia flotante
                   </span>
                   <button
@@ -1421,15 +1504,15 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       })
                     }
                     className={`px-3 py-1.5 rounded-xl text-xs font-semibold min-h-[36px] ${
-                      referenceWindow.open ? 'bg-blue-600 text-white' : 'bg-slate-800 text-slate-300'
+                      referenceWindow.open ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
                     }`}
                   >
                     {referenceWindow.open ? 'Activa' : 'Desactivada'}
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
-                  <label className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 min-h-[40px]">
-                    <Plus className="w-4 h-4 text-blue-400" />
+                  <label className="flex-1 py-2 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 min-h-[40px]">
+                    <Plus className="w-4 h-4 text-neutral-300" />
                     {referenceWindow.dataUrl ? 'Cambiar imagen' : 'Subir imagen de referencia'}
                     <input
                       type="file"
@@ -1461,7 +1544,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           open: false,
                         })
                       }
-                      className="py-2 px-3 bg-slate-900 hover:bg-red-600/20 text-red-300 rounded-xl text-xs font-semibold min-h-[40px]"
+                      className="py-2 px-3 bg-neutral-900 hover:bg-neutral-800/20 text-neutral-300 rounded-xl text-xs font-semibold min-h-[40px]"
                     >
                       Quitar
                     </button>
@@ -1470,8 +1553,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 {referenceWindow.open && referenceWindow.dataUrl && (
                   <div>
                     <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="text-slate-300">Opacidad de referencia</span>
-                      <span className="font-mono text-blue-400">{Math.round(referenceWindow.opacity * 100)}%</span>
+                      <span className="text-neutral-300">Opacidad de referencia</span>
+                      <span className="font-mono text-neutral-300">{Math.round(referenceWindow.opacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1492,10 +1575,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Import Image directly onto Canvas (customizable) */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-white flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-emerald-400" />
+                    <ImageIcon className="w-4 h-4 text-neutral-300" />
                     Importar Imagen al Lienzo
                   </span>
                   <button
@@ -1503,8 +1586,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     onClick={() => setImportNewLayer((v) => !v)}
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                       importNewLayer
-                        ? 'bg-emerald-600/20 border-emerald-500/60 text-emerald-300'
-                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                        ? 'bg-neutral-800/20 border-neutral-500/60 text-neutral-300'
+                        : 'bg-neutral-900 border-neutral-700 text-neutral-400'
                     }`}
                   >
                     {importNewLayer ? 'Capa Nueva' : 'Capa Actual'}
@@ -1513,8 +1596,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Opacidad inicial</span>
-                      <span className="font-mono text-emerald-400">{Math.round(importOpacity * 100)}%</span>
+                      <span className="text-neutral-300">Opacidad inicial</span>
+                      <span className="font-mono text-neutral-300">{Math.round(importOpacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1528,8 +1611,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Escala inicial</span>
-                      <span className="font-mono text-emerald-400">{Math.round(importScale * 100)}%</span>
+                      <span className="text-neutral-300">Escala inicial</span>
+                      <span className="font-mono text-neutral-300">{Math.round(importScale * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1546,11 +1629,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setImportFitMode((m) => (m === 'fit' ? 'original' : 'fit'))}
-                    className="px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 rounded-xl text-[11px] font-semibold min-h-[40px] whitespace-nowrap"
+                    className="px-3 py-2 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 rounded-xl text-[11px] font-semibold min-h-[40px] whitespace-nowrap"
                   >
                     {importFitMode === 'fit' ? 'Ajustar al lienzo' : 'Tamaño real'}
                   </button>
-                  <label className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 min-h-[40px]">
+                  <label className="flex-1 py-2 px-3 bg-neutral-700 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 min-h-[40px]">
                     <Plus className="w-4 h-4" /> Elegir Imagen (.png/.jpg)
                     <input
                       type="file"
@@ -1566,13 +1649,13 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
               </div>
 
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200 flex items-center gap-2">
-                    <ZoomIn className="w-4 h-4 text-blue-400" />
+                  <span className="text-xs font-semibold text-neutral-200 flex items-center gap-2">
+                    <ZoomIn className="w-4 h-4 text-neutral-300" />
                     Acercamiento (Zoom hasta 1600%)
                   </span>
-                  <span className="text-xs font-mono text-blue-400 tabular-nums">
+                  <span className="text-xs font-mono text-neutral-300 tabular-nums">
                     {Math.round(zoom * 100)}%
                   </span>
                 </div>
@@ -1592,8 +1675,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClick={() => onChangeZoom(z)}
                       className={`py-2 border rounded-xl text-xs font-mono tabular-nums min-h-[38px] ${
                         Math.abs(zoom - z) < 0.05
-                          ? 'bg-blue-600 border-blue-400 text-white'
-                          : 'bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300'
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-300'
                       }`}
                     >
                       {z * 100}%
@@ -1602,13 +1685,13 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
               </div>
 
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-200 flex items-center gap-2">
-                    <RotateCw className="w-4 h-4 text-blue-400" />
+                  <span className="text-xs font-semibold text-neutral-200 flex items-center gap-2">
+                    <RotateCw className="w-4 h-4 text-neutral-300" />
                     Rotar lienzo
                   </span>
-                  <span className="text-xs font-mono text-blue-400 tabular-nums">
+                  <span className="text-xs font-mono text-neutral-300 tabular-nums">
                     {Math.round(rotation)}°
                   </span>
                 </div>
@@ -1630,7 +1713,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           ? onChangeRotation(0)
                           : onChangeRotation(normalizeAngle(rotation + deg))
                       }
-                      className="py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-xs font-mono tabular-nums text-slate-300 min-h-[38px]"
+                      className="py-2 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl text-xs font-mono tabular-nums text-neutral-300 min-h-[38px]"
                     >
                       {deg === 0 ? '0°' : deg > 0 ? `+${deg}°` : `${deg}°`}
                     </button>
@@ -1643,8 +1726,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   onClick={onToggleFlipX}
                   className={`py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] ${
                     flipX
-                      ? 'bg-blue-600/20 border-blue-500 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-300'
+                      ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                      : 'bg-neutral-950 border-neutral-800 text-neutral-300'
                   }`}
                 >
                   <FlipHorizontal2 className="w-4 h-4" />
@@ -1654,8 +1737,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   onClick={onToggleGrid}
                   className={`py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] ${
                     showGrid
-                      ? 'bg-blue-600/20 border-blue-500 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-300'
+                      ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                      : 'bg-neutral-950 border-neutral-800 text-neutral-300'
                   }`}
                 >
                   <Grid className="w-4 h-4" />
@@ -1664,9 +1747,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Pro Studio Guides & Paper Color */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3.5 space-y-3">
                 <div>
-                  <span className="block text-xs font-semibold text-slate-200 mb-2">
+                  <span className="block text-xs font-semibold text-neutral-200 mb-2">
                     Guías Profesionales de Encuadre
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -1685,8 +1768,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         onClick={() => onChangeGuideOverlay(g.id)}
                         className={`py-2 px-2.5 rounded-xl border text-[11px] font-semibold min-h-[36px] ${
                           guideOverlay === g.id
-                            ? 'bg-blue-600/25 border-blue-500 text-white'
-                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                            : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-neutral-200'
                         }`}
                       >
                         {g.label}
@@ -1695,8 +1778,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                 </div>
 
-                <div className="border-t border-slate-800 pt-2.5">
-                  <span className="block text-xs font-semibold text-slate-200 mb-2">
+                <div className="border-t border-neutral-800 pt-2.5">
+                  <span className="block text-xs font-semibold text-neutral-200 mb-2">
                     Papel de Mesa de Luz / Estudio
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -1707,13 +1790,23 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         onClick={() => onChangePaperColor(pc.value)}
                         className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 ${
                           project.paperColor === pc.value
-                            ? 'bg-blue-600/25 border-blue-500 text-white'
-                            : 'bg-slate-900 border-slate-800 text-slate-300'
+                            ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                            : 'bg-neutral-900 border-neutral-800 text-neutral-300'
                         }`}
                       >
                         <span
-                          className="w-3.5 h-3.5 rounded-full border border-slate-600"
-                          style={{ backgroundColor: pc.value }}
+                          className="w-3.5 h-3.5 rounded-full border border-neutral-600"
+                          style={
+                            pc.value === 'transparent'
+                              ? {
+                                  backgroundImage:
+                                    'linear-gradient(45deg, #4b5563 25%, transparent 25%), linear-gradient(-45deg, #4b5563 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #4b5563 75%), linear-gradient(-45deg, transparent 75%, #4b5563 75%)',
+                                  backgroundSize: '8px 8px',
+                                  backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0px',
+                                  backgroundColor: '#1f2937',
+                                }
+                              : { backgroundColor: pc.value }
+                          }
                         />
                         {pc.label}
                       </button>
@@ -1729,17 +1822,17 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 }}
                 className={`w-full py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 min-h-[46px] ${
                   isFullscreen
-                    ? 'bg-blue-600 border-blue-400 text-white'
-                    : 'bg-slate-950 hover:bg-slate-800 border-slate-700 text-slate-100'
+                    ? 'bg-neutral-700 border-neutral-400 text-white'
+                    : 'bg-neutral-950 hover:bg-neutral-800 border-neutral-700 text-neutral-100'
                 }`}
               >
-                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Expand className="w-4 h-4 text-blue-400" />}
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Expand className="w-4 h-4 text-neutral-300" />}
                 {isFullscreen ? 'Salir de Pantalla Completa' : 'Pantalla Completa (Ocultar iconos)'}
               </button>
 
               {/* Switch between Animación and Solo Dibujo */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 space-y-2.5">
-                <span className="block text-xs font-semibold text-slate-300">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3.5 space-y-2.5">
+                <span className="block text-xs font-semibold text-neutral-300">
                   Modo de trabajo
                 </span>
                 <div className="grid grid-cols-2 gap-2">
@@ -1749,8 +1842,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     }}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 min-h-[42px] ${
                       !isDrawingOnly
-                        ? 'bg-blue-600/20 border-blue-500 text-white'
-                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                        ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                        : 'bg-neutral-900 border-neutral-800 text-neutral-400'
                     }`}
                   >
                     <Film className="w-3.5 h-3.5" /> Animación
@@ -1762,8 +1855,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     }}
                     className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 min-h-[42px] ${
                       isDrawingOnly
-                        ? 'bg-emerald-600/20 border-emerald-500 text-white'
-                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                        ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                        : 'bg-neutral-900 border-neutral-800 text-neutral-400'
                     }`}
                   >
                     <Pencil className="w-3.5 h-3.5" /> Solo Dibujo
@@ -1773,7 +1866,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
               <button
                 onClick={onResetView}
-                className="w-full py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
+                className="w-full py-3 bg-neutral-800 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
               >
                 <RefreshCw className="w-4 h-4" />
                 Restablecer posición, zoom y rotación
@@ -1785,10 +1878,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div>
-                  <span className="text-xs font-semibold text-slate-300 block">
+                  <span className="text-xs font-semibold text-neutral-300 block">
                     Capas del proyecto ({project.layers.length})
                   </span>
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[10px] text-neutral-400">
                     Arriba = al frente · Abajo = detrás (usa ↑↓ o arrastra)
                   </span>
                 </div>
@@ -1799,11 +1892,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClose();
                       onOpen3DStudio();
                     }}
-                    className="px-3 py-2 bg-indigo-600/25 hover:bg-indigo-600/35 border border-indigo-500/50 text-indigo-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                    className="px-3 py-2 bg-neutral-800/25 hover:bg-neutral-800/35 border border-neutral-500/50 text-neutral-200 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
                   >
                     <Box className="w-4 h-4" /> Ref. 3D
                   </button>
-                  <label className="px-3 py-2 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] cursor-pointer">
+                  <label className="px-3 py-2 bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/40 text-neutral-300 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] cursor-pointer">
                     <ImageIcon className="w-4 h-4" /> Importar Imagen
                     <input
                       type="file"
@@ -1818,12 +1911,66 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </label>
                   <button
                     onClick={onAddLayer}
-                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
+                    className="px-3.5 py-2 bg-neutral-700 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px]"
                   >
                     <Plus className="w-4 h-4" /> Nueva Capa
                   </button>
                 </div>
               </div>
+
+              {/* Quick Layer Merge / Duplicate / Clear / Flatten Bar */}
+              {(() => {
+                const activeIdx = project.layers.findIndex((l) => l.id === activeLayerId);
+                const canMergeUp = activeIdx >= 0 && activeIdx < project.layers.length - 1;
+                const canMergeDown = activeIdx > 0;
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 bg-neutral-950 border border-neutral-800 rounded-2xl p-2">
+                    <button
+                      type="button"
+                      disabled={!canMergeUp}
+                      onClick={() => onMergeLayerUp?.(false)}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-35 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
+                      title="Fusionar la capa activa con la capa superior"
+                    >
+                      <Merge className="w-3.5 h-3.5" /> Unir Arriba
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canMergeDown}
+                      onClick={() => onMergeLayerDown?.(false)}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-35 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
+                      title="Fusionar la capa activa con la capa inferior"
+                    >
+                      <Merge className="w-3.5 h-3.5 rotate-180" /> Unir Abajo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateLayer?.(activeLayerId)}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
+                      title="Duplicar capa activa"
+                    >
+                      <CopyPlus className="w-3.5 h-3.5" /> Duplicar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onClearLayer?.(activeLayerId, false)}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
+                      title="Limpiar trazos de la capa activa"
+                    >
+                      <Eraser className="w-3.5 h-3.5" /> Limpiar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={project.layers.length < 2}
+                      onClick={() => onFlattenLayers?.(false)}
+                      className="col-span-2 sm:col-span-1 px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-35 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
+                      title="Aplanar capas visibles en este fotograma"
+                    >
+                      <Layers className="w-3.5 h-3.5" /> Aplanar
+                    </button>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-2.5">
                 {[...project.layers].reverse().map((layer: LayerMeta, revIdx) => {
@@ -1859,18 +2006,18 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClick={() => onSelectLayer(layer.id)}
                       className={`p-3 rounded-2xl border transition-all cursor-pointer space-y-2.5 ${
                         isDragTarget
-                          ? 'bg-cyan-600/20 border-cyan-400 ring-1 ring-cyan-400/50'
+                          ? 'bg-neutral-800/20 border-neutral-400 ring-1 ring-neutral-400/50'
                           : isActive
-                          ? 'bg-blue-600/15 border-blue-500/60'
-                          : 'bg-slate-950 border-slate-800'
+                          ? 'bg-neutral-800/15 border-neutral-500/60'
+                          : 'bg-neutral-950 border-neutral-800'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           {project.layers.length > 1 && (
-                            <GripVertical className="w-4 h-4 text-slate-600 shrink-0 cursor-grab" />
+                            <GripVertical className="w-4 h-4 text-neutral-600 shrink-0 cursor-grab" />
                           )}
-                          <Layers className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-400' : 'text-slate-500'}`} />
+                          <Layers className={`w-4 h-4 shrink-0 ${isActive ? 'text-neutral-300' : 'text-neutral-500'}`} />
                           {editingLayerId === layer.id ? (
                             <input
                               type="text"
@@ -1894,12 +2041,12 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                 }
                                 setEditingLayerId(null);
                               }}
-                              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-blue-500 text-xs font-semibold text-white outline-none w-32"
+                              className="px-2 py-0.5 rounded-lg bg-neutral-900 border border-neutral-500 text-xs font-semibold text-white outline-none w-32"
                             />
                           ) : (
                             <span className="text-sm font-semibold text-white truncate">{layer.name}</span>
                           )}
-                          <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-300 shrink-0">
+                          <span className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] font-mono text-neutral-300 shrink-0">
                             {project.layers.length > 1
                               ? isTop
                                 ? 'Frente'
@@ -1909,17 +2056,51 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               : 'Única'}
                           </span>
                           {layer.liveEffects && (
-                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/50 text-[10px] font-bold text-cyan-300 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-neutral-800/20 border border-neutral-400/50 text-[10px] font-bold text-neutral-300 shrink-0">
                               FX VIVO
                             </span>
                           )}
                           {layer.liveTransform?.motionLoop?.enabled && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-bold text-emerald-300 shrink-0">
+                            <span className="px-1.5 py-0.5 rounded bg-neutral-800/20 border border-neutral-400/50 text-[10px] font-bold text-neutral-300 shrink-0">
                               MOV VIVO
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                          {onToggleLayerAlphaLock && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleLayerAlphaLock(layer.id);
+                              }}
+                              className={`p-2 rounded-xl border text-[11px] font-bold min-h-[38px] min-w-[36px] flex items-center justify-center ${
+                                layer.alphaLock
+                                  ? 'bg-neutral-700 text-white border-neutral-400'
+                                  : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-300'
+                              }`}
+                              title="Bloqueo Alfa (pintar solo sobre lo ya dibujado)"
+                            >
+                              α
+                            </button>
+                          )}
+                          {onToggleLayerLocked && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onToggleLayerLocked(layer.id);
+                              }}
+                              className={`p-2 rounded-xl border min-h-[38px] min-w-[36px] flex items-center justify-center ${
+                                layer.locked
+                                  ? 'bg-neutral-700 text-white border-neutral-400'
+                                  : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-300'
+                              }`}
+                              title={layer.locked ? 'Desbloquear capa' : 'Bloquear capa contra cambios'}
+                            >
+                              {layer.locked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
                           {project.layers.length > 1 && onMoveLayer && (
                             <>
                               <button
@@ -1928,7 +2109,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                   onMoveLayer(layer.id, 'up');
                                 }}
                                 disabled={isTop}
-                                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 disabled:opacity-30 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                                className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-30 min-h-[38px] min-w-[36px] flex items-center justify-center"
                                 title="Subir capa (poner delante)"
                               >
                                 <ArrowUp className="w-4 h-4" />
@@ -1939,7 +2120,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                   onMoveLayer(layer.id, 'down');
                                 }}
                                 disabled={isBottom}
-                                className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 disabled:opacity-30 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                                className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-30 min-h-[38px] min-w-[36px] flex items-center justify-center"
                                 title="Bajar capa (poner detrás)"
                               >
                                 <ArrowDown className="w-4 h-4" />
@@ -1953,7 +2134,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                 setEditingLayerId(layer.id);
                                 setEditingLayerName(layer.name);
                               }}
-                              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white min-h-[38px] min-w-[36px] flex items-center justify-center"
+                              className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white min-h-[38px] min-w-[36px] flex items-center justify-center"
                               title="Renombrar capa"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
@@ -1966,7 +2147,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               onSelectTool('move-object');
                               onClose();
                             }}
-                            className="p-2 rounded-xl bg-slate-900 hover:bg-blue-600/25 text-cyan-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                            className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800/25 text-neutral-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
                             title="Mover / Rotar / Bucle en esta capa"
                           >
                             <Move className="w-4 h-4" />
@@ -1976,10 +2157,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               e.stopPropagation();
                               onToggleLayerVisible(layer.id);
                             }}
-                            className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                            className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
                             title="Mostrar u ocultar capa"
                           >
-                            {layer.visible ? <Eye className="w-4 h-4 text-blue-400" /> : <EyeOff className="w-4 h-4 text-slate-600" />}
+                            {layer.visible ? <Eye className="w-4 h-4 text-neutral-300" /> : <EyeOff className="w-4 h-4 text-neutral-600" />}
                           </button>
                           {project.layers.length > 1 && (
                             <button
@@ -1987,7 +2168,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                 e.stopPropagation();
                                 onDeleteLayer(layer.id);
                               }}
-                              className="p-2 rounded-xl bg-slate-900 hover:bg-red-600/20 text-slate-400 hover:text-red-400 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                              className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800/20 text-neutral-400 hover:text-neutral-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
                               title="Eliminar capa"
                             >
                               <Trash2 className="w-4 h-4" />
@@ -1996,8 +2177,30 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
-                        <span className="text-[11px] text-slate-400 shrink-0">Opacidad</span>
+                      <div className="flex items-center gap-2.5 flex-wrap" onClick={(e) => e.stopPropagation()}>
+                        {onChangeLayerBlendMode && (
+                          <select
+                            value={layer.blendMode || 'source-over'}
+                            onChange={(e) =>
+                              onChangeLayerBlendMode(layer.id, e.target.value as LayerBlendMode)
+                            }
+                            className="px-2 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-[11px] font-medium text-neutral-200 outline-none min-h-[32px]"
+                            title="Modo de fusión de capa"
+                          >
+                            <option value="source-over">Normal</option>
+                            <option value="multiply">Multiplicar</option>
+                            <option value="screen">Trama (Screen)</option>
+                            <option value="overlay">Superponer</option>
+                            <option value="darken">Oscurecer</option>
+                            <option value="lighten">Aclarar</option>
+                            <option value="color-dodge">Sobreexponer</option>
+                            <option value="color-burn">Subexponer</option>
+                            <option value="hard-light">Luz fuerte</option>
+                            <option value="soft-light">Luz suave</option>
+                            <option value="difference">Diferencia</option>
+                          </select>
+                        )}
+                        <span className="text-[11px] text-neutral-400 shrink-0">Opacidad</span>
                         <input
                           type="range"
                           min={0.1}
@@ -2006,12 +2209,64 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           value={layer.opacity}
                           onChange={(e) => onChangeLayerOpacity(layer.id, Number(e.target.value))}
                           onPointerUp={() => onCommitLayerOpacity && onCommitLayerOpacity()}
-                          className="flex-1 studio-slider"
+                          className="flex-1 min-w-[90px] studio-slider"
                         />
-                        <span className="text-[11px] font-mono tabular-nums text-slate-300 w-9 text-right">
+                        <span className="text-[11px] font-mono tabular-nums text-neutral-300 w-9 text-right">
                           {Math.round(layer.opacity * 100)}%
                         </span>
                       </div>
+
+                      {onUpdateLayerMeta && (
+                        <div className="flex items-center gap-2 flex-wrap pt-1 border-t border-neutral-800/70" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateLayerMeta(layer.id, {
+                                lineArtVisible: layer.lineArtVisible === false,
+                              })
+                            }
+                            className={`px-2 py-1 rounded-lg text-[10px] font-semibold border ${
+                              layer.lineArtVisible !== false
+                                ? 'bg-neutral-800 border-neutral-600 text-neutral-100'
+                                : 'bg-neutral-950 border-neutral-800 text-neutral-500'
+                            }`}
+                          >
+                            Line Art {layer.lineArtVisible !== false ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateLayerMeta(layer.id, {
+                                colorArtVisible: layer.colorArtVisible === false,
+                              })
+                            }
+                            className={`px-2 py-1 rounded-lg text-[10px] font-semibold border ${
+                              layer.colorArtVisible !== false
+                                ? 'bg-neutral-800 border-neutral-600 text-neutral-100'
+                                : 'bg-neutral-950 border-neutral-800 text-neutral-500'
+                            }`}
+                          >
+                            Color Art {layer.colorArtVisible !== false ? 'ON' : 'OFF'}
+                          </button>
+                          <div className="flex items-center gap-1.5 ml-auto">
+                            <span className="text-[10px] text-neutral-400 font-mono">Z3D</span>
+                            <input
+                              type="range"
+                              min={-300}
+                              max={300}
+                              step={20}
+                              value={layer.zDepth ?? 0}
+                              onChange={(e) =>
+                                onUpdateLayerMeta(layer.id, { zDepth: Number(e.target.value) })
+                              }
+                              className="w-20 studio-slider"
+                            />
+                            <span className="text-[10px] font-mono text-neutral-300 w-9 text-right">
+                              {layer.zDepth ?? 0}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -2025,7 +2280,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 <button
                   onClick={onTogglePlay}
                   className={`py-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] ${
-                    isPlaying ? 'bg-amber-600 text-white' : 'bg-blue-600 text-white'
+                    isPlaying ? 'bg-neutral-700 text-white' : 'bg-neutral-700 text-white'
                   }`}
                 >
                   {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
@@ -2035,8 +2290,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   onClick={onToggleOnionSkin}
                   className={`py-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] ${
                     onionSkin
-                      ? 'bg-blue-600/20 border-blue-500 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-400'
+                      ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                      : 'bg-neutral-950 border-neutral-800 text-neutral-400'
                   }`}
                 >
                   <Check className={`w-4 h-4 ${onionSkin ? 'opacity-100' : 'opacity-0'}`} />
@@ -2046,29 +2301,42 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-2">Velocidad (FPS)</label>
-                  <div className="flex gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-xs font-semibold text-neutral-300">Velocidad (FPS)</label>
+                    <span className="text-[11px] font-mono tabular-nums text-neutral-300">{project.fps} FPS</span>
+                  </div>
+                  <div className="flex gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
                     {[8, 12, 24, 30].map((val) => (
                       <button
                         key={val}
                         onClick={() => onChangeFps(val)}
                         className={`flex-1 py-2 rounded-lg text-xs font-mono tabular-nums font-medium min-h-[38px] ${
-                          project.fps === val ? 'bg-blue-600 text-white' : 'text-slate-400'
+                          project.fps === val ? 'bg-neutral-700 text-white' : 'text-neutral-400'
                         }`}
                       >
                         {val}
                       </button>
                     ))}
                   </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={60}
+                    step={1}
+                    value={project.fps}
+                    onChange={(e) => onChangeFps(Number(e.target.value))}
+                    className="w-full studio-slider mt-2"
+                    title="Velocidad personalizada (1 a 60 FPS)"
+                  />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-2">Repetición</label>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-2">Repetición</label>
                   <button
                     onClick={onToggleLoop}
                     className={`w-full py-2.5 rounded-xl border text-xs font-semibold min-h-[46px] ${
                       isLooping
-                        ? 'bg-blue-600/20 border-blue-500 text-white'
-                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                        ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                        : 'bg-neutral-950 border-neutral-800 text-neutral-400'
                     }`}
                   >
                     {isLooping ? 'Bucle Activado' : 'Una vez'}
@@ -2077,68 +2345,68 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Pro Onion Skin Config (Mesa de Luz Profesional) */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-white">
                     Papel Cebolla Pro (Mesa de Luz)
                   </span>
-                  <span className="text-[11px] font-mono text-blue-400">
+                  <span className="text-[11px] font-mono text-neutral-300">
                     -{onionSkinConfig.prevCount} / +{onionSkinConfig.nextCount} fot.
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1 text-slate-300">
+                    <div className="flex items-center justify-between text-[11px] mb-1 text-neutral-300">
                       <span>Anteriores</span>
                       <input
                         type="color"
                         value={onionSkinConfig.prevColor}
                         onChange={(e) => onUpdateOnionSkinConfig({ prevColor: e.target.value })}
-                        className="w-5 h-5 rounded cursor-pointer bg-transparent border border-slate-700"
+                        className="w-5 h-5 rounded cursor-pointer bg-transparent border border-neutral-700"
                         title="Color de fotogramas anteriores"
                       />
                     </div>
-                    <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-                      {([1, 2, 3] as const).map((n) => (
+                    <div className="flex gap-1 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
+                      {[0, 1, 2, 3, 4, 5].map((n) => (
                         <button
                           key={n}
                           type="button"
                           onClick={() => onUpdateOnionSkinConfig({ prevCount: n })}
                           className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-semibold ${
                             onionSkinConfig.prevCount === n
-                              ? 'bg-blue-600 text-white'
-                              : 'text-slate-400'
+                              ? 'bg-neutral-700 text-white'
+                              : 'text-neutral-400'
                           }`}
                         >
-                          -{n}
+                          {n === 0 ? '0' : `-${n}`}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div>
-                    <div className="flex items-center justify-between text-[11px] mb-1 text-slate-300">
+                    <div className="flex items-center justify-between text-[11px] mb-1 text-neutral-300">
                       <span>Siguientes</span>
                       <input
                         type="color"
                         value={onionSkinConfig.nextColor}
                         onChange={(e) => onUpdateOnionSkinConfig({ nextColor: e.target.value })}
-                        className="w-5 h-5 rounded cursor-pointer bg-transparent border border-slate-700"
+                        className="w-5 h-5 rounded cursor-pointer bg-transparent border border-neutral-700"
                         title="Color de fotogramas siguientes"
                       />
                     </div>
-                    <div className="flex gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-                      {([1, 2, 3] as const).map((n) => (
+                    <div className="flex gap-1 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
+                      {[0, 1, 2, 3, 4, 5].map((n) => (
                         <button
                           key={n}
                           type="button"
                           onClick={() => onUpdateOnionSkinConfig({ nextCount: n })}
                           className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-semibold ${
                             onionSkinConfig.nextCount === n
-                              ? 'bg-pink-600 text-white'
-                              : 'text-slate-400'
+                              ? 'bg-neutral-700 text-white'
+                              : 'text-neutral-400'
                           }`}
                         >
-                          +{n}
+                          {n === 0 ? '0' : `+${n}`}
                         </button>
                       ))}
                     </div>
@@ -2146,8 +2414,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Opacidad base</span>
-                    <span className="font-mono text-blue-400">
+                    <span className="text-neutral-300">Opacidad base</span>
+                    <span className="font-mono text-neutral-300">
                       {Math.round(onionSkinConfig.opacity * 100)}%
                     </span>
                   </div>
@@ -2164,7 +2432,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Exposure / On 2s & On 3s Hold Controls */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-white">
                     Exposición Clásica (X-Sheet: En 2s / En 3s)
@@ -2174,14 +2442,14 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   <button
                     type="button"
                     onClick={() => onHoldDuplicateFrame(2)}
-                    className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold min-h-[40px]"
+                    className="py-2.5 px-3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-xs font-semibold min-h-[40px]"
                   >
                     Exponer en 2s (+1 copia)
                   </button>
                   <button
                     type="button"
                     onClick={() => onHoldDuplicateFrame(3)}
-                    className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-xs font-semibold min-h-[40px]"
+                    className="py-2.5 px-3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-xs font-semibold min-h-[40px]"
                   >
                     Exponer en 3s (+2 copias)
                   </button>
@@ -2189,10 +2457,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Audio & Animation Sync */}
-              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-white flex items-center gap-2">
-                    <Music className="w-4 h-4 text-emerald-400" />
+                    <Music className="w-4 h-4 text-neutral-300" />
                     Audio y Sincronización
                   </span>
                   {project.audio && (
@@ -2201,8 +2469,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClick={() => onUpdateAudio({ syncToAudio: !project.audio?.syncToAudio })}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
                         project.audio.syncToAudio
-                          ? 'bg-emerald-600/25 border-emerald-500/60 text-emerald-300'
-                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                          ? 'bg-neutral-800/25 border-neutral-500/60 text-neutral-300'
+                          : 'bg-neutral-900 border-neutral-700 text-neutral-400'
                       }`}
                     >
                       {project.audio.syncToAudio ? 'Sincronizado' : 'Libre'}
@@ -2211,7 +2479,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
 
                 {!project.audio ? (
-                  <label className="w-full py-3 px-4 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/50 text-emerald-200 rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 min-h-[44px]">
+                  <label className="w-full py-3 px-4 bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/50 text-neutral-200 rounded-xl text-xs font-semibold cursor-pointer flex items-center justify-center gap-2 min-h-[44px]">
                     <Plus className="w-4 h-4" />
                     Añadir Audio (.mp3 / .wav / .ogg) y Ajustar
                     <input
@@ -2228,19 +2496,19 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 ) : (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-semibold text-emerald-300 truncate">{project.audio.name}</span>
-                      <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                      <span className="font-semibold text-neutral-300 truncate">{project.audio.name}</span>
+                      <span className="font-mono text-[11px] text-neutral-400 shrink-0">
                         Audio {project.audio.duration.toFixed(1)}s · Anim {(project.frames.length / Math.max(1, project.fps)).toFixed(1)}s
                       </span>
                     </div>
 
                     {/* Waveform preview */}
-                    <div className="h-9 bg-slate-900 border border-slate-800 rounded-xl px-2 flex items-center gap-[2px] overflow-hidden">
+                    <div className="h-9 bg-neutral-900 border border-neutral-800 rounded-xl px-2 flex items-center gap-[2px] overflow-hidden">
                       {(project.audio.peaks.length > 0 ? project.audio.peaks : [0.3, 0.6, 0.4, 0.8]).slice(0, 72).map((p, i) => (
                         <div
                           key={i}
                           style={{ height: `${Math.max(14, Math.round(p * 100))}%` }}
-                          className="flex-1 bg-emerald-400/75 rounded-full min-w-[2px]"
+                          className="flex-1 bg-neutral-700/75 rounded-full min-w-[2px]"
                         />
                       ))}
                     </div>
@@ -2248,10 +2516,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-300 flex items-center gap-1">
-                            <Volume2 className="w-3 h-3 text-emerald-400" /> Volumen
+                          <span className="text-neutral-300 flex items-center gap-1">
+                            <Volume2 className="w-3 h-3 text-neutral-300" /> Volumen
                           </span>
-                          <span className="font-mono text-emerald-400">{Math.round(project.audio.volume * 100)}%</span>
+                          <span className="font-mono text-neutral-300">{Math.round(project.audio.volume * 100)}%</span>
                         </div>
                         <input
                           type="range"
@@ -2265,8 +2533,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       </div>
                       <div>
                         <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-slate-300">Inicio audio</span>
-                          <span className="font-mono text-emerald-400">{project.audio.offsetSeconds.toFixed(1)}s</span>
+                          <span className="text-neutral-300">Inicio audio</span>
+                          <span className="font-mono text-neutral-300">{project.audio.offsetSeconds.toFixed(1)}s</span>
                         </div>
                         <input
                           type="range"
@@ -2284,21 +2552,21 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       <button
                         type="button"
                         onClick={onFitFramesToAudio}
-                        className="flex-1 py-2 px-3 bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/50 text-blue-200 rounded-xl text-[11px] font-semibold min-h-[38px]"
+                        className="flex-1 py-2 px-3 bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/50 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[38px]"
                       >
                         Ajustar Fotogramas al Audio
                       </button>
                       <button
                         type="button"
                         onClick={onFitFpsToAudio}
-                        className="flex-1 py-2 px-3 bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/50 text-indigo-200 rounded-xl text-[11px] font-semibold min-h-[38px]"
+                        className="flex-1 py-2 px-3 bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/50 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[38px]"
                       >
                         Ajustar FPS al Audio
                       </button>
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <label className="flex-1 py-2 px-3 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 rounded-xl text-[11px] font-semibold cursor-pointer text-center min-h-[38px] flex items-center justify-center">
+                      <label className="flex-1 py-2 px-3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 rounded-xl text-[11px] font-semibold cursor-pointer text-center min-h-[38px] flex items-center justify-center">
                         Cambiar Audio
                         <input
                           type="file"
@@ -2314,7 +2582,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       <button
                         type="button"
                         onClick={onRemoveAudio}
-                        className="py-2 px-3 bg-slate-900 hover:bg-red-600/20 border border-slate-800 text-red-400 rounded-xl text-[11px] font-semibold min-h-[38px]"
+                        className="py-2 px-3 bg-neutral-900 hover:bg-neutral-800/20 border border-neutral-800 text-neutral-300 rounded-xl text-[11px] font-semibold min-h-[38px]"
                         title="Quitar audio"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -2326,17 +2594,17 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-300">Fotogramas</span>
+                  <span className="text-xs font-semibold text-neutral-300">Fotogramas</span>
                   <div className="flex gap-2">
                     <button
                       onClick={onAddFrame}
-                      className="px-3 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold flex items-center gap-1 min-h-[38px]"
+                      className="px-3 py-2 bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1 min-h-[38px]"
                     >
                       <Plus className="w-3.5 h-3.5" /> Nuevo
                     </button>
                     <button
                       onClick={onDuplicateFrame}
-                      className="px-3 py-2 bg-slate-800 text-slate-200 rounded-xl text-xs font-semibold flex items-center gap-1 min-h-[38px]"
+                      className="px-3 py-2 bg-neutral-800 text-neutral-200 rounded-xl text-xs font-semibold flex items-center gap-1 min-h-[38px]"
                     >
                       <Copy className="w-3.5 h-3.5" /> Duplicar
                     </button>
@@ -2350,12 +2618,12 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClick={() => onSelectFrame(idx)}
                       className={`h-16 rounded-xl border-2 flex flex-col items-center justify-center transition-all ${
                         currentFrameIndex === idx
-                          ? 'border-blue-500 bg-blue-600/20 text-white'
-                          : 'border-slate-800 bg-slate-950 text-slate-400'
+                          ? 'border-neutral-500 bg-neutral-800/20 text-white'
+                          : 'border-neutral-800 bg-neutral-950 text-neutral-400'
                       }`}
                     >
                       <span className="text-xs font-bold font-mono tabular-nums">#{idx + 1}</span>
-                      <span className="text-[10px] text-slate-500 mt-0.5">{f.elements.length} trazos</span>
+                      <span className="text-[10px] text-neutral-500 mt-0.5">{f.elements.length} trazos</span>
                     </button>
                   ))}
                 </div>
@@ -2363,17 +2631,352 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 <div className="flex gap-2 pt-2">
                   <button
                     onClick={onClearFrame}
-                    className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold min-h-[42px]"
+                    className="flex-1 py-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 rounded-xl text-xs font-semibold min-h-[42px]"
                   >
                     Limpiar fotograma actual
                   </button>
                   <button
                     onClick={onDeleteFrame}
                     disabled={project.frames.length <= 1}
-                    className="px-4 py-2.5 bg-slate-800 hover:bg-red-600/20 text-red-400 rounded-xl text-xs font-semibold disabled:opacity-40 min-h-[42px]"
+                    className="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-800/20 text-neutral-300 rounded-xl text-xs font-semibold disabled:opacity-40 min-h-[42px]"
                   >
                     Eliminar fotograma
                   </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'ajustes' && (
+            <div className="space-y-4">
+              {/* Project Name & Canvas Resize */}
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Sliders className="w-4 h-4 text-neutral-300" />
+                  <span>Proyecto y Lienzo</span>
+                </div>
+
+                {onRenameProject && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={projectNameDraft}
+                      onChange={(e) => setProjectNameDraft(e.target.value)}
+                      placeholder="Nombre del proyecto"
+                      className="flex-1 bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-xs text-white outline-none min-h-[40px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (projectNameDraft.trim()) onRenameProject(projectNameDraft.trim());
+                      }}
+                      className="px-3 py-2 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[40px]"
+                    >
+                      Renombrar
+                    </button>
+                  </div>
+                )}
+
+                {onResizeCanvas && (
+                  <div className="space-y-2 border-t border-neutral-800 pt-3">
+                    <span className="block text-[11px] font-semibold text-neutral-300">
+                      Redimensionar lienzo en vivo (px)
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <input
+                        type="number"
+                        min={256}
+                        max={4096}
+                        step={16}
+                        value={resizeW}
+                        onChange={(e) => setResizeW(Math.max(256, Math.min(4096, Number(e.target.value) || 256)))}
+                        className="w-24 bg-neutral-900 border border-neutral-700 rounded-xl px-2.5 py-2 text-xs font-mono tabular-nums text-white outline-none min-h-[40px]"
+                      />
+                      <span className="text-xs text-neutral-400">×</span>
+                      <input
+                        type="number"
+                        min={256}
+                        max={4096}
+                        step={16}
+                        value={resizeH}
+                        onChange={(e) => setResizeH(Math.max(256, Math.min(4096, Number(e.target.value) || 256)))}
+                        className="w-24 bg-neutral-900 border border-neutral-700 rounded-xl px-2.5 py-2 text-xs font-mono tabular-nums text-white outline-none min-h-[40px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const w = resizeH;
+                          const h = resizeW;
+                          setResizeW(w);
+                          setResizeH(h);
+                        }}
+                        className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 min-h-[40px] min-w-[40px] flex items-center justify-center"
+                        title="Invertir horizontal / vertical"
+                      >
+                        <ArrowLeftRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onResizeCanvas(resizeW, resizeH)}
+                        className="px-3 py-2 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[40px]"
+                      >
+                        Aplicar tamaño
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {onUpdateGridConfig && (
+                  <div className="space-y-3 border-t border-neutral-800 pt-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-semibold text-white block">Fondo Transparente (Ajedrez)</span>
+                        <span className="text-[10px] text-neutral-400">Muestra cuadrícula alfa y exporta PNG con transparencia</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextTransparent = !(project.paperCheckerboard || project.paperColor === 'transparent');
+                          onUpdateGridConfig({ paperCheckerboard: nextTransparent });
+                          if (nextTransparent) onChangePaperColor('transparent');
+                          else if (project.paperColor === 'transparent') onChangePaperColor('#ffffff');
+                        }}
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-semibold min-h-[38px] ${
+                          project.paperCheckerboard || project.paperColor === 'transparent'
+                            ? 'bg-neutral-700 text-white border-neutral-400'
+                            : 'bg-neutral-900 text-neutral-300 border-neutral-700'
+                        }`}
+                      >
+                        {project.paperCheckerboard || project.paperColor === 'transparent' ? 'Activo' : 'Inactivo'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-neutral-200">Cuadrícula visible e imán</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={onToggleGrid}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold min-h-[36px] ${
+                            showGrid
+                              ? 'bg-neutral-700 text-white border-neutral-400'
+                              : 'bg-neutral-900 text-neutral-300 border-neutral-700'
+                          }`}
+                        >
+                          {showGrid ? 'Rejilla ON' : 'Rejilla OFF'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateGridConfig({ snapToGrid: !project.snapToGrid })}
+                          className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold min-h-[36px] ${
+                            project.snapToGrid
+                              ? 'bg-neutral-700 text-white border-neutral-400'
+                              : 'bg-neutral-900 text-neutral-300 border-neutral-700'
+                          }`}
+                        >
+                          {project.snapToGrid ? 'Imán ON' : 'Imán OFF'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <div className="flex justify-between text-[11px] mb-1">
+                          <span className="text-neutral-300">Tamaño celda</span>
+                          <span className="font-mono tabular-nums text-neutral-300">{project.gridSize || 40} px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={8}
+                          max={128}
+                          step={4}
+                          value={project.gridSize || 40}
+                          onChange={(e) => onUpdateGridConfig({ gridSize: Number(e.target.value) })}
+                          className="w-full studio-slider"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-[11px] mb-1">
+                          <span className="text-neutral-300">Opacidad rejilla</span>
+                          <span className="font-mono tabular-nums text-neutral-300">
+                            {Math.round((project.gridOpacity ?? 0.25) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={0.7}
+                          step={0.05}
+                          value={project.gridOpacity ?? 0.25}
+                          onChange={(e) => onUpdateGridConfig({ gridOpacity: Number(e.target.value) })}
+                          className="w-full studio-slider"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Touch, Stylus & Gesture Controls */}
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                  <Shield className="w-4 h-4 text-neutral-300" />
+                  <span>Gestos Táctiles, Lápiz y Precisión</span>
+                </div>
+                {[
+                  {
+                    key: 'palmRejection' as const,
+                    label: 'Rechazo de palma (Solo Stylus / Ratón)',
+                    desc: 'Evita trazos accidentales con 1 dedo; conserva zoom con 2 dedos',
+                  },
+                  {
+                    key: 'twoFingerUndo' as const,
+                    label: 'Toque con 2 dedos para Deshacer',
+                    desc: 'Golpe rápido con dos dedos sobre el lienzo',
+                  },
+                  {
+                    key: 'threeFingerRedo' as const,
+                    label: 'Toque con 3 dedos para Rehacer',
+                    desc: 'Golpe rápido con tres dedos sobre el lienzo',
+                  },
+                  {
+                    key: 'lockCanvasRotation' as const,
+                    label: 'Bloquear rotación al hacer zoom pellizco',
+                    desc: 'Mantiene el ángulo del lienzo fijo al pellizcar',
+                  },
+                  {
+                    key: 'velocityDynamics' as const,
+                    label: 'Dinámica de velocidad del trazo',
+                    desc: 'Adapta suavemente el flujo del pincel a la rapidez de la mano',
+                  },
+                ].map((item) => {
+                  const enabled = studioSettings[item.key];
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => onUpdateStudioSettings({ [item.key]: !enabled })}
+                      className="w-full p-2.5 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-between gap-3 text-left min-h-[48px]"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-neutral-200">{item.label}</div>
+                        <div className="text-[10px] text-neutral-400">{item.desc}</div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold shrink-0 ${
+                          enabled
+                            ? 'bg-neutral-700 text-white'
+                            : 'bg-neutral-800 text-neutral-400'
+                        }`}
+                      >
+                        {enabled ? 'ON' : 'OFF'}
+                      </span>
+                    </button>
+                  );
+                })}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="p-2.5 rounded-xl bg-neutral-900 border border-neutral-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-neutral-300 font-medium">Espaciado de trazo</span>
+                      <span className="font-mono text-neutral-100">
+                        {studioSettings.brushSpacing.toFixed(2)} px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={8}
+                      step={0.25}
+                      value={studioSettings.brushSpacing}
+                      onChange={(e) =>
+                        onUpdateStudioSettings({ brushSpacing: Number(e.target.value) })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-neutral-900 border border-neutral-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-neutral-300 font-medium">Sensibilidad de lápiz</span>
+                      <span className="font-mono text-neutral-100">
+                        {Math.round(studioSettings.pressureSensitivity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={studioSettings.pressureSensitivity}
+                      onChange={(e) =>
+                        onUpdateStudioSettings({ pressureSensitivity: Number(e.target.value) })
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Project JSON Backup Export / Import */}
+              {(onExportProjectJson || onImportProjectJson) && (
+                <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2.5">
+                  <span className="block text-xs font-semibold text-white">
+                    Respaldo Completo del Proyecto (.json)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {onExportProjectJson && (
+                      <button
+                        type="button"
+                        onClick={onExportProjectJson}
+                        className="py-2.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
+                      >
+                        <Download className="w-4 h-4" /> Guardar Copia .json
+                      </button>
+                    )}
+                    {onImportProjectJson && (
+                      <label className="py-2.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] cursor-pointer">
+                        <Upload className="w-4 h-4" /> Importar Copia .json
+                        <input
+                          type="file"
+                          accept=".json,application/json"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              onImportProjectJson(f);
+                              onClose();
+                            }
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Keyboard Shortcuts Cheat Sheet */}
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2">
+                <span className="block text-xs font-semibold text-white">Atajos de Teclado</span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
+                  {[
+                    ['B', 'Pincel'],
+                    ['E', 'Goma'],
+                    ['G', 'Relleno'],
+                    ['L', 'Lazo'],
+                    ['V', 'Transformar'],
+                    ['M', 'Mover Objeto'],
+                    ['R', 'Rotar 3D→2D'],
+                    ['H', 'Mano / Mover'],
+                    ['[ / ]', 'Tamaño - / +'],
+                    ['← / →', 'Frame - / +'],
+                    ['Espacio', 'Reproducir'],
+                    ['Ctrl+Z / Y', 'Deshacer / Rehacer'],
+                  ].map(([k, d]) => (
+                    <div key={k} className="flex items-center justify-between bg-neutral-900 border border-neutral-800 rounded-lg px-2 py-1.5">
+                      <span className="font-mono font-semibold text-neutral-200">{k}</span>
+                      <span className="text-neutral-400 truncate ml-2">{d}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
@@ -2387,14 +2990,14 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     <button
                       onClick={onExportWebM}
                       disabled={isExportingVideo}
-                      className="p-4 bg-blue-600 hover:bg-blue-500 text-white rounded-2xl text-left flex items-center justify-between transition-colors min-h-[60px] disabled:opacity-60"
+                      className="p-4 bg-neutral-700 hover:bg-neutral-700 text-white rounded-2xl text-left flex items-center justify-between transition-colors min-h-[60px] disabled:opacity-60"
                     >
                       <div>
                         <div className="text-sm font-bold flex items-center gap-2">
                           <Film className="w-4 h-4" />
                           {isExportingVideo ? 'Renderizando video...' : 'Exportar Video Animado (.webm)'}
                         </div>
-                        <div className="text-xs text-blue-100 mt-0.5">
+                        <div className="text-xs text-neutral-200 mt-0.5">
                           Descarga la secuencia completa a {project.fps} FPS
                         </div>
                       </div>
@@ -2403,15 +3006,15 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
                     <button
                       onClick={onExportSpriteSheet}
-                      className="p-4 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-white rounded-2xl text-left flex items-center justify-between transition-colors min-h-[60px]"
+                      className="p-4 bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-white rounded-2xl text-left flex items-center justify-between transition-colors min-h-[60px]"
                     >
                       <div>
                         <div className="text-sm font-semibold">Exportar Hoja de Sprites (.png)</div>
-                        <div className="text-xs text-slate-400 mt-0.5">
+                        <div className="text-xs text-neutral-400 mt-0.5">
                           Todos los {project.frames.length} fotogramas en una tira horizontal
                         </div>
                       </div>
-                      <Download className="w-5 h-5 text-slate-400 shrink-0" />
+                      <Download className="w-5 h-5 text-neutral-400 shrink-0" />
                     </button>
                   </>
                 )}
@@ -2420,31 +3023,31 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   onClick={onExportPng}
                   className={`p-4 rounded-2xl text-left flex items-center justify-between transition-colors min-h-[60px] ${
                     isDrawingOnly
-                      ? 'bg-blue-600 hover:bg-blue-500 text-white'
-                      : 'bg-slate-950 hover:bg-slate-800 border border-slate-800 text-white'
+                      ? 'bg-neutral-700 hover:bg-neutral-700 text-white'
+                      : 'bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-white'
                   }`}
                 >
                   <div>
                     <div className="text-sm font-semibold">
                       {isDrawingOnly ? 'Exportar Dibujo Completo (.png)' : 'Exportar Fotograma Actual (.png)'}
                     </div>
-                    <div className={`text-xs mt-0.5 ${isDrawingOnly ? 'text-blue-100' : 'text-slate-400'}`}>
+                    <div className={`text-xs mt-0.5 ${isDrawingOnly ? 'text-neutral-200' : 'text-neutral-400'}`}>
                       {isDrawingOnly
                         ? 'Imagen en alta resolución con todas las capas visibles'
                         : `Imagen individual del fotograma #${currentFrameIndex + 1}`}
                     </div>
                   </div>
-                  <Download className={`w-5 h-5 shrink-0 ${isDrawingOnly ? 'text-white' : 'text-slate-400'}`} />
+                  <Download className={`w-5 h-5 shrink-0 ${isDrawingOnly ? 'text-white' : 'text-neutral-400'}`} />
                 </button>
               </div>
 
-              <div className="border-t border-slate-800 pt-4">
+              <div className="border-t border-neutral-800 pt-4">
                 <button
                   onClick={() => {
                     onClose();
                     onGoHome();
                   }}
-                  className="w-full py-3.5 bg-slate-800 hover:bg-slate-700 text-white rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[48px]"
+                  className="w-full py-3.5 bg-neutral-800 hover:bg-neutral-700 text-white rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[48px]"
                 >
                   <Home className="w-4 h-4" />
                   Guardar y Volver al Inicio

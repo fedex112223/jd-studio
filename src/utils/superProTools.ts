@@ -774,12 +774,14 @@ export function mergeLayerDownInFrames(
       if (lowerEls.length > 0) {
         mCtx.save();
         mCtx.globalAlpha = lowerLayer.opacity;
+        mCtx.globalCompositeOperation = lowerLayer.blendMode || 'source-over';
         for (const el of lowerEls) drawElement(mCtx, el);
         mCtx.restore();
       }
       if (upperEls.length > 0) {
         mCtx.save();
         mCtx.globalAlpha = upperLayer.opacity;
+        mCtx.globalCompositeOperation = upperLayer.blendMode || 'source-over';
         for (const el of upperEls) drawElement(mCtx, el);
         mCtx.restore();
       }
@@ -795,7 +797,13 @@ export function mergeLayerDownInFrames(
   });
 
   if (frameIndex === 'all') {
-    const nextLayers = layers.filter((l) => l.id !== upperLayer.id);
+    const nextLayers = layers
+      .filter((l) => l.id !== upperLayer.id)
+      .map((l) =>
+        l.id === lowerLayer.id
+          ? { ...l, opacity: 1, blendMode: 'source-over' as const }
+          : l
+      );
     return { nextLayers, nextFrames, nextActiveLayerId: lowerLayer.id };
   }
 
@@ -804,6 +812,151 @@ export function mergeLayerDownInFrames(
     nextFrames,
     nextActiveLayerId: lowerLayer.id,
   };
+}
+
+export function mergeLayerUpInFrames(
+  width: number,
+  height: number,
+  layers: LayerMeta[],
+  frames: Frame[],
+  activeLayerId: string,
+  frameIndex: number | 'all'
+): { nextLayers: LayerMeta[]; nextFrames: Frame[]; nextActiveLayerId: string } | null {
+  const activeIdx = layers.findIndex((l) => l.id === activeLayerId);
+  if (activeIdx < 0 || activeIdx >= layers.length - 1) return null; // top layer cannot merge up
+  const lowerLayer = layers[activeIdx];
+  const upperLayer = layers[activeIdx + 1];
+
+  const targetIndices =
+    frameIndex === 'all' ? frames.map((_, idx) => idx) : [frameIndex];
+
+  const nextFrames = frames.map((f, fIdx) => {
+    if (!targetIndices.includes(fIdx)) return f;
+    const mergedCanvas = document.createElement('canvas');
+    mergedCanvas.width = width;
+    mergedCanvas.height = height;
+    const mCtx = mergedCanvas.getContext('2d');
+    if (mCtx) {
+      const lowerEls = f.elements.filter((el) => el.layerId === lowerLayer.id);
+      const upperEls = f.elements.filter((el) => el.layerId === upperLayer.id);
+      if (lowerEls.length > 0) {
+        mCtx.save();
+        mCtx.globalAlpha = lowerLayer.opacity;
+        mCtx.globalCompositeOperation = lowerLayer.blendMode || 'source-over';
+        for (const el of lowerEls) drawElement(mCtx, el);
+        mCtx.restore();
+      }
+      if (upperEls.length > 0) {
+        mCtx.save();
+        mCtx.globalAlpha = upperLayer.opacity;
+        mCtx.globalCompositeOperation = upperLayer.blendMode || 'source-over';
+        for (const el of upperEls) drawElement(mCtx, el);
+        mCtx.restore();
+      }
+    }
+    const others = f.elements.filter(
+      (el) => el.layerId !== lowerLayer.id && el.layerId !== upperLayer.id
+    );
+    const mergedEl = makeBitmapElement(upperLayer.id, 'merged-up', mergedCanvas);
+    return {
+      ...f,
+      elements: [...others, mergedEl],
+    };
+  });
+
+  if (frameIndex === 'all') {
+    const nextLayers = layers
+      .filter((l) => l.id !== lowerLayer.id)
+      .map((l) =>
+        l.id === upperLayer.id
+          ? { ...l, opacity: 1, blendMode: 'source-over' as const }
+          : l
+      );
+    return { nextLayers, nextFrames, nextActiveLayerId: upperLayer.id };
+  }
+
+  return {
+    nextLayers: layers,
+    nextFrames,
+    nextActiveLayerId: upperLayer.id,
+  };
+}
+
+export function duplicateLayerInFrames(
+  layers: LayerMeta[],
+  frames: Frame[],
+  activeLayerId: string
+): { nextLayers: LayerMeta[]; nextFrames: Frame[]; nextActiveLayerId: string } | null {
+  const activeIdx = layers.findIndex((l) => l.id === activeLayerId);
+  if (activeIdx < 0) return null;
+  const srcLayer = layers[activeIdx];
+  const newLayerId = `layer-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const copyMeta: LayerMeta = {
+    ...srcLayer,
+    id: newLayerId,
+    name: `${srcLayer.name} (Copia)`,
+    locked: false,
+  };
+  const nextLayers = [
+    ...layers.slice(0, activeIdx + 1),
+    copyMeta,
+    ...layers.slice(activeIdx + 1),
+  ];
+  const nextFrames = frames.map((f, fIdx) => {
+    const clonedEls = f.elements
+      .filter((el) => el.layerId === activeLayerId)
+      .map((el, eIdx) => ({
+        ...el,
+        id: `${el.id}-dup-${fIdx}-${eIdx}-${Date.now().toString(36)}`,
+        layerId: newLayerId,
+        points: el.points ? el.points.map((p) => ({ ...p })) : undefined,
+      }));
+    return {
+      ...f,
+      elements: [...f.elements, ...clonedEls],
+    };
+  });
+  return { nextLayers, nextFrames, nextActiveLayerId: newLayerId };
+}
+
+export function clearLayerInFrames(
+  frames: Frame[],
+  activeLayerId: string,
+  frameIndex: number | 'all'
+): Frame[] {
+  const targetIndices =
+    frameIndex === 'all' ? frames.map((_, idx) => idx) : [frameIndex];
+  return frames.map((f, fIdx) =>
+    targetIndices.includes(fIdx)
+      ? { ...f, elements: f.elements.filter((el) => el.layerId !== activeLayerId) }
+      : f
+  );
+}
+
+export function bakeElementsWithAlphaLock(
+  width: number,
+  height: number,
+  layerId: string,
+  existingLayerEls: CanvasElement[],
+  newElements: CanvasElement[]
+): CanvasElement | null {
+  if (existingLayerEls.length === 0) return null;
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+
+  for (const el of existingLayerEls) {
+    drawElement(ctx, el);
+  }
+  for (const el of newElements) {
+    ctx.save();
+    ctx.globalCompositeOperation = el.isEraser ? 'destination-out' : 'source-atop';
+    drawElement(ctx, { ...el, isEraser: false });
+    ctx.restore();
+  }
+  return makeBitmapElement(layerId, 'alock', c);
 }
 
 export function flattenVisibleLayersInFrames(

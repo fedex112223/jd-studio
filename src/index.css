@@ -23,7 +23,7 @@ input[type="range"].studio-slider {
 input[type="range"].studio-slider::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 9999px;
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(163, 163, 163, 0.25);
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb {
@@ -32,10 +32,16 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
   height: 20px;
   width: 20px;
   border-radius: 9999px;
-  background: #3b82f6;
-  border: 2px solid #ffffff;
+  background: #e5e5e5;
+  border: 2px solid #262626;
   margin-top: -7px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease, background-color 0.15s ease;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #ffffff;
 }
 
 @keyframes gearBackdropIn {
@@ -56,4 +62,29 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
     opacity: 1;
     transform: translateY(0) scale(1) rotate(0deg);
   }
+}
+
+@keyframes studioPopIn {
+  0% { transform: scale(0.92); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.studio-interactive {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.studio-interactive:hover {
+  transform: translateY(-1px) scale(1.03);
+}
+
+.studio-interactive:active {
+  transform: translateY(0) scale(0.95);
+}
+
+.studio-modal-backdrop {
+  animation: gearBackdropIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.studio-modal-content {
+  animation: gearPanelDeploy 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

@@ -642,9 +642,19 @@ export const GUIDE_CATALOG_ITEMS: GuideCatalogItem[] = [
     name: 'Fusionar Capas',
     category: 'rigging',
     categoryLabel: 'Lienzo y Capas',
-    summary: 'Combina la capa activa con la inferior o aplana todas las capas visibles de la escena.',
-    howToUse: 'Elige Fusionar Abajo o Aplanar Todo en la barra superior cuando ya terminaste el detalle.',
-    tip: 'Reduce el número de capas para aligerar la memoria de proyectos grandes.',
+    summary: 'Combina la capa activa con la superior o inferior, o aplana todas las capas visibles de la escena.',
+    howToUse: 'Elige Fusionar Arriba, Fusionar Abajo o Aplanar Todo cuando quieras consolidar capas.',
+    tip: 'Reduce el número de capas para aligerar la memoria y ordenar tu escena.',
+  },
+  {
+    id: 'rotate-3d-2d',
+    kind: 'tool',
+    name: 'Rotar 3D → 2D',
+    category: 'rigging',
+    categoryLabel: 'Deformación y Movimiento',
+    summary: 'Toma tu dibujo 2D y lo rota libremente en ejes 3D (Pitch X, Yaw Y, Roll Z) con perspectiva, extrusión 2.5D y sombreado.',
+    howToUse: 'Arrastra sobre el lienzo para girar en 3D o usa los controles y presiona Aplicar (1F) o Secuencia 3D.',
+    tip: 'Ideal para giros de cabeza, monedas, escudos, cartas o planos inclinados en perspectiva.',
   },
 
   // ===================== HERRAMIENTAS: COLOR Y ACABADOS =====================

@@ -52,20 +52,20 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-slate-900 border border-slate-800 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+        className="bg-neutral-900 border border-neutral-800 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="md:hidden w-10 h-1.5 bg-slate-700 rounded-full mx-auto mt-2.5" />
+        <div className="md:hidden w-10 h-1.5 bg-neutral-700 rounded-full mx-auto mt-2.5" />
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-neutral-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600/20 text-emerald-400 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-neutral-800/20 text-neutral-300 flex items-center justify-center shrink-0">
               <Package className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-white truncate">Biblioteca de Materiales</h3>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-neutral-400 truncate">
                 Guarda e inserta caras, ojos, bocas o cuerpos
               </p>
             </div>
@@ -73,7 +73,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
 
           <button
             onClick={onClose}
-            className="w-11 h-11 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 shrink-0"
+            className="w-11 h-11 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-neutral-300 shrink-0"
             title="Cerrar materiales"
           >
             <X className="w-5 h-5" />
@@ -84,14 +84,14 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
           {/* Save Current Drawing as Material */}
           <form
             onSubmit={handleSave}
-            className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3"
+            className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-200">
+              <span className="text-xs font-semibold text-neutral-200">
                 Guardar {selection ? 'selección actual' : 'capa actual'} como material
               </span>
               {saveFeedback && (
-                <span className="text-[11px] text-emerald-400 font-medium flex items-center gap-1">
+                <span className="text-[11px] text-neutral-300 font-medium flex items-center gap-1">
                   <Check className="w-3.5 h-3.5" /> {saveFeedback}
                 </span>
               )}
@@ -103,11 +103,11 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 placeholder="Ej: Ojos felices, Boca gritando..."
-                className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 min-h-[44px]"
+                className="flex-1 bg-neutral-900 border border-neutral-800 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-neutral-500 min-h-[44px]"
               />
               <button
                 type="submit"
-                className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[44px]"
+                className="px-4 py-2.5 bg-neutral-700 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[44px]"
               >
                 <Plus className="w-4 h-4" /> Guardar
               </button>
@@ -121,8 +121,8 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                   onClick={() => setNewCategory(cat)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 min-h-[36px] border transition-colors ${
                     newCategory === cat
-                      ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
-                      : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-neutral-800/20 border-neutral-500 text-neutral-300'
+                      : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-neutral-200'
                   }`}
                 >
                   {cat}
@@ -139,8 +139,8 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                 onClick={() => setFilterCategory(cat)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 min-h-[40px] border transition-colors ${
                   filterCategory === cat
-                    ? 'bg-blue-600 border-blue-500 text-white'
-                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                    ? 'bg-neutral-700 border-neutral-500 text-white'
+                    : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
                 }`}
               >
                 {cat}
@@ -150,7 +150,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
 
           {/* Materials Grid */}
           {filtered.length === 0 ? (
-            <div className="text-center py-10 bg-slate-950 border border-slate-800 rounded-2xl text-xs text-slate-400">
+            <div className="text-center py-10 bg-neutral-950 border border-neutral-800 rounded-2xl text-xs text-neutral-400">
               No hay materiales en esta categoría todavía. Dibuja algo y guárdalo arriba.
             </div>
           ) : (
@@ -162,9 +162,9 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                     onInsertMaterial(item);
                     onClose();
                   }}
-                  className="bg-slate-950 border border-slate-800 hover:border-blue-500 rounded-2xl p-2.5 flex flex-col gap-2 cursor-pointer transition-all group relative"
+                  className="bg-neutral-950 border border-neutral-800 hover:border-neutral-500 rounded-2xl p-2.5 flex flex-col gap-2 cursor-pointer transition-all group relative"
                 >
-                  <div className="aspect-square rounded-xl bg-white border border-slate-700/60 flex items-center justify-center p-2 overflow-hidden">
+                  <div className="aspect-square rounded-xl bg-white border border-neutral-700/60 flex items-center justify-center p-2 overflow-hidden">
                     <img
                       src={item.dataUrl}
                       alt={item.name}
@@ -176,7 +176,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                       <div className="text-xs font-semibold text-white truncate">
                         {item.name}
                       </div>
-                      <div className="text-[10px] text-slate-400">{item.category}</div>
+                      <div className="text-[10px] text-neutral-400">{item.category}</div>
                     </div>
                     <button
                       type="button"
@@ -184,7 +184,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                         e.stopPropagation();
                         onDeleteMaterial(item.id);
                       }}
-                      className="w-8 h-8 rounded-lg bg-slate-900 hover:bg-red-600/20 text-slate-400 hover:text-red-400 flex items-center justify-center shrink-0"
+                      className="w-8 h-8 rounded-lg bg-neutral-900 hover:bg-neutral-800/20 text-neutral-400 hover:text-neutral-300 flex items-center justify-center shrink-0"
                       title="Eliminar material"
                     >
                       <Trash2 className="w-3.5 h-3.5" />

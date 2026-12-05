@@ -3,12 +3,14 @@ import {
   BrushStyle,
   CanvasElement,
   ClipboardData,
+  CompositorNode,
   Frame,
   GuideOverlayType,
   LayerLiveTransform,
   LayerMeta,
   MotionPathMode,
   MotionPathShape,
+  MultiplaneCameraConfig,
   OnionSkinConfig,
   Point,
   Project,
@@ -98,6 +100,22 @@ import {
   SfxStampConfig,
   SplitWipeSession,
 } from './superProTools';
+import {
+  drawRotate3D2DOverlay,
+  renderRotate3D2DPreview,
+  Rotate3D2DSession,
+} from './rotate3dTo2d';
+import {
+  applyCompositorNodesToLayerCanvas,
+  computeMultiplaneLayerTransform,
+  CurveDeformerSession,
+  drawCurveDeformerOverlay,
+  drawEnvelopeDeformerOverlay,
+  drawPencilEditorOverlay,
+  EnvelopeDeformerSession,
+  renderCurveDeformerPreview,
+  renderEnvelopeDeformerPreview,
+} from './toonProTools';
 
 export interface ViewportTransform {
   pan: { x: number; y: number };
@@ -799,7 +817,8 @@ export function drawSmoothStroke(
   brushStyle: BrushStyle = 'gpen',
   isEraser = false,
   taperStart = 1,
-  taperEnd = 1
+  taperEnd = 1,
+  pointWidths?: number[]
 ) {
   if (points.length === 0) return;
 
@@ -921,12 +940,22 @@ export function drawSmoothStroke(
     cumDist.push(totalLen);
   }
 
-  const hasTaper = !isEraser && (taperStart < 0.99 || taperEnd < 0.99);
+  const hasCustomWidths = !isEraser && Boolean(pointWidths && pointWidths.length >= 2);
+  const hasTaper = !isEraser && (taperStart < 0.99 || taperEnd < 0.99 || hasCustomWidths);
   const startZone = Math.min(totalLen * 0.35, Math.max(20, strokeWidth * 5));
   const endZone = Math.min(totalLen * 0.38, Math.max(20, strokeWidth * 5.5));
 
   const getWidthAt = (idx: number): number => {
-    if (!hasTaper || totalLen < 2) return strokeWidth;
+    let baseW = strokeWidth;
+    if (hasCustomWidths && pointWidths && pointWidths.length >= 2) {
+      const ratio = sampled.length > 1 ? idx / (sampled.length - 1) : 0;
+      const fIdx = ratio * (pointWidths.length - 1);
+      const i0 = Math.floor(fIdx);
+      const i1 = Math.min(pointWidths.length - 1, i0 + 1);
+      const frac = fIdx - i0;
+      baseW = pointWidths[i0] + (pointWidths[i1] - pointWidths[i0]) * frac;
+    }
+    if (!hasTaper || totalLen < 2) return Math.max(0.8, baseW);
     const s = cumDist[idx];
     let mult = 1;
     if (taperStart < 1 && s < startZone) {
@@ -938,7 +967,7 @@ export function drawSmoothStroke(
       const k = smoothstep(rem / Math.max(1, endZone));
       mult *= taperEnd + (1 - taperEnd) * k;
     }
-    return Math.max(0.8, strokeWidth * mult);
+    return Math.max(0.8, baseW * mult);
   };
 
   // Eraser or uniform crisp path
@@ -3371,7 +3400,38 @@ export function drawSmoothStroke(
   ctx.restore();
 }
 
-export function drawElement(ctx: CanvasRenderingContext2D, el: CanvasElement) {
+export function drawElement(
+  ctx: CanvasRenderingContext2D,
+  el: CanvasElement,
+  showInvisibleStrokes = false
+) {
+  if (el.isInvisibleStroke) {
+    if (!showInvisibleStrokes) return;
+    if (el.type === 'path' && el.points && el.points.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.globalAlpha = 0.82;
+      ctx.beginPath();
+      ctx.moveTo(el.points[0].x, el.points[0].y);
+      for (let i = 1; i < el.points.length; i++) {
+        ctx.lineTo(el.points[i].x, el.points[i].y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#38bdf8';
+      const first = el.points[0];
+      const last = el.points[el.points.length - 1];
+      ctx.beginPath();
+      ctx.arc(first.x, first.y, 3, 0, Math.PI * 2);
+      ctx.arc(last.x, last.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    return;
+  }
+
   if (el.type === 'path' && el.points) {
     drawSmoothStroke(
       ctx,
@@ -3382,7 +3442,8 @@ export function drawElement(ctx: CanvasRenderingContext2D, el: CanvasElement) {
       el.brushStyle || 'gpen',
       Boolean(el.isEraser),
       el.taperStart ?? 1,
-      el.taperEnd ?? 1
+      el.taperEnd ?? 1,
+      el.pointWidths
     );
     return;
   }
@@ -3621,16 +3682,39 @@ export function renderSingleFrameLayers(
   liquifyOverride?: LiquifySession | null,
   smudgeOverride?: SmudgeSession | null,
   cloneOverride?: CloneSession | null,
-    colorAdjustOverride?: ColorAdjustSession | null,
+  colorAdjustOverride?: ColorAdjustSession | null,
   celShadeOverride?: CelShadeSession | null,
   liveTimeSec = 0,
   liveFast = true,
   ephemeralElements?: CanvasElement[],
-  modernLayerOverride?: { layerId: string; canvas: HTMLCanvasElement } | null
+  modernLayerOverride?: { layerId: string; canvas: HTMLCanvasElement } | null,
+  rotate3D2DOverride?: Rotate3D2DSession | null,
+  curveDeformerOverride?: CurveDeformerSession | null,
+  envelopeDeformerOverride?: EnvelopeDeformerSession | null,
+  compositorNodes?: CompositorNode[],
+  multiplaneCamera?: MultiplaneCameraConfig | null,
+  showInvisibleStrokes = false
 ) {
   const scratch = getScratchCanvas(width, height);
   const sCtx = scratch.getContext('2d');
   if (!sCtx) return;
+
+  const filterAndOrderLayerElements = (layer: LayerMeta, list: CanvasElement[]) => {
+    const showLine = layer.lineArtVisible !== false;
+    const showColor = layer.colorArtVisible !== false;
+    const filtered = list.filter((el) => {
+      if (el.layerId !== layer.id) return false;
+      if (el.subLayer === 'color-art') return showColor;
+      if (el.subLayer === 'line-art') return showLine;
+      return true;
+    });
+    if (!filtered.some((el) => el.subLayer === 'color-art')) {
+      return filtered;
+    }
+    const colorArtEls = filtered.filter((el) => el.subLayer === 'color-art');
+    const restEls = filtered.filter((el) => el.subLayer !== 'color-art');
+    return [...colorArtEls, ...restEls];
+  };
 
   for (const layer of layers) {
     if (!layer.visible) continue;
@@ -3654,29 +3738,58 @@ export function renderSingleFrameLayers(
       if (meshWarpOverride.hadSelection && meshWarpOverride.selection) {
         const layerEls = elements.filter((el) => el.layerId === layer.id);
         for (const el of layerEls) {
-          drawElement(sCtx, el);
+          drawElement(sCtx, el, showInvisibleStrokes);
         }
         drawElement(sCtx, createEraseMaskElement(layer.id, meshWarpOverride.selection));
       }
       renderMeshWarpPreview(sCtx, meshWarpOverride);
+    } else if (curveDeformerOverride && curveDeformerOverride.layerId === layer.id) {
+      isDeformModal = true;
+      sCtx.clearRect(0, 0, width, height);
+      if (curveDeformerOverride.hadSelection && curveDeformerOverride.selection) {
+        const layerEls = elements.filter((el) => el.layerId === layer.id);
+        for (const el of layerEls) drawElement(sCtx, el, showInvisibleStrokes);
+        drawElement(sCtx, createEraseMaskElement(layer.id, curveDeformerOverride.selection));
+      }
+      renderCurveDeformerPreview(sCtx, curveDeformerOverride);
+    } else if (envelopeDeformerOverride && envelopeDeformerOverride.layerId === layer.id) {
+      isDeformModal = true;
+      sCtx.clearRect(0, 0, width, height);
+      if (envelopeDeformerOverride.hadSelection && envelopeDeformerOverride.selection) {
+        const layerEls = elements.filter((el) => el.layerId === layer.id);
+        for (const el of layerEls) drawElement(sCtx, el, showInvisibleStrokes);
+        drawElement(sCtx, createEraseMaskElement(layer.id, envelopeDeformerOverride.selection));
+      }
+      renderEnvelopeDeformerPreview(sCtx, envelopeDeformerOverride);
     } else if (transformOverride && transformOverride.layerId === layer.id) {
       isDeformModal = true;
       sCtx.clearRect(0, 0, width, height);
       if (transformOverride.hadSelection && transformOverride.selection) {
         const layerEls = elements.filter((el) => el.layerId === layer.id);
         for (const el of layerEls) {
-          drawElement(sCtx, el);
+          drawElement(sCtx, el, showInvisibleStrokes);
         }
         drawElement(sCtx, createEraseMaskElement(layer.id, transformOverride.selection));
       }
       renderTransformPreview(sCtx, transformOverride);
+    } else if (rotate3D2DOverride && rotate3D2DOverride.layerId === layer.id) {
+      isDeformModal = true;
+      sCtx.clearRect(0, 0, width, height);
+      if (rotate3D2DOverride.hadSelection && rotate3D2DOverride.selection) {
+        const layerEls = elements.filter((el) => el.layerId === layer.id);
+        for (const el of layerEls) {
+          drawElement(sCtx, el, showInvisibleStrokes);
+        }
+        drawElement(sCtx, createEraseMaskElement(layer.id, rotate3D2DOverride.selection));
+      }
+      renderRotate3D2DPreview(sCtx, rotate3D2DOverride);
     } else if (smartLightOverride && smartLightOverride.analysis.layerId === layer.id) {
       const a = smartLightOverride.analysis;
       sCtx.clearRect(0, 0, width, height);
       if (a.hadSelection && a.selection) {
         const layerEls = elements.filter((el) => el.layerId === layer.id);
         for (const el of layerEls) {
-          drawElement(sCtx, el);
+          drawElement(sCtx, el, showInvisibleStrokes);
         }
         drawElement(sCtx, createEraseMaskElement(layer.id, a.selection));
       }
@@ -3686,7 +3799,7 @@ export function renderSingleFrameLayers(
       if (effectsOverride.hadSelection && effectsOverride.selection) {
         const layerEls = elements.filter((el) => el.layerId === layer.id);
         for (const el of layerEls) {
-          drawElement(sCtx, el);
+          drawElement(sCtx, el, showInvisibleStrokes);
         }
         drawElement(
           sCtx,
@@ -3704,7 +3817,7 @@ export function renderSingleFrameLayers(
       sCtx.clearRect(0, 0, width, height);
       sCtx.drawImage(autoFillOverride.previewCanvas, 0, 0);
       for (const el of layerEls) {
-        drawElement(sCtx, el);
+        drawElement(sCtx, el, showInvisibleStrokes);
       }
     } else if (liquifyOverride && liquifyOverride.layerId === layer.id) {
       sCtx.clearRect(0, 0, width, height);
@@ -3725,9 +3838,9 @@ export function renderSingleFrameLayers(
       sCtx.clearRect(0, 0, width, height);
       sCtx.drawImage(modernLayerOverride.canvas, 0, 0);
     } else {
-      const layerEls = elements.filter((el) => el.layerId === layer.id);
+      const layerEls = filterAndOrderLayerElements(layer, elements);
       const ephemEls = ephemeralElements
-        ? ephemeralElements.filter((el) => el.layerId === layer.id)
+        ? filterAndOrderLayerElements(layer, ephemeralElements)
         : [];
       if (layerEls.length === 0 && ephemEls.length === 0) continue;
       layerElsForBounds = ephemEls.length > 0 ? [...layerEls, ...ephemEls] : layerEls;
@@ -3747,13 +3860,14 @@ export function renderSingleFrameLayers(
           sCtx.drawImage(liveOut.canvas, liveOut.paddedBounds.x, liveOut.paddedBounds.y);
         } else {
           for (const el of layerElsForBounds) {
-            drawElement(sCtx, el);
+            drawElement(sCtx, el, showInvisibleStrokes);
           }
         }
       } else {
-        // Fast committed-layer offscreen cache keyed by immutable elements array reference (WeakMap)
         const bSig = getLayerBitmapReadinessSig(layerEls);
-        const cacheKey = `${layer.id}:${width}x${height}`;
+        const cacheKey = `${layer.id}:${width}x${height}:${showInvisibleStrokes ? 1 : 0}:${
+          layer.lineArtVisible === false ? 0 : 1
+        }:${layer.colorArtVisible === false ? 0 : 1}`;
         let frameLayerMap = committedLayerCache.get(elements);
         const cached = frameLayerMap?.get(cacheKey);
         if (
@@ -3766,7 +3880,7 @@ export function renderSingleFrameLayers(
           sCtx.drawImage(cached.canvas, 0, 0);
         } else {
           for (const el of layerEls) {
-            drawElement(sCtx, el);
+            drawElement(sCtx, el, showInvisibleStrokes);
           }
           if (bSig !== null && layerEls.length > 0) {
             const cCanvas = document.createElement('canvas');
@@ -3789,9 +3903,28 @@ export function renderSingleFrameLayers(
           }
         }
         for (const el of ephemEls) {
-          drawElement(sCtx, el);
+          if (layer.alphaLock && layerEls.length > 0 && !el.isInvisibleStroke) {
+            sCtx.save();
+            sCtx.globalCompositeOperation = el.isEraser ? 'destination-out' : 'source-atop';
+            drawElement(sCtx, { ...el, isEraser: false }, showInvisibleStrokes);
+            sCtx.restore();
+          } else {
+            drawElement(sCtx, el, showInvisibleStrokes);
+          }
         }
       }
+    }
+
+    if (!tintColor && compositorNodes && compositorNodes.length > 0) {
+      applyCompositorNodesToLayerCanvas(
+        scratch,
+        layer.id,
+        width,
+        height,
+        layers,
+        elements,
+        compositorNodes
+      );
     }
 
     if (tintColor) {
@@ -3804,6 +3937,22 @@ export function renderSingleFrameLayers(
 
     targetCtx.save();
     targetCtx.globalAlpha = layer.opacity * extraAlpha;
+    if (!tintColor && layer.blendMode && layer.blendMode !== 'source-over') {
+      targetCtx.globalCompositeOperation = layer.blendMode;
+    }
+
+    if (!tintColor && multiplaneCamera && multiplaneCamera.enabled) {
+      const mp = computeMultiplaneLayerTransform(layer.zDepth ?? 0, multiplaneCamera);
+      targetCtx.translate(width / 2 + mp.offsetX, height / 2 + mp.offsetY);
+      targetCtx.scale(mp.scale, mp.scale);
+      targetCtx.translate(-width / 2, -height / 2);
+      if (mp.dofBlurPx > 0.4 && liveFast !== true) {
+        targetCtx.filter = `blur(${mp.dofBlurPx.toFixed(1)}px)`;
+      } else if (mp.dofBlurPx > 0.6) {
+        targetCtx.filter = `blur(${Math.min(8, mp.dofBlurPx).toFixed(1)}px)`;
+      }
+    }
+
     if (!isDeformModal && hasAnyActiveLayerTransform(layer.liveTransform)) {
       const elsForCenter = layerElsForBounds || elements.filter((el) => el.layerId === layer.id);
       const b = computeLayerElementsBounds(width, height, elsForCenter);
@@ -3816,6 +3965,7 @@ export function renderSingleFrameLayers(
       targetCtx.translate(-cx, -cy);
     }
     targetCtx.drawImage(scratch, 0, 0);
+    targetCtx.filter = 'none';
     targetCtx.restore();
   }
 }
@@ -3973,6 +4123,22 @@ export interface RenderOptions {
   motionSmearSession?: MotionSmearSession | null;
   sfxStampOverlay?: { cursor: Point; config: SfxStampConfig } | null;
   loopSeamConfig?: LoopSeamConfig | null;
+  rotate3D2DSession?: Rotate3D2DSession | null;
+  gridSize?: number;
+  gridOpacity?: number;
+  paperCheckerboard?: boolean;
+  curveDeformerSession?: CurveDeformerSession | null;
+  activeCurveHandle?: number | null;
+  envelopeDeformerSession?: EnvelopeDeformerSession | null;
+  activeEnvelopeHandle?: number | null;
+  pencilEditorTarget?: { element: CanvasElement; selectedNodeIdx: number | null } | null;
+  compositorNodes?: CompositorNode[];
+  multiplaneCamera?: MultiplaneCameraConfig | null;
+  showInvisibleStrokes?: boolean;
+  morphPreviewElements?: CanvasElement[] | null;
+  activeSubLayer?: 'line-art' | 'color-art';
+  isInvisibleStrokeActive?: boolean;
+  activeSwatchId?: string;
 }
 
 export function renderCompositeCanvas(
@@ -3983,7 +4149,7 @@ export function renderCompositeCanvas(
 ) {
   if (opts.cameraTransform) {
     ctx.save();
-    ctx.fillStyle = '#020617';
+    ctx.fillStyle = '#0c0c0e';
     ctx.fillRect(0, 0, width, height);
     ctx.restore();
 
@@ -3995,15 +4161,33 @@ export function renderCompositeCanvas(
   }
 
   ctx.save();
-  ctx.fillStyle = opts.paperColor || '#ffffff';
-  ctx.fillRect(0, 0, width, height);
+  if (opts.paperCheckerboard) {
+    const tile = 24;
+    ctx.fillStyle = '#e4e4e7';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#d4d4d8';
+    for (let y = 0; y < height; y += tile) {
+      for (let x = 0; x < width; x += tile) {
+        if (((x / tile + y / tile) | 0) % 2 === 1) {
+          ctx.fillRect(x, y, tile, tile);
+        }
+      }
+    }
+  } else if (opts.paperColor !== 'transparent') {
+    ctx.fillStyle = opts.paperColor || '#ffffff';
+    ctx.fillRect(0, 0, width, height);
+  }
   ctx.restore();
 
   if (opts.showGrid) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    const gOp = Math.max(0.06, Math.min(0.8, opts.gridOpacity ?? 0.24));
+    ctx.strokeStyle = `rgba(161, 161, 170, ${gOp})`;
     ctx.lineWidth = 1;
-    const step = Math.max(40, Math.round(Math.min(width, height) / 14));
+    const step = Math.max(
+      16,
+      Math.round(opts.gridSize ?? Math.max(40, Math.round(Math.min(width, height) / 14)))
+    );
     for (let x = step; x < width; x += step) {
       ctx.beginPath();
       ctx.moveTo(x, 0);
@@ -4023,16 +4207,17 @@ export function renderCompositeCanvas(
     const osc = opts.onionSkinConfig;
     const prevCount = osc?.prevCount ?? 1;
     const nextCount = osc?.nextCount ?? 1;
-    const prevColor = osc?.prevColor ?? '#3b82f6';
-    const nextColor = osc?.nextColor ?? '#ec4899';
+    const prevColor = osc?.colorMode === 'original' ? undefined : osc?.prevColor ?? '#3b82f6';
+    const nextColor = osc?.colorMode === 'original' ? undefined : osc?.nextColor ?? '#ec4899';
     const baseOpacity = osc?.opacity ?? 0.24;
+    const falloff = osc?.falloff ?? 0.58;
 
     for (let step = prevCount; step >= 1; step--) {
       const idx = opts.currentFrameIndex - step;
       if (idx >= 0) {
         const prevFrame = opts.frames[idx];
         if (prevFrame) {
-          const alpha = baseOpacity * Math.pow(0.58, step - 1);
+          const alpha = baseOpacity * Math.pow(falloff, step - 1);
           renderSingleFrameLayers(
             ctx,
             width,
@@ -4063,7 +4248,7 @@ export function renderCompositeCanvas(
       if (idx < opts.frames.length) {
         const nextFrame = opts.frames[idx];
         if (nextFrame) {
-          const alpha = baseOpacity * 0.72 * Math.pow(0.58, step - 1);
+          const alpha = baseOpacity * 0.72 * Math.pow(falloff, step - 1);
           renderSingleFrameLayers(
             ctx,
             width,
@@ -4145,6 +4330,9 @@ export function renderCompositeCanvas(
       taperStart: opts.activeStroke.taperStart,
       taperEnd: opts.activeStroke.taperEnd,
       isEraser: opts.activeStroke.isEraser,
+      subLayer: opts.activeSubLayer,
+      isInvisibleStroke: opts.isInvisibleStrokeActive,
+      swatchId: opts.activeSwatchId,
     });
   }
 
@@ -4166,6 +4354,7 @@ export function renderCompositeCanvas(
           taperStart: st.taperStart,
           taperEnd: st.taperEnd,
           isEraser: st.isEraser,
+          subLayer: opts.activeSubLayer,
         });
       }
     });
@@ -4222,8 +4411,26 @@ export function renderCompositeCanvas(
     opts.liveTimeSec ?? 0,
     opts.liveFast ?? true,
     ephemeralElements.length > 0 ? ephemeralElements : undefined,
-    opts.modernLayerOverride
+    opts.modernLayerOverride,
+    opts.rotate3D2DSession,
+    opts.curveDeformerSession,
+    opts.envelopeDeformerSession,
+    opts.compositorNodes,
+    opts.multiplaneCamera,
+    opts.showInvisibleStrokes ?? false
   );
+
+  if (opts.morphPreviewElements && opts.morphPreviewElements.length > 0) {
+    renderSingleFrameLayers(
+      ctx,
+      width,
+      height,
+      opts.layers,
+      opts.morphPreviewElements,
+      '#38bdf8',
+      0.45
+    );
+  }
 
   // Move Object Overlay (Mover Objeto + Bucle en Tiempo Real)
   if (opts.moveObjectOverlay) {
@@ -4319,6 +4526,38 @@ export function renderCompositeCanvas(
       opts.transformSession,
       width,
       opts.activeTransformHandle ?? null
+    );
+  }
+
+  // 3D Rotation Interpreted to 2D Overlay
+  if (opts.rotate3D2DSession) {
+    drawRotate3D2DOverlay(ctx, opts.rotate3D2DSession, width);
+  }
+
+  if (opts.curveDeformerSession) {
+    drawCurveDeformerOverlay(
+      ctx,
+      opts.curveDeformerSession,
+      width,
+      opts.activeCurveHandle ?? null
+    );
+  }
+
+  if (opts.envelopeDeformerSession) {
+    drawEnvelopeDeformerOverlay(
+      ctx,
+      opts.envelopeDeformerSession,
+      width,
+      opts.activeEnvelopeHandle ?? null
+    );
+  }
+
+  if (opts.pencilEditorTarget) {
+    drawPencilEditorOverlay(
+      ctx,
+      opts.pencilEditorTarget.element,
+      opts.pencilEditorTarget.selectedNodeIdx,
+      width
     );
   }
 
@@ -4893,6 +5132,7 @@ export function performFloodFill(
     currentFrameIndex: frameIndex,
     onionSkin: false,
     showGrid: false,
+    showInvisibleStrokes: true,
   });
 
   const srcData = refCtx.getImageData(0, 0, w, h).data;
@@ -5285,6 +5525,7 @@ export function renderProjectThumbnail(project: Project): string {
 
   renderCompositeCanvas(ctx, project.width, project.height, {
     paperColor: project.paperColor,
+    paperCheckerboard: project.paperCheckerboard || project.paperColor === 'transparent',
     layers: project.layers,
     frames: project.frames,
     currentFrameIndex: 0,
@@ -5319,11 +5560,14 @@ export function exportFramePng(project: Project, frameIndex: number) {
 
   renderCompositeCanvas(ctx, project.width, project.height, {
     paperColor: project.paperColor,
+    paperCheckerboard: project.paperCheckerboard || project.paperColor === 'transparent',
     layers: project.layers,
     frames: project.frames,
     currentFrameIndex: frameIndex,
     onionSkin: false,
     showGrid: false,
+    compositorNodes: project.compositorNodes,
+    multiplaneCamera: project.multiplaneCamera,
     liveTimeSec: frameIndex / Math.max(1, project.fps),
     liveFast: false,
   });
@@ -5355,11 +5599,14 @@ export function exportSpriteSheetPng(project: Project) {
     fCtx.clearRect(0, 0, project.width, project.height);
     renderCompositeCanvas(fCtx, project.width, project.height, {
       paperColor: project.paperColor,
+      paperCheckerboard: project.paperCheckerboard || project.paperColor === 'transparent',
       layers: project.layers,
       frames: project.frames,
       currentFrameIndex: i,
       onionSkin: false,
       showGrid: false,
+      compositorNodes: project.compositorNodes,
+      multiplaneCamera: project.multiplaneCamera,
       liveTimeSec: i / Math.max(1, project.fps),
       liveFast: false,
     });
@@ -5476,12 +5723,15 @@ export async function exportAnimationWebM(project: Project): Promise<boolean> {
       const cam = useCamera ? evaluateCameraAtFrame(project, frameIdx) : null;
       renderCompositeCanvas(ctx, project.width, project.height, {
         paperColor: project.paperColor,
+        paperCheckerboard: project.paperCheckerboard || project.paperColor === 'transparent',
         layers: project.layers,
         frames: project.frames,
         currentFrameIndex: frameIdx,
         onionSkin: false,
         showGrid: false,
         cameraTransform: cam,
+        compositorNodes: project.compositorNodes,
+        multiplaneCamera: project.multiplaneCamera,
         liveTimeSec: idx / Math.max(1, project.fps),
         liveFast: false,
       });

@@ -87,7 +87,44 @@ export type ToolType =
   | 'canvas-film-grain'
   | 'canvas-soft-glow'
   | 'flip-reverse-h'
-  | 'flip-reverse-v';
+  | 'flip-reverse-v'
+  | 'rotate-3d-2d'
+  | 'vector-pencil'
+  | 'pencil-editor'
+  | 'sublayer-art'
+  | 'create-color-art'
+  | 'invisible-stroke'
+  | 'close-gap'
+  | 'paint-unpainted'
+  | 'repaint'
+  | 'symmetry-perspective-guides'
+  | 'advanced-onion'
+  | 'morphing'
+  | 'bone-deformer'
+  | 'curve-deformer'
+  | 'envelope-deformer'
+  | 'master-controllers'
+  | 'breakdown-assistant'
+  | 'dynamic-palettes'
+  | 'node-view'
+  | 'node-cutter'
+  | 'node-autopatch'
+  | 'node-fx-pack'
+  | 'multiplane-3d'
+  | 'x-sheet'
+  | 'drawing-sub'
+  | 'graph-editor'
+  | 'lasso-fill'
+  | 'reference-layer'
+  | 'stabilizer'
+  | 'canvas-rotation-safe'
+  | 'pegs'
+  | 'inverse-kinematics'
+  | 'mesh-liquify'
+  | 'audio-scrub'
+  | 'auto-lipsync'
+  | 'asset-library'
+  | 'render-passes';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';
@@ -542,6 +579,8 @@ export interface BoneNode {
   y: number;
 }
 
+export type ArtSubLayer = 'line-art' | 'color-art';
+
 export interface CanvasElement {
   id: string;
   layerId: string;
@@ -563,6 +602,7 @@ export interface CanvasElement {
   endY?: number;
   radius?: number;
   points?: Point[];
+  pointWidths?: number[];
   dataUrl?: string;
   fill: string;
   stroke: string;
@@ -572,6 +612,9 @@ export interface CanvasElement {
   taperStart?: number;
   taperEnd?: number;
   isEraser?: boolean;
+  subLayer?: ArtSubLayer;
+  isInvisibleStroke?: boolean;
+  swatchId?: string;
 }
 
 export type LayerObjectMotionMode =
@@ -600,13 +643,78 @@ export interface LayerLiveTransform {
   motionLoop: LayerObjectMotionLoop;
 }
 
+export type LayerBlendMode =
+  | 'source-over'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge';
+
 export interface LayerMeta {
   id: string;
   name: string;
   visible: boolean;
   opacity: number;
+  locked?: boolean;
+  alphaLock?: boolean;
+  blendMode?: LayerBlendMode;
+  lineArtVisible?: boolean;
+  colorArtVisible?: boolean;
+  zDepth?: number;
   liveEffects?: LayerEffectsConfig | null;
   liveTransform?: LayerLiveTransform | null;
+}
+
+export interface DynamicColorSwatch {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export type CompositorNodeKind =
+  | 'cutter'
+  | 'auto-patch'
+  | 'glow'
+  | 'bloom'
+  | 'tone'
+  | 'highlight';
+
+export interface CompositorNode {
+  id: string;
+  kind: CompositorNodeKind;
+  name: string;
+  targetLayerId: string;
+  matteLayerId?: string;
+  enabled: boolean;
+  x: number;
+  y: number;
+  invertMatte?: boolean;
+  color?: string;
+  radius?: number;
+  intensity?: number;
+  offsetX?: number;
+  offsetY?: number;
+}
+
+export interface MultiplaneCameraConfig {
+  enabled: boolean;
+  camX: number;
+  camY: number;
+  camZ: number;
+  focalLength: number;
+  dofBlur: number;
+  preview3DAngle?: boolean;
+}
+
+export interface MasterControllerPreset {
+  id: string;
+  name: string;
+  mode: '1d' | '2d';
+  frameIndices: number[];
+  valueX: number;
+  valueY: number;
 }
 
 export interface Frame {
@@ -643,11 +751,13 @@ export type GuideOverlayType =
   | 'turnaround';
 
 export interface OnionSkinConfig {
-  prevCount: 1 | 2 | 3;
-  nextCount: 1 | 2 | 3;
+  prevCount: number;
+  nextCount: number;
   prevColor: string;
   nextColor: string;
   opacity: number;
+  falloff?: number;
+  colorMode?: 'tint' | 'original';
 }
 
 export type AnimationStyleId =
@@ -693,6 +803,24 @@ export interface Project {
   onionSkinConfig?: OnionSkinConfig;
   guideOverlay?: GuideOverlayType;
   stylePresetId?: AnimationStyleId;
+  gridSize?: number;
+  gridOpacity?: number;
+  snapToGrid?: boolean;
+  paperCheckerboard?: boolean;
+  dynamicSwatches?: DynamicColorSwatch[];
+  compositorNodes?: CompositorNode[];
+  multiplaneCamera?: MultiplaneCameraConfig;
+  masterControllers?: MasterControllerPreset[];
+}
+
+export interface StudioInteractionSettings {
+  palmRejection: boolean;
+  twoFingerUndo: boolean;
+  threeFingerRedo: boolean;
+  lockCanvasRotation: boolean;
+  velocityDynamics: boolean;
+  brushSpacing: number;
+  pressureSensitivity: number;
 }
 
 export interface CanvasPreset {

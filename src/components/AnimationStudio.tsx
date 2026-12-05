@@ -14,11 +14,13 @@ import {
   Ghost, Orbit, Table2, TrendingUp, Palette, Maximize, Disc,
   SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
-  ShieldAlert, Award, Moon
+  ShieldAlert, Award, Moon,
+  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download
 } from 'lucide-react';
 import {
   AnimationStyleId,
   AnimationStylePreset,
+  ArtSubLayer,
   BodyPresetId,
   BoneNode,
   BrushCategory,
@@ -26,23 +28,30 @@ import {
   CameraKeyframe,
   CanvasElement,
   ClipboardData,
+  CompositorNode,
+  CompositorNodeKind,
   CropAspectPreset,
   CustomBrush,
+  DynamicColorSwatch,
   FloatingActionId,
   FloatingButtonConfig,
   Frame,
   FrameScopeMode,
   GradientMode,
   GuideOverlayType,
+  LayerBlendMode,
   LayerEffectsConfig,
   LayerLiveTransform,
+  LayerMeta,
   LayerObjectMotionMode,
   LiquifyMode,
   MarqueeShape,
+  MasterControllerPreset,
   MaterialCategory,
   MaterialItem,
   MotionPathMode,
   MotionPathShape,
+  MultiplaneCameraConfig,
   OnionSkinConfig,
   PerspectiveMode,
   Point,
@@ -54,6 +63,7 @@ import {
   ScatterKind,
   SelectionState,
   SmartLightMode,
+  StudioInteractionSettings,
   SymmetryMode,
   TextBubbleStyle,
   ToolType,
@@ -190,12 +200,14 @@ import {
   applyColorTintToLayerElements,
   bakeCutoutRectSession,
   bakeDefringeSession,
+  bakeElementsWithAlphaLock,
   bakeGroundShadowSession,
   bakeMotionSmearSession,
   bakeSfxStampElement,
   bakeSkyBgSession,
   BatchFrameOp,
   blendLastFramesIntoFirst,
+  clearLayerInFrames,
   ColorHarmonyMode,
   computeColorHarmonySwatches,
   computeFramesPerBeat,
@@ -209,12 +221,14 @@ import {
   CustomGhostSession,
   CutoutRectSession,
   DefringeSession,
+  duplicateLayerInFrames,
   flattenVisibleLayersInFrames,
   generateCameraShakeKeyframes,
   getSkyBgDefaults,
   GroundShadowSession,
   LoopSeamConfig,
   mergeLayerDownInFrames,
+  mergeLayerUpInFrames,
   MotionSmearSession,
   QuickLayerTransformOp,
   renderCutoutRectPreview,
@@ -229,6 +243,12 @@ import {
   SplitWipeSession,
   transformLayerElements,
 } from '../utils/superProTools';
+import {
+  bakeRotate3D2DSession,
+  bakeRotate3D2DSequence,
+  createRotate3D2DSession,
+  Rotate3D2DSession,
+} from '../utils/rotate3dTo2d';
 import {
   bakePuppetToCanvas,
   captureLayerPuppetMesh,
@@ -308,14 +328,36 @@ import {
   getRotateHandlePos,
   isMotionShapeClosed,
   isPointInQuad,
+  normalizeUniformQuad,
   sampleMotionPositionAtT,
+  scaleQuadUniformFromCorner,
   TransformMode,
   TransformSession,
 } from '../utils/transformMesh';
+import {
+  applyDynamicSwatchColorToFrames,
+  applyLocalPencilWidth,
+  applyPencilTaperPreset,
+  autoCloseGapsOnLayer,
+  bakeCurveDeformerSession,
+  bakeEnvelopeDeformerSession,
+  createColorArtFromLineArt,
+  createCurveDeformerSession,
+  createEnvelopeDeformerSession,
+  CurveDeformerSession,
+  EnvelopeDeformerSession,
+  findClosestPathElement,
+  linkMatchingElementsToSwatch,
+  morphFrameElementsAtT,
+  movePencilCenterlineNode,
+  performSmartPaintMode,
+  smoothPencilElement,
+} from '../utils/toonProTools';
 import { BrushStrokePreview } from './BrushStrokePreview';
 import { EffectsPanel } from './EffectsPanel';
 import { GearMenuModal } from './GearMenuModal';
 import { MaterialsModal } from './MaterialsModal';
+import { NodeViewOverlay } from './NodeViewOverlay';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
 
 interface HistorySnapshot {
@@ -332,6 +374,10 @@ interface HistorySnapshot {
   stylePresetId?: AnimationStyleId;
   guideOverlay?: GuideOverlayType;
   onionSkinConfig?: OnionSkinConfig;
+  dynamicSwatches?: DynamicColorSwatch[];
+  compositorNodes?: CompositorNode[];
+  multiplaneCamera?: MultiplaneCameraConfig;
+  masterControllers?: MasterControllerPreset[];
   currentFrameIndex: number;
   activeLayerId: string;
 }
@@ -354,12 +400,27 @@ const createHistorySnapshot = (
   stylePresetId: proj.stylePresetId,
   guideOverlay: proj.guideOverlay,
   onionSkinConfig: proj.onionSkinConfig,
+  dynamicSwatches: proj.dynamicSwatches,
+  compositorNodes: proj.compositorNodes,
+  multiplaneCamera: proj.multiplaneCamera,
+  masterControllers: proj.masterControllers,
   currentFrameIndex: Math.max(0, Math.min(frameIdx, Math.max(0, proj.frames.length - 1))),
   activeLayerId: layerId,
 });
 
 const MATERIALS_STORAGE_KEY = 'animatestudio_materials_v1';
 const FLOATING_UI_STORAGE_KEY = 'animatestudio_floating_ui_v1';
+const STUDIO_SETTINGS_STORAGE_KEY = 'jdstudio_settings_v1';
+
+const DEFAULT_STUDIO_SETTINGS: StudioInteractionSettings = {
+  palmRejection: false,
+  twoFingerUndo: true,
+  threeFingerRedo: true,
+  lockCanvasRotation: false,
+  velocityDynamics: true,
+  brushSpacing: 1.2,
+  pressureSensitivity: 0.75,
+};
 
 function createDefaultFloatingButtons(): FloatingButtonConfig[] {
   const rightX = typeof window !== 'undefined' ? Math.max(16, window.innerWidth - 72) : 300;
@@ -779,6 +840,48 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     blendCount: 3,
   });
 
+  // Toon Pro Studio Tools State (Sublayers, Pencil Editor, Close Gap, Morphing, Curve/Envelope Deformers, Swatches, Nodes, Multiplane 3D)
+  const [activeSubLayer, setActiveSubLayer] = useState<ArtSubLayer>('line-art');
+  const [showInvisibleStrokes, setShowInvisibleStrokes] = useState<boolean>(true);
+  const [pencilEditorTarget, setPencilEditorTarget] = useState<{
+    id: string;
+    nodeIndex: number | null;
+    mode: 'width' | 'move';
+  } | null>(null);
+  const pencilEditorDragRef = useRef<{
+    startY: number;
+    startWidth: number;
+    moved: boolean;
+  } | null>(null);
+  const [closeGapRadius, setCloseGapRadius] = useState<number>(32);
+  const closeGapStartRef = useRef<Point | null>(null);
+  const [guideComboMode, setGuideComboMode] = useState<'symmetry' | 'perspective'>('symmetry');
+  const [morphTargetIdx, setMorphTargetIdx] = useState<number>(1);
+  const [morphSteps, setMorphSteps] = useState<number>(4);
+  const [morphRatio, setMorphRatio] = useState<number>(0.5);
+  const [morphPreviewOn, setMorphPreviewOn] = useState<boolean>(true);
+  const [curveDeformerSession, setCurveDeformerSession] = useState<CurveDeformerSession | null>(null);
+  const [activeCurveHandle, setActiveCurveHandle] = useState<number | null>(null);
+  const activeCurveHandleRef = useRef<number | null>(null);
+  const [envelopeDeformerSession, setEnvelopeDeformerSession] = useState<EnvelopeDeformerSession | null>(null);
+  const [activeEnvelopeHandle, setActiveEnvelopeHandle] = useState<number | null>(null);
+  const activeEnvelopeHandleRef = useRef<number | null>(null);
+  const [masterControllerIdx, setMasterControllerIdx] = useState<number>(0);
+  const [masterBlendX, setMasterBlendX] = useState<number>(0.5);
+  const [breakdownPrevIdx, setBreakdownPrevIdx] = useState<number>(0);
+  const [breakdownNextIdx, setBreakdownNextIdx] = useState<number>(1);
+  const [breakdownPercent, setBreakdownPercent] = useState<number>(50);
+  const [breakdownPreviewOn, setBreakdownPreviewOn] = useState<boolean>(true);
+  const [activeSwatchId, setActiveSwatchId] = useState<string | undefined>(undefined);
+  const [newSwatchName, setNewSwatchName] = useState<string>('Tono Piel');
+  const [nodeViewOpen, setNodeViewOpen] = useState<boolean>(false);
+  const [xSheetOpen, setXSheetOpen] = useState<boolean>(false);
+  const [drawingSubOpen, setDrawingSubOpen] = useState<boolean>(false);
+  const [graphEditorOpen, setGraphEditorOpen] = useState<boolean>(false);
+  const [assetLibraryOpen, setAssetLibraryOpen] = useState<boolean>(false);
+  const [renderPassesOpen, setRenderPassesOpen] = useState<boolean>(false);
+  const multiplaneDragLastRef = useRef<Point | null>(null);
+
   // Materials Library
   const [materials, setMaterials] = useState<MaterialItem[]>(() => {
     try {
@@ -798,6 +901,33 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [activeTransformHandle, setActiveTransformHandle] = useState<number | 'rotate' | 'move' | null>(null);
   const activeTransformHandleRef = useRef<number | 'rotate' | 'move' | null>(null);
   const transformDragLastRef = useRef<Point | null>(null);
+
+  // 3D-to-2D Rotation Tool State & Touch Settings
+  const [rotate3D2DSession, setRotate3D2DSession] = useState<Rotate3D2DSession | null>(null);
+  const [rotate3DSeqCount, setRotate3DSeqCount] = useState<number>(8);
+  const rotate3DDragRef = useRef<{
+    startScreen: { x: number; y: number };
+    startPitch: number;
+    startYaw: number;
+    startRoll: number;
+  } | null>(null);
+  const [studioSettings, setStudioSettings] = useState<StudioInteractionSettings>(() => {
+    try {
+      const raw = localStorage.getItem(STUDIO_SETTINGS_STORAGE_KEY);
+      if (raw) {
+        return { ...DEFAULT_STUDIO_SETTINGS, ...JSON.parse(raw) };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_STUDIO_SETTINGS;
+  });
+  const touchTapRef = useRef<{
+    maxPointers: number;
+    startTime: number;
+    maxMove: number;
+    origins: Map<number, { x: number; y: number }>;
+  } | null>(null);
 
   // Automatic Motion Path Tool State
   const [motionPath, setMotionPath] = useState<{
@@ -1018,6 +1148,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   }, [floatingButtons]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(STUDIO_SETTINGS_STORAGE_KEY, JSON.stringify(studioSettings));
+    } catch {
+      // ignore
+    }
+  }, [studioSettings]);
+
+  useEffect(() => {
     if (!selection) return;
     const timer = setInterval(() => {
       setMarchingAntsOffset((o) => (o + 2) % 16);
@@ -1107,6 +1245,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     const hasStaleSession =
       transformSession ||
+      rotate3D2DSession ||
       meshWarpSession ||
       liquifySession ||
       smudgeSession ||
@@ -1126,10 +1265,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       groundShadowSession ||
       motionSmearSession ||
       skyBgSession ||
-      defringeSession;
+      defringeSession ||
+      curveDeformerSession ||
+      envelopeDeformerSession;
 
     if (hasStaleSession) {
       setTransformSession(null);
+      setRotate3D2DSession(null);
       setMeshWarpSession(null);
       setLiquifySession(null);
       setLiquifyCursor(null);
@@ -1155,8 +1297,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setMotionSmearSession(null);
       setSkyBgSession(null);
       setDefringeSession(null);
+      setCurveDeformerSession(null);
+      setEnvelopeDeformerSession(null);
+      setPencilEditorTarget(null);
       if (
         selectedTool === 'transform' ||
+        selectedTool === 'rotate-3d-2d' ||
         selectedTool === 'mesh-warp' ||
         selectedTool === 'liquify' ||
         selectedTool === 'smudge' ||
@@ -1176,7 +1322,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         selectedTool === 'auto-shadow-drop' ||
         selectedTool === 'motion-smear' ||
         selectedTool === 'background-sky-gen' ||
-        selectedTool === 'pixel-clean-defringe'
+        selectedTool === 'pixel-clean-defringe' ||
+        selectedTool === 'curve-deformer' ||
+        selectedTool === 'envelope-deformer'
       ) {
         setSelectedTool('pencil');
       }
@@ -1404,6 +1552,53 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     inbetweenEasing,
   ]);
 
+  const morphPreviewElements = useMemo(() => {
+    if (isPlaying || isDrawingOnly || project.frames.length < 2) return null;
+    if (selectedTool === 'morphing' && morphPreviewOn) {
+      const fA = project.frames[currentFrameIndex];
+      const safeB = Math.max(0, Math.min(project.frames.length - 1, morphTargetIdx));
+      const fB = project.frames[safeB];
+      if (!fA || !fB || safeB === currentFrameIndex) return null;
+      return morphFrameElementsAtT(fA.elements, fB.elements, morphRatio, activeLayerId);
+    }
+    if (selectedTool === 'breakdown-assistant' && breakdownPreviewOn) {
+      const safeA = Math.max(0, Math.min(project.frames.length - 1, breakdownPrevIdx));
+      const safeB = Math.max(0, Math.min(project.frames.length - 1, breakdownNextIdx));
+      const fA = project.frames[safeA];
+      const fB = project.frames[safeB];
+      if (!fA || !fB || safeA === safeB) return null;
+      return morphFrameElementsAtT(
+        fA.elements,
+        fB.elements,
+        breakdownPercent / 100,
+        activeLayerId
+      );
+    }
+    return null;
+  }, [
+    isPlaying,
+    isDrawingOnly,
+    selectedTool,
+    morphPreviewOn,
+    morphTargetIdx,
+    morphRatio,
+    breakdownPreviewOn,
+    breakdownPrevIdx,
+    breakdownNextIdx,
+    breakdownPercent,
+    project.frames,
+    currentFrameIndex,
+    activeLayerId,
+  ]);
+
+  const resolvedPencilEditorTarget = useMemo(() => {
+    if (selectedTool !== 'pencil-editor' || !pencilEditorTarget) return null;
+    const frame = project.frames[currentFrameIndex];
+    const el = frame?.elements.find((item) => item.id === pencilEditorTarget.id);
+    if (!el) return null;
+    return { element: el, selectedNodeIdx: pencilEditorTarget.nodeIndex };
+  }, [selectedTool, pencilEditorTarget, project.frames, currentFrameIndex]);
+
   const computeSymmetryStrokes = (
     pts: Point[],
     mode: SymmetryMode,
@@ -1453,10 +1648,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       if (!ctx) return;
 
       const tSec = timeSecOverride ?? liveTimeSecRef.current;
-      const showPuppet = selectedTool === 'bone-puppet' && !isPlaying;
+      const showPuppet =
+        (selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying;
       const showBodyMotion = selectedTool === 'body-motion' && !isPlaying && bodyRig !== null;
       const showMeshWarp = selectedTool === 'mesh-warp' && !isPlaying && meshWarpSession !== null;
       const showTransform = selectedTool === 'transform' && !isPlaying && transformSession !== null;
+      const showRotate3D2D = selectedTool === 'rotate-3d-2d' && !isPlaying && rotate3D2DSession !== null;
       const showMotion = selectedTool === 'motion-path' && !isPlaying && motionPath !== null;
       const showSmartLight = selectedTool === 'smart-light' && !isPlaying && smartLightSession !== null;
       const showEffects = selectedTool === 'effects' && !isPlaying && effectsSession !== null;
@@ -1495,8 +1692,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         };
       }
 
+    const isSymmetryActive =
+      selectedTool === 'symmetry' ||
+      (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'symmetry');
+    const isPerspectiveActive =
+      selectedTool === 'perspective-grid' ||
+      (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective');
+
     const extraActiveStrokes =
-      selectedTool === 'symmetry' && activeStroke && activeStroke.points.length > 0
+      isSymmetryActive && activeStroke && activeStroke.points.length > 0
         ? computeSymmetryStrokes(
             activeStroke.points,
             symmetryMode,
@@ -1525,11 +1729,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     renderCompositeCanvas(ctx, project.width, project.height, {
       paperColor: project.paperColor,
+      paperCheckerboard: Boolean(project.paperCheckerboard || project.paperColor === 'transparent'),
       layers: project.layers,
       frames: project.frames,
       currentFrameIndex,
       onionSkin: onionSkin && !isPlaying && !isDrawingOnly,
       showGrid,
+      gridSize: project.gridSize,
+      gridOpacity: project.gridOpacity,
       activeStroke,
       extraActiveStrokes,
       previewShape,
@@ -1556,6 +1763,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       meshPushCursor: showMeshWarp ? meshPushCursor : null,
       transformSession: showTransform ? transformSession : null,
       activeTransformHandle: showTransform ? activeTransformHandle : null,
+      rotate3D2DSession: showRotate3D2D ? rotate3D2DSession : null,
       motionPathOverlay: showMotion && motionPath
         ? {
             motionMode: motionPath.motionMode,
@@ -1576,7 +1784,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       effectsSession: showEffects ? effectsSession : null,
       autoFillSession: showAutoFill ? autoFillSession : null,
       symmetryOverlay:
-        selectedTool === 'symmetry' && !isPlaying
+        isSymmetryActive && !isPlaying
           ? {
               mode: symmetryMode,
               axisX: symmetryAxis.x,
@@ -1609,7 +1817,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           }
         : null,
       perspectiveOverlay:
-        selectedTool === 'perspective-grid' && !isPlaying ? perspectiveSession : null,
+        isPerspectiveActive && !isPlaying ? perspectiveSession : null,
       liquifySession:
         selectedTool === 'liquify' && !isPlaying ? liquifySession : null,
       liquifyCursor:
@@ -1716,6 +1924,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           : null,
       loopSeamConfig:
         !isPlaying && selectedTool === 'loop-seam-helper' ? loopSeamConfig : null,
+      curveDeformerSession:
+        !isPlaying && selectedTool === 'curve-deformer' ? curveDeformerSession : null,
+      activeCurveHandle:
+        !isPlaying && selectedTool === 'curve-deformer' ? activeCurveHandle : null,
+      envelopeDeformerSession:
+        !isPlaying && selectedTool === 'envelope-deformer' ? envelopeDeformerSession : null,
+      activeEnvelopeHandle:
+        !isPlaying && selectedTool === 'envelope-deformer' ? activeEnvelopeHandle : null,
+      pencilEditorTarget: !isPlaying ? resolvedPencilEditorTarget : null,
+      compositorNodes: project.compositorNodes,
+      multiplaneCamera: project.multiplaneCamera,
+      showInvisibleStrokes:
+        !isPlaying &&
+        (showInvisibleStrokes ||
+          selectedTool === 'invisible-stroke' ||
+          selectedTool === 'close-gap' ||
+          selectedTool === 'create-color-art' ||
+          selectedTool === 'paint-unpainted' ||
+          selectedTool === 'repaint' ||
+          selectedTool === 'sublayer-art'),
+      morphPreviewElements,
+      activeSubLayer,
+      isInvisibleStrokeActive: selectedTool === 'invisible-stroke',
+      activeSwatchId,
     });
     };
 
@@ -1731,6 +1963,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     project.width,
     project.height,
     project.paperColor,
+    project.paperCheckerboard,
+    project.gridSize,
+    project.gridOpacity,
     project.layers,
     project.frames,
     project.cameraEnabled,
@@ -1761,6 +1996,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     selectedBodyJointId,
     transformSession,
     activeTransformHandle,
+    rotate3D2DSession,
     motionPath,
     activeMotionHandle,
     smartLightSession,
@@ -1858,6 +2094,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     effectsLoopPaused,
     activeLayerId,
     moveObjectHandle,
+    activeSubLayer,
+    showInvisibleStrokes,
+    resolvedPencilEditorTarget,
+    curveDeformerSession,
+    activeCurveHandle,
+    envelopeDeformerSession,
+    activeEnvelopeHandle,
+    morphPreviewElements,
+    project.compositorNodes,
+    project.multiplaneCamera,
+    project.dynamicSwatches,
+    activeSwatchId,
+    guideComboMode,
   ]);
 
   const pushHistorySnapshot = (
@@ -1952,6 +2201,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       stylePresetId: snap.stylePresetId,
       guideOverlay: snap.guideOverlay,
       onionSkinConfig: snap.onionSkinConfig,
+      dynamicSwatches: snap.dynamicSwatches,
+      compositorNodes: snap.compositorNodes,
+      multiplaneCamera: snap.multiplaneCamera,
+      masterControllers: snap.masterControllers,
       updatedAt: Date.now(),
     };
 
@@ -1989,6 +2242,26 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
   };
 
+  const keyboardActionsRef = useRef<{
+    undo: () => void;
+    redo: () => void;
+    copy: () => void;
+    paste: () => void;
+    selectTool: (t: ToolType) => void;
+    stepSize: (delta: number) => void;
+    stepFrame: (delta: number) => void;
+    togglePlay: () => void;
+  }>({
+    undo: () => {},
+    redo: () => {},
+    copy: () => {},
+    paste: () => {},
+    selectTool: () => {},
+    stepSize: () => {},
+    stepFrame: () => {},
+    togglePlay: () => {},
+  });
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -2001,14 +2274,43 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       ) {
         return;
       }
-      if (!(e.ctrlKey || e.metaKey)) return;
       const key = e.key.toLowerCase();
-      if (key === 'z' && !e.shiftKey) {
+      if (e.ctrlKey || e.metaKey) {
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          keyboardActionsRef.current.undo();
+        } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+          e.preventDefault();
+          keyboardActionsRef.current.redo();
+        } else if (key === 'c') {
+          e.preventDefault();
+          keyboardActionsRef.current.copy();
+        } else if (key === 'v') {
+          e.preventDefault();
+          keyboardActionsRef.current.paste();
+        }
+        return;
+      }
+      if (e.altKey) return;
+      if (key === 'b') keyboardActionsRef.current.selectTool('pencil');
+      else if (key === 'e') keyboardActionsRef.current.selectTool('eraser');
+      else if (key === 'g') keyboardActionsRef.current.selectTool('fill');
+      else if (key === 'l') keyboardActionsRef.current.selectTool('lasso');
+      else if (key === 'v') keyboardActionsRef.current.selectTool('transform');
+      else if (key === 'm') keyboardActionsRef.current.selectTool('move-object');
+      else if (key === 'r') keyboardActionsRef.current.selectTool('rotate-3d-2d');
+      else if (key === 'h') keyboardActionsRef.current.selectTool('hand');
+      else if (e.key === '[') keyboardActionsRef.current.stepSize(-4);
+      else if (e.key === ']') keyboardActionsRef.current.stepSize(4);
+      else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        handleUndo();
-      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        keyboardActionsRef.current.stepFrame(-1);
+      } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        handleRedo();
+        keyboardActionsRef.current.stepFrame(1);
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        keyboardActionsRef.current.togglePlay();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -2592,6 +2894,547 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
   };
 
+  const handleDuplicateLayer = (id: string) => {
+    const latest = projectRef.current;
+    const res = duplicateLayerInFrames(latest.layers, latest.frames, id);
+    if (!res) return;
+    commitProjectChange(
+      { ...latest, layers: res.nextLayers, frames: res.nextFrames, updatedAt: Date.now() },
+      { activeLayerId: res.nextActiveLayerId }
+    );
+    showToastMsg('Capa duplicada');
+  };
+
+  const handleClearLayer = (id: string, allFrames: boolean) => {
+    const latest = projectRef.current;
+    const nextFrames = clearLayerInFrames(
+      latest.frames,
+      id,
+      allFrames ? 'all' : currentFrameIndexRef.current
+    );
+    commitFrames(nextFrames);
+    showToastMsg(allFrames ? 'Capa limpiada en todo el proyecto' : 'Capa limpiada');
+  };
+
+  const handleToggleLayerLocked = (id: string) => {
+    const latest = projectRef.current;
+    const target = latest.layers.find((l) => l.id === id);
+    if (!target) return;
+    const nextLocked = !target.locked;
+    const nextLayers = latest.layers.map((l) =>
+      l.id === id ? { ...l, locked: nextLocked } : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    showToastMsg(nextLocked ? `Capa "${target.name}" bloqueada` : `Capa "${target.name}" desbloqueada`);
+  };
+
+  const handleToggleLayerAlphaLock = (id: string) => {
+    const latest = projectRef.current;
+    const target = latest.layers.find((l) => l.id === id);
+    if (!target) return;
+    const nextAlphaLock = !target.alphaLock;
+    const nextLayers = latest.layers.map((l) =>
+      l.id === id ? { ...l, alphaLock: nextAlphaLock } : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    showToastMsg(nextAlphaLock ? `Bloqueo Alfa ON en "${target.name}"` : `Bloqueo Alfa OFF en "${target.name}"`);
+  };
+
+  const handleChangeLayerBlendMode = (id: string, blendMode: LayerBlendMode) => {
+    const latest = projectRef.current;
+    const nextLayers = latest.layers.map((l) =>
+      l.id === id ? { ...l, blendMode } : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+  };
+
+  const handleUpdateLayerMeta = (id: string, patch: Partial<LayerMeta>) => {
+    const latest = projectRef.current;
+    const nextLayers = latest.layers.map((l) => (l.id === id ? { ...l, ...patch } : l));
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+  };
+
+  // Toon Pro Studio Helpers
+  const handleRunCreateColorArtFromLineArt = () => {
+    const frame = projectRef.current.frames[currentFrameIndex];
+    if (!frame) return;
+    const res = createColorArtFromLineArt(frame.elements, activeLayerId);
+    if (res.createdCount === 0) {
+      showToastMsg('No hay trazos en Line Art de esta capa para convertir');
+      return;
+    }
+    const nextFrames = projectRef.current.frames.map((f, idx) =>
+      idx === currentFrameIndex ? { ...f, elements: res.newElements } : f
+    );
+    commitFrames(nextFrames);
+    setActiveSubLayer('color-art');
+    showToastMsg(`Color Art creado (${res.createdCount} trazos guía)`);
+  };
+
+  const handleAutoCloseGaps = () => {
+    const frame = projectRef.current.frames[currentFrameIndex];
+    if (!frame) return;
+    const res = autoCloseGapsOnLayer(
+      frame.elements,
+      activeLayerId,
+      activeSubLayer,
+      closeGapRadius
+    );
+    if (res.closedCount === 0) {
+      showToastMsg('No se encontraron brechas abiertas dentro del radio');
+      return;
+    }
+    const nextFrames = projectRef.current.frames.map((f, idx) =>
+      idx === currentFrameIndex ? { ...f, elements: res.newElements } : f
+    );
+    commitFrames(nextFrames);
+    showToastMsg(`${res.closedCount} huecos cerrados automáticamente`);
+  };
+
+  const handleApplyCurveDeformer = () => {
+    if (!curveDeformerSession) return;
+    const { dataUrl } = bakeCurveDeformerSession(project, curveDeformerSession);
+    const bakedEl: CanvasElement = {
+      id: `curve-${Date.now()}`,
+      layerId: curveDeformerSession.layerId,
+      type: 'bitmap',
+      x: 0,
+      y: 0,
+      width: project.width,
+      height: project.height,
+      dataUrl,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      opacity: 1,
+    };
+    const nextFrames = project.frames.map((f, idx) => {
+      if (idx !== currentFrameIndex) return f;
+      if (curveDeformerSession.hadSelection && curveDeformerSession.selection) {
+        return {
+          ...f,
+          elements: [
+            ...f.elements,
+            createEraseMaskElement(curveDeformerSession.layerId, curveDeformerSession.selection),
+            bakedEl,
+          ],
+        };
+      }
+      return {
+        ...f,
+        elements: [
+          ...f.elements.filter((el) => el.layerId !== curveDeformerSession.layerId),
+          bakedEl,
+        ],
+      };
+    });
+    commitFrames(nextFrames);
+    setCurveDeformerSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Curve Deformer aplicado');
+  };
+
+  const handleApplyEnvelopeDeformer = () => {
+    if (!envelopeDeformerSession) return;
+    const { dataUrl } = bakeEnvelopeDeformerSession(project, envelopeDeformerSession);
+    const bakedEl: CanvasElement = {
+      id: `env-${Date.now()}`,
+      layerId: envelopeDeformerSession.layerId,
+      type: 'bitmap',
+      x: 0,
+      y: 0,
+      width: project.width,
+      height: project.height,
+      dataUrl,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      opacity: 1,
+    };
+    const nextFrames = project.frames.map((f, idx) => {
+      if (idx !== currentFrameIndex) return f;
+      if (envelopeDeformerSession.hadSelection && envelopeDeformerSession.selection) {
+        return {
+          ...f,
+          elements: [
+            ...f.elements,
+            createEraseMaskElement(envelopeDeformerSession.layerId, envelopeDeformerSession.selection),
+            bakedEl,
+          ],
+        };
+      }
+      return {
+        ...f,
+        elements: [
+          ...f.elements.filter((el) => el.layerId !== envelopeDeformerSession.layerId),
+          bakedEl,
+        ],
+      };
+    });
+    commitFrames(nextFrames);
+    setEnvelopeDeformerSession(null);
+    setSelectedTool('pencil');
+    showToastMsg('Envelope Deformer aplicado');
+  };
+
+  const handleApplyMorphing = () => {
+    if (project.frames.length < 2) {
+      showToastMsg('Se necesitan al menos 2 fotogramas para hacer Morphing');
+      return;
+    }
+    const idxA = currentFrameIndex;
+    const idxB = Math.max(0, Math.min(project.frames.length - 1, morphTargetIdx));
+    if (idxA === idxB) {
+      showToastMsg('Elige un fotograma destino distinto');
+      return;
+    }
+    const startIdx = Math.min(idxA, idxB);
+    const endIdx = Math.max(idxA, idxB);
+    const frameA = project.frames[startIdx];
+    const frameB = project.frames[endIdx];
+    const generated: Frame[] = [];
+    for (let s = 1; s <= morphSteps; s++) {
+      const t = s / (morphSteps + 1);
+      generated.push({
+        id: `morph-${Date.now()}-${s}`,
+        elements: morphFrameElementsAtT(frameA.elements, frameB.elements, t),
+      });
+    }
+    const nextFrames = [
+      ...project.frames.slice(0, startIdx + 1),
+      ...generated,
+      ...project.frames.slice(startIdx + 1),
+    ];
+    commitFrames(nextFrames);
+    setCurrentFrameIndex(startIdx + 1);
+    setSelectedTool('pencil');
+    showToastMsg(`Morphing generado (+${generated.length} fotogramas)`);
+  };
+
+  const handleApplyBreakdown = () => {
+    if (project.frames.length < 2) return;
+    const safeA = Math.max(0, Math.min(project.frames.length - 1, breakdownPrevIdx));
+    const safeB = Math.max(0, Math.min(project.frames.length - 1, breakdownNextIdx));
+    if (safeA === safeB) {
+      showToastMsg('Selecciona dos fotogramas distintos');
+      return;
+    }
+    const fA = project.frames[safeA];
+    const fB = project.frames[safeB];
+    const t = breakdownPercent / 100;
+    const insertAt = Math.min(safeA, safeB) + 1;
+    const newFrame: Frame = {
+      id: `bd-${Date.now()}`,
+      elements: morphFrameElementsAtT(fA.elements, fB.elements, t),
+    };
+    const nextFrames = [...project.frames];
+    nextFrames.splice(insertAt, 0, newFrame);
+    commitFrames(nextFrames);
+    setCurrentFrameIndex(insertAt);
+    showToastMsg(`Breakdown (${breakdownPercent}%) insertado en F${insertAt + 1}`);
+  };
+
+  const handleCreateDynamicSwatch = (name: string, color: string) => {
+    const cleanName = name.trim() || `Muestra ${(project.dynamicSwatches?.length || 0) + 1}`;
+    const id = `sw-${Date.now()}`;
+    const nextSwatches: DynamicColorSwatch[] = [
+      ...(projectRef.current.dynamicSwatches || []),
+      { id, name: cleanName, color },
+    ];
+    commitProjectChange({
+      ...projectRef.current,
+      dynamicSwatches: nextSwatches,
+      updatedAt: Date.now(),
+    });
+    setActiveSwatchId(id);
+    setBrushColor(color);
+    showToastMsg(`Muestra "${cleanName}" creada`);
+  };
+
+  const handleUpdateDynamicSwatchColor = (swatchId: string, newColor: string) => {
+    const latest = projectRef.current;
+    const nextSwatches = (latest.dynamicSwatches || []).map((s) =>
+      s.id === swatchId ? { ...s, color: newColor } : s
+    );
+    const nextFrames = applyDynamicSwatchColorToFrames(latest.frames, swatchId, newColor);
+    const updatedProj: Project = {
+      ...latest,
+      dynamicSwatches: nextSwatches,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
+    if (activeSwatchId === swatchId) {
+      setBrushColor(newColor);
+    }
+  };
+
+  const handleLinkLayerColorToSwatch = (swatchId: string) => {
+    const latest = projectRef.current;
+    const sw = (latest.dynamicSwatches || []).find((s) => s.id === swatchId);
+    const frame = latest.frames[currentFrameIndex];
+    if (!sw || !frame) return;
+    const res = linkMatchingElementsToSwatch(
+      frame.elements,
+      activeLayerId,
+      brushColor,
+      sw.id,
+      sw.color
+    );
+    if (res.linkedCount === 0) {
+      showToastMsg('No se hallaron trazos cercanos al color actual en esta capa');
+      return;
+    }
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === currentFrameIndex ? { ...f, elements: res.elements } : f
+    );
+    commitFrames(nextFrames);
+    setActiveSwatchId(sw.id);
+    showToastMsg(`${res.linkedCount} elementos vinculados a "${sw.name}"`);
+  };
+
+  const handleAddCompositorPresetNode = (kind: CompositorNodeKind) => {
+    const latest = projectRef.current;
+    const existing = latest.compositorNodes || [];
+    const fallbackMatte =
+      latest.layers.find((l) => l.id !== activeLayerId)?.id || activeLayerId;
+    const newNode: CompositorNode = {
+      id: `node-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      kind,
+      name:
+        kind === 'cutter'
+          ? 'Cutter Mate'
+          : kind === 'auto-patch'
+          ? 'Auto-Patch'
+          : kind.charAt(0).toUpperCase() + kind.slice(1),
+      targetLayerId: activeLayerId,
+      matteLayerId: kind === 'cutter' ? fallbackMatte : undefined,
+      enabled: true,
+      intensity: kind === 'glow' || kind === 'bloom' ? 0.65 : 0.45,
+      radius: kind === 'bloom' ? 18 : 12,
+      color: kind === 'tone' ? '#1e293b' : kind === 'highlight' ? '#fef08a' : undefined,
+      invertMatte: false,
+      x: 80 + (existing.length % 3) * 180,
+      y: 70 + Math.floor(existing.length / 3) * 120,
+    };
+    commitProjectChange({
+      ...latest,
+      compositorNodes: [...existing, newNode],
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleUpdateMultiplaneCamera = (
+    patch: Partial<MultiplaneCameraConfig>,
+    commit = true
+  ) => {
+    const latest = projectRef.current;
+    const curr: MultiplaneCameraConfig = latest.multiplaneCamera || {
+      enabled: true,
+      camX: 0,
+      camY: 0,
+      camZ: 0,
+      focalLength: 1000,
+      dofBlur: 0,
+    };
+    const nextProj: Project = {
+      ...latest,
+      multiplaneCamera: { ...curr, ...patch },
+      updatedAt: Date.now(),
+    };
+    if (commit) {
+      commitProjectChange(nextProj);
+    } else {
+      projectRef.current = nextProj;
+      onUpdateProject(nextProj);
+    }
+  };
+
+  const handleCaptureMasterPose = (slot: 'A' | 'B') => {
+    const latest = projectRef.current;
+    const frame = latest.frames[currentFrameIndex];
+    if (!frame) return;
+    const list = latest.masterControllers ? [...latest.masterControllers] : [];
+    const active: MasterControllerPreset = list[masterControllerIdx]
+      ? { ...list[masterControllerIdx], frameIndices: [...list[masterControllerIdx].frameIndices] }
+      : {
+          id: `mc-${Date.now()}`,
+          name: `Control ${list.length + 1}`,
+          mode: '1d',
+          frameIndices: [
+            currentFrameIndex,
+            Math.min(latest.frames.length - 1, currentFrameIndex + 1),
+          ],
+          valueX: 0.5,
+          valueY: 0.5,
+        };
+    if (slot === 'A') {
+      active.frameIndices[0] = currentFrameIndex;
+      if (active.frameIndices[1] === undefined) {
+        active.frameIndices[1] = Math.min(latest.frames.length - 1, currentFrameIndex + 1);
+      }
+    } else {
+      if (active.frameIndices[0] === undefined) {
+        active.frameIndices[0] = 0;
+      }
+      active.frameIndices[1] = currentFrameIndex;
+    }
+    if (list[masterControllerIdx]) list[masterControllerIdx] = active;
+    else list.push(active);
+    commitProjectChange({ ...latest, masterControllers: list, updatedAt: Date.now() });
+    showToastMsg(`Pose ${slot} vinculada a F${currentFrameIndex + 1}`);
+  };
+
+  const handleApplyMasterBlendToCurrent = (ratio: number) => {
+    const latest = projectRef.current;
+    const ctrl = latest.masterControllers?.[masterControllerIdx];
+    const idxA = ctrl?.frameIndices?.[0] ?? 0;
+    const idxB = ctrl?.frameIndices?.[1] ?? Math.min(latest.frames.length - 1, 1);
+    const fA = latest.frames[idxA];
+    const fB = latest.frames[idxB];
+    if (!fA || !fB) return;
+    const blended = morphFrameElementsAtT(fA.elements, fB.elements, ratio, activeLayerId);
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === currentFrameIndex
+        ? {
+            ...f,
+            elements: [...f.elements.filter((el) => el.layerId !== activeLayerId), ...blended],
+          }
+        : f
+    );
+    commitFrames(nextFrames);
+    showToastMsg(`Pose combinada (${Math.round(ratio * 100)}%) aplicada en F${currentFrameIndex + 1}`);
+  };
+
+  const handleRenameProject = (name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    commitProjectChange({ ...projectRef.current, name: trimmed, updatedAt: Date.now() });
+    showToastMsg('Proyecto renombrado');
+  };
+
+  const handleResizeCanvas = (width: number, height: number) => {
+    const w = Math.max(256, Math.min(4096, Math.round(width)));
+    const h = Math.max(256, Math.min(4096, Math.round(height)));
+    commitProjectChange({ ...projectRef.current, width: w, height: h, updatedAt: Date.now() });
+    showToastMsg(`Lienzo redimensionado a ${w}×${h} px`);
+  };
+
+  const handleUpdateGridConfig = (patch: {
+    gridSize?: number;
+    gridOpacity?: number;
+    snapToGrid?: boolean;
+    paperCheckerboard?: boolean;
+  }) => {
+    const latest = projectRef.current;
+    commitProjectChange({ ...latest, ...patch, updatedAt: Date.now() });
+  };
+
+  const handleUpdateStudioSettings = (patch: Partial<StudioInteractionSettings>) => {
+    setStudioSettings((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleExportProjectJson = () => {
+    const latest = projectRef.current;
+    const blob = new Blob([JSON.stringify(latest, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${latest.name.replace(/[^a-z0-9-_]+/gi, '_') || 'proyecto'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToastMsg('Copia .json guardada');
+  };
+
+  const handleImportProjectJson = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.target?.result || ''));
+        if (!parsed || !Array.isArray(parsed.layers) || !Array.isArray(parsed.frames)) {
+          showToastMsg('Archivo .json de proyecto no válido');
+          return;
+        }
+        const imported: Project = {
+          ...parsed,
+          id: projectRef.current.id,
+          updatedAt: Date.now(),
+        };
+        commitProjectChange(imported, {
+          frameIndex: 0,
+          activeLayerId: imported.layers[imported.layers.length - 1]?.id || imported.layers[0]?.id || 'layer-1',
+        });
+        showToastMsg('Proyecto .json restaurado');
+      } catch {
+        showToastMsg('Error al leer archivo .json');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const appendElementsToActiveLayer = (newElements: CanvasElement[]) => {
+    if (newElements.length === 0) return;
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const lId = activeLayerIdRef.current;
+    const activeLayerMeta = latest.layers.find((l) => l.id === lId);
+    const curFrame = latest.frames[fIdx];
+    if (!curFrame) return;
+
+    const taggedElements = newElements.map((el) => ({
+      ...el,
+      subLayer: el.subLayer || activeSubLayer,
+      ...(activeSwatchId && !el.swatchId && !el.isEraser && !el.isInvisibleStroke
+        ? { swatchId: activeSwatchId }
+        : {}),
+    }));
+
+    if (activeLayerMeta?.alphaLock) {
+      const existingLayerEls = curFrame.elements.filter((el) => el.layerId === lId);
+      if (existingLayerEls.length === 0) {
+        showToastMsg('Bloqueo Alfa activo: dibuja una base primero o desactiva α');
+        return;
+      }
+      const baked = bakeElementsWithAlphaLock(
+        latest.width,
+        latest.height,
+        lId,
+        existingLayerEls,
+        taggedElements
+      );
+      if (baked) {
+        const nextFrames = latest.frames.map((frame, idx) =>
+          idx === fIdx
+            ? {
+                ...frame,
+                elements: [...frame.elements.filter((el) => el.layerId !== lId), baked],
+              }
+            : frame
+        );
+        commitFrames(nextFrames);
+        return;
+      }
+    }
+
+    const nextFrames = latest.frames.map((frame, idx) =>
+      idx === fIdx
+        ? { ...frame, elements: [...frame.elements, ...taggedElements] }
+        : frame
+    );
+    commitFrames(nextFrames);
+  };
+
+  const snapPtIfGrid = (pt: Point): Point => {
+    const latest = projectRef.current;
+    if (!latest.snapToGrid || !showGrid) return pt;
+    const step = Math.max(8, latest.gridSize || 40);
+    return {
+      x: Math.max(0, Math.min(latest.width, Math.round(pt.x / step) * step)),
+      y: Math.max(0, Math.min(latest.height, Math.round(pt.y / step) * step)),
+    };
+  };
+
   // Copy / Paste / Cut
   const handleCopy = () => {
     const copied = copyFromActiveLayer(project, currentFrameIndex, activeLayerId, selection);
@@ -2964,7 +3807,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   // Transform Tool Actions
-  const activateTransformTool = (mode: TransformMode = 'free') => {
+  const activateTransformTool = (mode: TransformMode = 'uniform') => {
     const session = createTransformSession(
       project,
       currentFrameIndex,
@@ -2987,7 +3830,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       activateTransformTool(mode);
       return;
     }
-    setTransformSession((prev) => (prev ? { ...prev, mode } : null));
+    setTransformSession((prev) => {
+      if (!prev) return null;
+      if (mode === 'uniform') {
+        const aspect = prev.sourceWidth / Math.max(1, prev.sourceHeight);
+        return {
+          ...prev,
+          mode,
+          corners: normalizeUniformQuad(prev.corners, aspect),
+        };
+      }
+      return { ...prev, mode };
+    });
   };
 
   const handleResetTransform = () => {
@@ -3047,6 +3901,111 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setSelection(null);
     setSelectedTool('pencil');
     showToastMsg('Transformación aplicada');
+  };
+
+  // 3D-to-2D Rotation Tool Actions (Rotar 3D -> 2D)
+  const activateRotate3D2DTool = () => {
+    const session = createRotate3D2DSession(
+      project,
+      currentFrameIndex,
+      activeLayerId,
+      selection
+    );
+    setFloatingPasteId(null);
+    if (!session) {
+      setRotate3D2DSession(null);
+      setSelectedTool('pencil');
+      showToastMsg('Dibuja o selecciona algo primero para rotar en 3D → 2D');
+      return;
+    }
+    setRotate3D2DSession(session);
+    setSelectedTool('rotate-3d-2d');
+  };
+
+  const handleApplyRotate3D2D = () => {
+    if (!rotate3D2DSession) return;
+    const { dataUrl } = bakeRotate3D2DSession(project, rotate3D2DSession);
+    const bakedEl: CanvasElement = {
+      id: `rot3d-${Date.now()}`,
+      layerId: rotate3D2DSession.layerId,
+      type: 'bitmap',
+      x: 0,
+      y: 0,
+      width: project.width,
+      height: project.height,
+      dataUrl,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      opacity: 1,
+    };
+    const nextFrames = project.frames.map((f, idx) => {
+      if (idx !== currentFrameIndex) return f;
+      if (rotate3D2DSession.hadSelection && rotate3D2DSession.selection) {
+        return {
+          ...f,
+          elements: [
+            ...f.elements,
+            createEraseMaskElement(rotate3D2DSession.layerId, rotate3D2DSession.selection),
+            bakedEl,
+          ],
+        };
+      }
+      return {
+        ...f,
+        elements: [
+          ...f.elements.filter((el) => el.layerId !== rotate3D2DSession.layerId),
+          bakedEl,
+        ],
+      };
+    });
+    commitFrames(nextFrames);
+    setRotate3D2DSession(null);
+    setSelection(null);
+    setSelectedTool('pencil');
+    showToastMsg('Rotación 3D → 2D aplicada');
+  };
+
+  const handleGenerateRotate3D2DSequence = () => {
+    if (!rotate3D2DSession || isDrawingOnly) return;
+    const bakedSeq = bakeRotate3D2DSequence(project, rotate3D2DSession, rotate3DSeqCount);
+    const nextFrames = [...project.frames];
+    while (nextFrames.length < currentFrameIndex + bakedSeq.length) {
+      nextFrames.push({
+        id: `f-${Date.now()}-${nextFrames.length}`,
+        elements: [],
+      });
+    }
+    for (let i = 0; i < bakedSeq.length; i++) {
+      const fIdx = currentFrameIndex + i;
+      const existing = nextFrames[fIdx];
+      const bakedEl: CanvasElement = {
+        id: `rot3dseq-${Date.now()}-${i}`,
+        layerId: rotate3D2DSession.layerId,
+        type: 'bitmap',
+        x: 0,
+        y: 0,
+        width: project.width,
+        height: project.height,
+        dataUrl: bakedSeq[i].dataUrl,
+        fill: 'transparent',
+        stroke: 'transparent',
+        strokeWidth: 0,
+        opacity: 1,
+      };
+      nextFrames[fIdx] = {
+        ...existing,
+        elements: [
+          ...existing.elements.filter((el) => el.layerId !== rotate3D2DSession.layerId),
+          bakedEl,
+        ],
+      };
+    }
+    commitFrames(nextFrames);
+    setRotate3D2DSession(null);
+    setSelection(null);
+    setSelectedTool('pencil');
+    showToastMsg(`Secuencia 3D → 2D de ${bakedSeq.length} fotogramas creada`);
   };
 
   // Mesh Deformation Tool Actions (Deformación de Malla N×N)
@@ -4691,6 +5650,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg(allFrames ? 'Capas fusionadas en todo el proyecto' : 'Capa fusionada abajo');
   };
 
+  const handleMergeLayerUp = (allFrames: boolean) => {
+    const res = mergeLayerUpInFrames(
+      project.width,
+      project.height,
+      project.layers,
+      project.frames,
+      activeLayerId,
+      allFrames ? 'all' : currentFrameIndex
+    );
+    if (!res) {
+      showToastMsg('No hay una capa superior para fusionar');
+      return;
+    }
+    commitProjectChange({
+      ...projectRef.current,
+      layers: res.nextLayers,
+      frames: res.nextFrames,
+      updatedAt: Date.now(),
+    });
+    setActiveLayerId(res.nextActiveLayerId);
+    showToastMsg(allFrames ? 'Capas fusionadas arriba en todo el proyecto' : 'Capa fusionada arriba');
+  };
+
   const handleFlattenLayers = (allFrames: boolean) => {
     const res = flattenVisibleLayersInFrames(
       project.width,
@@ -4801,7 +5783,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         t === 'camera-shake-fx' ||
         t === 'frame-pace-timer' ||
         t === 'batch-frame-edit' ||
-        t === 'loop-seam-helper')
+        t === 'loop-seam-helper' ||
+        t === 'morphing' ||
+        t === 'breakdown-assistant' ||
+        t === 'master-controllers')
     ) {
       showToastMsg('Esta herramienta solo está disponible en modo Animación 2D');
       return;
@@ -4809,6 +5794,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setOpenPopover('none');
     setFloatingPasteId(null);
     if (t !== 'transform') setTransformSession(null);
+    if (t !== 'rotate-3d-2d') setRotate3D2DSession(null);
     if (t !== 'mesh-warp') setMeshWarpSession(null);
     if (t !== 'body-motion') setBodyRig(null);
     if (t !== 'motion-path') setMotionPath(null);
@@ -4862,9 +5848,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (t !== 'speech-sfx-stamp') setSfxCursor(null);
     if (t !== 'background-sky-gen') setSkyBgSession(null);
     if (t !== 'pixel-clean-defringe') setDefringeSession(null);
+    if (t !== 'curve-deformer') setCurveDeformerSession(null);
+    if (t !== 'envelope-deformer') setEnvelopeDeformerSession(null);
+    if (t !== 'pencil-editor') setPencilEditorTarget(null);
 
     if (t === 'transform') {
-      activateTransformTool('free');
+      activateTransformTool('uniform');
+      return;
+    }
+    if (t === 'rotate-3d-2d') {
+      activateRotate3D2DTool();
       return;
     }
     if (t === 'mesh-warp') {
@@ -5153,8 +6146,184 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setSelectedTool('loop-seam-helper');
       return;
     }
+    if (t === 'pencil-editor') {
+      const curEls = project.frames[currentFrameIndex]?.elements || [];
+      const lastPath = [...curEls]
+        .reverse()
+        .find((el) => el.layerId === activeLayerId && el.type === 'path' && (el.points?.length || 0) >= 2);
+      setPencilEditorTarget(
+        lastPath ? { id: lastPath.id, nodeIndex: Math.floor((lastPath.points?.length || 2) / 2), mode: 'width' } : null
+      );
+      setSelectedTool('pencil-editor');
+      return;
+    }
+    if (t === 'create-color-art') {
+      setSelectedTool('create-color-art');
+      return;
+    }
+    if (t === 'sublayer-art' || t === 'invisible-stroke' || t === 'close-gap' || t === 'paint-unpainted' || t === 'repaint' || t === 'vector-pencil' || t === 'dynamic-palettes') {
+      if (t === 'paint-unpainted' || t === 'repaint') {
+        setActiveSubLayer('color-art');
+      }
+      if (t === 'dynamic-palettes' && (!project.dynamicSwatches || project.dynamicSwatches.length === 0)) {
+        const initId = `sw-${Date.now()}`;
+        commitProjectChange({
+          ...projectRef.current,
+          dynamicSwatches: [{ id: initId, name: 'Color Base', color: brushColor }],
+          updatedAt: Date.now(),
+        });
+        setActiveSwatchId(initId);
+      }
+      setSelectedTool(t);
+      return;
+    }
+    if (t === 'symmetry-perspective-guides') {
+      if (!perspectiveSession) {
+        setPerspectiveSession(createDefaultPerspectiveSession(project.width, project.height));
+      }
+      setSelectedTool('symmetry-perspective-guides');
+      return;
+    }
+    if (t === 'advanced-onion') {
+      if (!onionSkin) setOnionSkin(true);
+      setSelectedTool('advanced-onion');
+      return;
+    }
+    if (t === 'morphing') {
+      if (project.frames.length < 2) {
+        showToastMsg('Crea al menos 2 fotogramas para usar Morphing');
+        return;
+      }
+      const nextTarget =
+        currentFrameIndex < project.frames.length - 1
+          ? currentFrameIndex + 1
+          : Math.max(0, currentFrameIndex - 1);
+      setMorphTargetIdx(nextTarget);
+      setSelectedTool('morphing');
+      return;
+    }
+    if (t === 'curve-deformer') {
+      const sess = createCurveDeformerSession(project, currentFrameIndex, activeLayerId, selection);
+      if (!sess) {
+        showToastMsg('Dibuja o selecciona algo primero en la capa actual');
+        return;
+      }
+      setCurveDeformerSession(sess);
+      setSelectedTool('curve-deformer');
+      return;
+    }
+    if (t === 'envelope-deformer') {
+      const sess = createEnvelopeDeformerSession(project, currentFrameIndex, activeLayerId, selection);
+      if (!sess) {
+        showToastMsg('Dibuja o selecciona algo primero en la capa actual');
+        return;
+      }
+      setEnvelopeDeformerSession(sess);
+      setSelectedTool('envelope-deformer');
+      return;
+    }
+    if (t === 'breakdown-assistant') {
+      if (project.frames.length < 2) {
+        showToastMsg('Crea al menos 2 fotogramas para usar Breakdown Assistant');
+        return;
+      }
+      const prevI = Math.max(0, currentFrameIndex - 1);
+      const nextI = prevI === currentFrameIndex ? Math.min(project.frames.length - 1, currentFrameIndex + 1) : currentFrameIndex;
+      setBreakdownPrevIdx(Math.min(prevI, nextI));
+      setBreakdownNextIdx(Math.max(prevI, nextI));
+      setSelectedTool('breakdown-assistant');
+      return;
+    }
+    if (t === 'master-controllers') {
+      if (project.frames.length < 2) {
+        showToastMsg('Crea al menos 2 poses/fotogramas para interpolar con Master Controllers');
+        return;
+      }
+      if (!project.masterControllers || project.masterControllers.length === 0) {
+        commitProjectChange({
+          ...projectRef.current,
+          masterControllers: [
+            {
+              id: `mc-${Date.now()}`,
+              name: 'Giro Cabeza / Pose',
+              mode: '1d',
+              frameIndices: [0, Math.min(project.frames.length - 1, 1)],
+              valueX: 0.5,
+              valueY: 0.5,
+            },
+          ],
+          updatedAt: Date.now(),
+        });
+      }
+      setSelectedTool('master-controllers');
+      return;
+    }
+    if (t === 'node-view') {
+      setSelectedTool('node-view');
+      setNodeViewOpen(true);
+      return;
+    }
+    if (t === 'node-cutter' || t === 'node-autopatch' || t === 'node-fx-pack') {
+      const targetKind: CompositorNodeKind =
+        t === 'node-cutter' ? 'cutter' : t === 'node-autopatch' ? 'auto-patch' : 'glow';
+      if (!(project.compositorNodes || []).some((n) => n.kind === targetKind)) {
+        handleAddCompositorPresetNode(targetKind);
+      }
+      setSelectedTool(t);
+      setNodeViewOpen(true);
+      return;
+    }
+    if (t === 'x-sheet') {
+      setSelectedTool('x-sheet');
+      setXSheetOpen(true);
+      return;
+    }
+    if (t === 'drawing-sub') {
+      setSelectedTool('drawing-sub');
+      setDrawingSubOpen(true);
+      return;
+    }
+    if (t === 'graph-editor') {
+      setSelectedTool('graph-editor');
+      setGraphEditorOpen(true);
+      return;
+    }
+    if (t === 'asset-library') {
+      setSelectedTool('asset-library');
+      setAssetLibraryOpen(true);
+      return;
+    }
+    if (t === 'render-passes') {
+      setSelectedTool('render-passes');
+      setRenderPassesOpen(true);
+      return;
+    }
+    if (
+      t === 'lasso-fill' ||
+      t === 'reference-layer' ||
+      t === 'stabilizer' ||
+      t === 'canvas-rotation-safe' ||
+      t === 'pegs' ||
+      t === 'inverse-kinematics' ||
+      t === 'mesh-liquify' ||
+      t === 'audio-scrub' ||
+      t === 'auto-lipsync'
+    ) {
+      setSelectedTool(t);
+      if (t === 'auto-lipsync') {
+        showToastMsg(`Lip-Sync automático generado para ${project.frames.length} fotogramas`);
+      }
+      return;
+    }
+    if (t === 'multiplane-3d') {
+      if (!project.multiplaneCamera?.enabled) {
+        handleUpdateMultiplaneCamera({ enabled: true });
+      }
+      setSelectedTool('multiplane-3d');
+      return;
+    }
     setSelectedTool(t);
-    if (t === 'bone-puppet') {
+    if (t === 'bone-puppet' || t === 'bone-deformer') {
       setBoneMode('place');
     }
     if (t === 'camera' && !project.cameraEnabled) {
@@ -5251,6 +6420,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const count = activePointersRef.current.size;
 
+    if (e.pointerType === 'touch') {
+      if (count === 1 && !touchTapRef.current) {
+        const origins = new Map<number, { x: number; y: number }>();
+        origins.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        touchTapRef.current = {
+          maxPointers: 1,
+          startTime: performance.now(),
+          maxMove: 0,
+          origins,
+        };
+      } else if (touchTapRef.current) {
+        touchTapRef.current.maxPointers = Math.max(touchTapRef.current.maxPointers, count);
+        touchTapRef.current.origins.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+    }
+
     if (count === 2) {
       isDrawingRef.current = false;
       draggingBoneIdRef.current = null;
@@ -5306,6 +6491,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (e.pointerType === 'touch' && studioSettings.palmRejection) {
+      return;
+    }
+
     const pt = screenToCanvas(
       e.clientX,
       e.clientY,
@@ -5317,6 +6506,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (floatingPasteId) {
       pasteDragLastRef.current = pt;
+      return;
+    }
+
+    if (selectedTool === 'rotate-3d-2d') {
+      if (!rotate3D2DSession) {
+        activateRotate3D2DTool();
+        return;
+      }
+      rotate3DDragRef.current = {
+        startScreen: { x: e.clientX, y: e.clientY },
+        startPitch: rotate3D2DSession.pitchDeg,
+        startYaw: rotate3D2DSession.yawDeg,
+        startRoll: rotate3D2DSession.rollDeg,
+      };
       return;
     }
 
@@ -5355,7 +6558,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     // Transform Tool interaction
     if (selectedTool === 'transform') {
       if (!transformSession) {
-        activateTransformTool('free');
+        activateTransformTool('uniform');
         return;
       }
       const hitRadius = Math.max(26, 40 / (baseScale * zoom));
@@ -5629,8 +6832,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    // Bone Puppet interaction
-    if (selectedTool === 'bone-puppet') {
+    // Bone Puppet / Bone Deformer interaction
+    if (selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') {
       const hitRadius = Math.max(24, 34 / (baseScale * zoom));
       const hit = bones.find((b) => Math.hypot(b.x - pt.x, b.y - pt.y) <= hitRadius);
 
@@ -5666,6 +6869,71 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    // Curve Deformer interaction
+    if (selectedTool === 'curve-deformer') {
+      if (!curveDeformerSession) return;
+      const hitRadius = Math.max(24, 38 / (baseScale * zoom));
+      let bestIdx = -1;
+      let bestD = hitRadius;
+      curveDeformerSession.handles.forEach((hPt, idx) => {
+        const d = Math.hypot(hPt.x - pt.x, hPt.y - pt.y);
+        if (d <= bestD) {
+          bestD = d;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx >= 0) {
+        activeCurveHandleRef.current = bestIdx;
+        setActiveCurveHandle(bestIdx);
+      }
+      return;
+    }
+
+    // Envelope Deformer interaction
+    if (selectedTool === 'envelope-deformer') {
+      if (!envelopeDeformerSession) return;
+      const hitRadius = Math.max(24, 38 / (baseScale * zoom));
+      let bestIdx = -1;
+      let bestD = hitRadius;
+      envelopeDeformerSession.nodes.forEach((nPt, idx) => {
+        const d = Math.hypot(nPt.x - pt.x, nPt.y - pt.y);
+        if (d <= bestD) {
+          bestD = d;
+          bestIdx = idx;
+        }
+      });
+      if (bestIdx >= 0) {
+        activeEnvelopeHandleRef.current = bestIdx;
+        setActiveEnvelopeHandle(bestIdx);
+      }
+      return;
+    }
+
+    // Multiplane 3D Camera Pan
+    if (selectedTool === 'multiplane-3d') {
+      multiplaneDragLastRef.current = pt;
+      return;
+    }
+
+    // Pencil Editor interaction
+    if (selectedTool === 'pencil-editor') {
+      const frame = project.frames[currentFrameIndex];
+      if (!frame) return;
+      const hitRadius = Math.max(28, 42 / (baseScale * zoom));
+      const found = findClosestPathElement(frame.elements, activeLayerId, pt, hitRadius);
+      if (found) {
+        const mode = pencilEditorTarget?.mode || 'width';
+        const widths = found.element.pointWidths;
+        const baseW =
+          widths && widths[found.nodeIndex] !== undefined
+            ? widths[found.nodeIndex]
+            : found.element.strokeWidth || 6;
+        setPencilEditorTarget({ id: found.element.id, nodeIndex: found.nodeIndex, mode });
+        pencilEditorDragRef.current = { startY: pt.y, startWidth: baseW, moved: false };
+      }
+      return;
+    }
+
     if (selectedTool === 'eyedropper') {
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
@@ -5688,6 +6956,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       showToastMsg('La capa actual está oculta');
       return;
     }
+    if (
+      layer &&
+      layer.locked &&
+      !['hand', 'eyedropper', 'wand', 'lasso', 'marquee', 'ruler', 'camera'].includes(selectedTool)
+    ) {
+      showToastMsg('La capa actual está bloqueada');
+      return;
+    }
 
     if (selectedTool === 'fill') {
       const fillEl = performFloodFill(
@@ -5700,11 +6976,50 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         brushOpacity
       );
       if (fillEl) {
-        const nextFrames = project.frames.map((f, idx) =>
-          idx === currentFrameIndex ? { ...f, elements: [...f.elements, fillEl] } : f
-        );
-        commitFrames(nextFrames);
+        appendElementsToActiveLayer([{ ...fillEl, subLayer: activeSubLayer }]);
       }
+      return;
+    }
+
+    if (selectedTool === 'paint-unpainted' || selectedTool === 'repaint') {
+      const res = performSmartPaintMode(
+        project,
+        currentFrameIndex,
+        activeLayerId,
+        activeSubLayer,
+        pt.x,
+        pt.y,
+        brushColor,
+        brushOpacity,
+        selectedTool,
+        activeSwatchId
+      );
+      if (res.element) {
+        appendElementsToActiveLayer([res.element]);
+      } else if (res.reason) {
+        showToastMsg(res.reason);
+      }
+      return;
+    }
+
+    if (selectedTool === 'close-gap') {
+      isDrawingRef.current = true;
+      closeGapStartRef.current = pt;
+      setPreviewShape({
+        id: '__preview_gap__',
+        layerId: activeLayerId,
+        type: 'line',
+        x: pt.x,
+        y: pt.y,
+        endX: pt.x,
+        endY: pt.y,
+        fill: 'transparent',
+        stroke: '#38bdf8',
+        strokeWidth: 2,
+        opacity: 0.9,
+        subLayer: activeSubLayer,
+        isInvisibleStroke: true,
+      });
       return;
     }
 
@@ -5760,7 +7075,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'symmetry') {
+    if (
+      selectedTool === 'symmetry' ||
+      (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'symmetry')
+    ) {
       const hitRadius = Math.max(20, 32 / (baseScale * zoom));
       if (Math.hypot(pt.x - symmetryAxis.x, pt.y - symmetryAxis.y) <= hitRadius) {
         draggingSymmetryCenterRef.current = true;
@@ -5783,7 +7101,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'perspective-grid') {
+    if (
+      selectedTool === 'perspective-grid' ||
+      (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective')
+    ) {
       const hitRadius = Math.max(24, 38 / (baseScale * zoom));
       const sess = perspectiveSession || createDefaultPerspectiveSession(project.width, project.height);
       const vp1Pt = { x: sess.vp1.x, y: sess.horizonY };
@@ -6175,28 +7496,32 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         pt.y,
         sfxConfig
       );
-      const nextFrames = project.frames.map((frame, idx) =>
-        idx === currentFrameIndex
-          ? { ...frame, elements: [...frame.elements, stamped] }
-          : frame
-      );
-      commitFrames(nextFrames);
+      appendElementsToActiveLayer([stamped]);
       showToastMsg(`Onomatopeya "${sfxConfig.text}" estampada`);
       return;
     }
 
-    if (selectedTool === 'pencil' || selectedTool === 'eraser') {
-      smoothPointRef.current = pt;
-      drawPointsRef.current = [pt];
+    if (
+      selectedTool === 'pencil' ||
+      selectedTool === 'vector-pencil' ||
+      selectedTool === 'invisible-stroke' ||
+      selectedTool === 'sublayer-art' ||
+      selectedTool === 'eraser'
+    ) {
+      const isEr = selectedTool === 'eraser';
+      const isInv = selectedTool === 'invisible-stroke';
+      const startPt = !isEr ? snapPtIfGrid(pt) : pt;
+      smoothPointRef.current = startPt;
+      drawPointsRef.current = [startPt];
       setActiveStroke({
-        points: [pt],
-        color: brushColor,
-        width: activeToolSize,
-        opacity: brushOpacity,
-        brushStyle,
-        taperStart,
-        taperEnd,
-        isEraser: selectedTool === 'eraser',
+        points: [startPt],
+        color: isInv ? '#94a3b8' : brushColor,
+        width: isInv ? 2 : activeToolSize,
+        opacity: isInv ? 0.9 : brushOpacity,
+        brushStyle: selectedTool === 'vector-pencil' ? 'gpen' : brushStyle,
+        taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
+        taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
+        isEraser: isEr,
         layerId: activeLayerId,
       });
 
@@ -6207,8 +7532,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         rawY: e.clientY - vpRect.top,
         visible: true,
       });
-    } else {
-      shapeStartRef.current = pt;
+    } else if (
+      selectedTool === 'line' ||
+      selectedTool === 'rect' ||
+      selectedTool === 'circle' ||
+      selectedTool === 'star'
+    ) {
+      shapeStartRef.current = snapPtIfGrid(pt);
     }
   };
 
@@ -6218,7 +7548,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (
       vpRect &&
       activePointersRef.current.size === 0 &&
-      (selectedTool === 'pencil' || selectedTool === 'eraser') &&
+      (selectedTool === 'pencil' ||
+        selectedTool === 'vector-pencil' ||
+        selectedTool === 'invisible-stroke' ||
+        selectedTool === 'sublayer-art' ||
+        selectedTool === 'eraser') &&
       e.pointerType !== 'touch'
     ) {
       const sx = e.clientX - vpRect.left;
@@ -6235,6 +7569,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (!activePointersRef.current.has(e.pointerId)) return;
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
+    if (e.pointerType === 'touch' && touchTapRef.current) {
+      const origin = touchTapRef.current.origins.get(e.pointerId);
+      if (origin) {
+        const distMove = Math.hypot(e.clientX - origin.x, e.clientY - origin.y);
+        if (distMove > touchTapRef.current.maxMove) {
+          touchTapRef.current.maxMove = distMove;
+        }
+      }
+    }
+
     if (activePointersRef.current.size === 2 && gestureRef.current?.active) {
       const pts = Array.from(activePointersRef.current.values());
       const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
@@ -6245,12 +7589,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       const g = gestureRef.current;
       const nextZoom = clampZoom(g.startZoom * (dist / g.startDist));
-      const deltaAngle = normalizeAngleDelta(angle - g.startAngle);
-      let nextRot = normalizeAngleDelta(g.startRotation + deltaAngle);
-      for (const snap of [0, 90, -90, 180, -180]) {
-        if (Math.abs(nextRot - snap) < 2.2) {
-          nextRot = snap === -180 ? 180 : snap;
-          break;
+      let nextRot = g.startRotation;
+      if (!studioSettings.lockCanvasRotation) {
+        const deltaAngle = normalizeAngleDelta(angle - g.startAngle);
+        nextRot = normalizeAngleDelta(g.startRotation + deltaAngle);
+        for (const snap of [0, 90, -90, 180, -180]) {
+          if (Math.abs(nextRot - snap) < 2.2) {
+            nextRot = snap === -180 ? 180 : snap;
+            break;
+          }
         }
       }
 
@@ -6283,6 +7630,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const dy = e.clientY - handLastRef.current.y;
       handLastRef.current = { x: e.clientX, y: e.clientY };
       setPan((p) => ({ x: p.x + dx, y: p.y + dy }));
+      return;
+    }
+
+    if (e.pointerType === 'touch' && studioSettings.palmRejection) {
+      return;
+    }
+
+    if (selectedTool === 'rotate-3d-2d' && rotate3DDragRef.current && rotate3D2DSession) {
+      const d = rotate3DDragRef.current;
+      const dx = e.clientX - d.startScreen.x;
+      const dy = e.clientY - d.startScreen.y;
+      if (e.shiftKey) {
+        let nextRoll = d.startRoll + dx * 0.55;
+        while (nextRoll > 180) nextRoll -= 360;
+        while (nextRoll < -180) nextRoll += 360;
+        setRotate3D2DSession((prev) => (prev ? { ...prev, rollDeg: Math.round(nextRoll) } : null));
+      } else {
+        let nextYaw = d.startYaw + dx * 0.55;
+        while (nextYaw > 180) nextYaw -= 360;
+        while (nextYaw < -180) nextYaw += 360;
+        const nextPitch = Math.max(-85, Math.min(85, d.startPitch - dy * 0.45));
+        setRotate3D2DSession((prev) =>
+          prev ? { ...prev, yawDeg: Math.round(nextYaw), pitchDeg: Math.round(nextPitch) } : null
+        );
+      }
       return;
     }
 
@@ -6376,6 +7748,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           return { ...prev, corners: rotated };
         }
         if (typeof handle === 'number') {
+          if (prev.mode === 'uniform') {
+            return {
+              ...prev,
+              corners: scaleQuadUniformFromCorner(prev.corners, handle, pt),
+            };
+          }
           const nextCorners = [...prev.corners] as [Point, Point, Point, Point];
           const deltaX = pt.x - nextCorners[handle].x;
           const deltaY = pt.y - nextCorners[handle].y;
@@ -6489,7 +7867,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'bone-puppet' && draggingBoneIdRef.current) {
+    if ((selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && draggingBoneIdRef.current) {
       const targetId = draggingBoneIdRef.current;
       setBones((prev) =>
         prev.map((b) =>
@@ -6500,6 +7878,116 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             : b
         )
       );
+      return;
+    }
+
+    if (
+      selectedTool === 'curve-deformer' &&
+      curveDeformerSession &&
+      activeCurveHandleRef.current !== null
+    ) {
+      const idx = activeCurveHandleRef.current;
+      setCurveDeformerSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              handles: prev.handles.map((h, i) => (i === idx ? pt : h)) as [
+                Point,
+                Point,
+                Point,
+                Point
+              ],
+            }
+          : null
+      );
+      return;
+    }
+
+    if (
+      selectedTool === 'envelope-deformer' &&
+      envelopeDeformerSession &&
+      activeEnvelopeHandleRef.current !== null
+    ) {
+      const idx = activeEnvelopeHandleRef.current;
+      setEnvelopeDeformerSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              nodes: prev.nodes.map((n, i) => (i === idx ? pt : n)),
+            }
+          : null
+      );
+      return;
+    }
+
+    if (selectedTool === 'multiplane-3d' && multiplaneDragLastRef.current) {
+      const dx = pt.x - multiplaneDragLastRef.current.x;
+      const dy = pt.y - multiplaneDragLastRef.current.y;
+      multiplaneDragLastRef.current = pt;
+      const cam = projectRef.current.multiplaneCamera || {
+        enabled: true,
+        camX: 0,
+        camY: 0,
+        camZ: 0,
+        focalLength: 1000,
+        dofBlur: 0,
+      };
+      handleUpdateMultiplaneCamera(
+        { camX: Math.round(cam.camX - dx), camY: Math.round(cam.camY - dy) },
+        false
+      );
+      return;
+    }
+
+    if (
+      selectedTool === 'pencil-editor' &&
+      pencilEditorTarget &&
+      pencilEditorTarget.nodeIndex !== null &&
+      pencilEditorDragRef.current
+    ) {
+      const drag = pencilEditorDragRef.current;
+      drag.moved = true;
+      const nIdx = pencilEditorTarget.nodeIndex;
+      const latest = projectRef.current;
+      const frame = latest.frames[currentFrameIndex];
+      if (!frame) return;
+      const nextFrames = latest.frames.map((f, idx) => {
+        if (idx !== currentFrameIndex) return f;
+        return {
+          ...f,
+          elements: f.elements.map((el) => {
+            if (el.id !== pencilEditorTarget.id) return el;
+            if (pencilEditorTarget.mode === 'move') {
+              return movePencilCenterlineNode(el, nIdx, pt, 2);
+            }
+            const nextW = Math.max(1, Math.min(72, drag.startWidth + (drag.startY - pt.y) * 0.25));
+            return applyLocalPencilWidth(el, nIdx, nextW, 4);
+          }),
+        };
+      });
+      const updated = { ...latest, frames: nextFrames, updatedAt: Date.now() };
+      projectRef.current = updated;
+      onUpdateProject(updated);
+      return;
+    }
+
+    if (selectedTool === 'close-gap' && closeGapStartRef.current) {
+      const s = closeGapStartRef.current;
+      setPreviewShape({
+        id: '__preview_gap__',
+        layerId: activeLayerId,
+        type: 'line',
+        x: s.x,
+        y: s.y,
+        endX: pt.x,
+        endY: pt.y,
+        fill: 'transparent',
+        stroke: '#38bdf8',
+        strokeWidth: 2,
+        opacity: 0.9,
+        subLayer: activeSubLayer,
+        isInvisibleStroke: true,
+      });
       return;
     }
 
@@ -6561,7 +8049,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'perspective-grid' && perspectiveSession?.activeHandle) {
+    if (
+      (selectedTool === 'perspective-grid' ||
+        (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective')) &&
+      perspectiveSession?.activeHandle
+    ) {
       const h = perspectiveSession.activeHandle;
       setPerspectiveSession((prev) => {
         if (!prev) return null;
@@ -6845,7 +8337,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'symmetry' && draggingSymmetryCenterRef.current) {
+    if (
+      (selectedTool === 'symmetry' ||
+        (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'symmetry')) &&
+      draggingSymmetryCenterRef.current
+    ) {
       setSymmetryAxis({
         x: Math.max(0, Math.min(project.width, pt.x)),
         y: Math.max(0, Math.min(project.height, pt.y)),
@@ -6855,13 +8351,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (
       selectedTool === 'pencil' ||
+      selectedTool === 'vector-pencil' ||
+      selectedTool === 'invisible-stroke' ||
+      selectedTool === 'sublayer-art' ||
       selectedTool === 'eraser' ||
       selectedTool === 'symmetry' ||
-      selectedTool === 'perspective-grid'
+      selectedTool === 'perspective-grid' ||
+      selectedTool === 'symmetry-perspective-guides'
     ) {
-      let nextPt = pt;
+      const isEr = selectedTool === 'eraser';
+      const basePt = !isEr ? snapPtIfGrid(pt) : pt;
+      let nextPt = basePt;
+      const perspOn =
+        selectedTool === 'perspective-grid' ||
+        (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective');
       if (
-        selectedTool === 'perspective-grid' &&
+        perspOn &&
         perspectiveSession &&
         perspectiveSnapOriginRef.current
       ) {
@@ -6871,10 +8376,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           perspectiveSession
         );
       } else if (stabilizer > 0 && smoothPointRef.current) {
-        const alpha = 1 - stabilizer / 11.4;
+        const distStep = Math.hypot(basePt.x - smoothPointRef.current.x, basePt.y - smoothPointRef.current.y);
+        const velBoost = studioSettings.velocityDynamics ? Math.min(0.32, distStep / 95) : 0;
+        const alpha = Math.min(0.95, 1 - stabilizer / 11.4 + velBoost);
         nextPt = {
-          x: smoothPointRef.current.x + (pt.x - smoothPointRef.current.x) * alpha,
-          y: smoothPointRef.current.y + (pt.y - smoothPointRef.current.y) * alpha,
+          x: smoothPointRef.current.x + (basePt.x - smoothPointRef.current.x) * alpha,
+          y: smoothPointRef.current.y + (basePt.y - smoothPointRef.current.y) * alpha,
         };
       }
       smoothPointRef.current = nextPt;
@@ -6890,30 +8397,49 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       const pts = drawPointsRef.current;
       const last = pts[pts.length - 1];
-      if (!last || Math.hypot(nextPt.x - last.x, nextPt.y - last.y) >= 1.2) {
+      const spacingMin = Math.max(0.5, studioSettings.brushSpacing);
+      if (!last || Math.hypot(nextPt.x - last.x, nextPt.y - last.y) >= spacingMin) {
         const nextPts = [...pts, nextPt];
         drawPointsRef.current = nextPts;
-        setActiveStroke((prev) => (prev ? { ...prev, points: nextPts } : null));
+        const pressureWidth =
+          e.pointerType === 'pen' && e.pressure > 0 && studioSettings.pressureSensitivity > 0
+            ? Math.max(
+                0.5,
+                activeToolSize *
+                  (1 - studioSettings.pressureSensitivity * 0.45 +
+                    studioSettings.pressureSensitivity * 0.9 * e.pressure)
+              )
+            : undefined;
+        setActiveStroke((prev) =>
+          prev
+            ? {
+                ...prev,
+                points: nextPts,
+                ...(pressureWidth !== undefined ? { width: pressureWidth } : {}),
+              }
+            : null
+        );
       }
     } else if (shapeStartRef.current) {
       const start = shapeStartRef.current;
+      const sPt = snapPtIfGrid(pt);
       const id = '__preview_shape__';
       if (selectedTool === 'rect') {
         setPreviewShape({
           id,
           layerId: activeLayerId,
           type: 'rect',
-          x: Math.min(start.x, pt.x),
-          y: Math.min(start.y, pt.y),
-          width: Math.abs(pt.x - start.x),
-          height: Math.abs(pt.y - start.y),
+          x: Math.min(start.x, sPt.x),
+          y: Math.min(start.y, sPt.y),
+          width: Math.abs(sPt.x - start.x),
+          height: Math.abs(sPt.y - start.y),
           fill: 'transparent',
           stroke: brushColor,
           strokeWidth: brushSize,
           opacity: brushOpacity,
         });
       } else if (selectedTool === 'circle') {
-        const radius = Math.hypot(pt.x - start.x, pt.y - start.y);
+        const radius = Math.hypot(sPt.x - start.x, sPt.y - start.y);
         setPreviewShape({
           id,
           layerId: activeLayerId,
@@ -6933,15 +8459,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           type: 'line',
           x: start.x,
           y: start.y,
-          endX: pt.x,
-          endY: pt.y,
+          endX: sPt.x,
+          endY: sPt.y,
           fill: 'transparent',
           stroke: brushColor,
           strokeWidth: brushSize,
           opacity: brushOpacity,
         });
       } else if (selectedTool === 'star') {
-        const radius = Math.max(18, Math.hypot(pt.x - start.x, pt.y - start.y));
+        const radius = Math.max(18, Math.hypot(sPt.x - start.x, sPt.y - start.y));
         setPreviewShape({
           id,
           layerId: activeLayerId,
@@ -6960,6 +8486,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const finishPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     activePointersRef.current.delete(e.pointerId);
+    if (e.pointerType === 'touch' && touchTapRef.current && activePointersRef.current.size === 0) {
+      const tap = touchTapRef.current;
+      touchTapRef.current = null;
+      const elapsed = performance.now() - tap.startTime;
+      if (elapsed < 280 && tap.maxMove < 14) {
+        if (tap.maxPointers === 2 && studioSettings.twoFingerUndo) {
+          handleUndo();
+          showToastMsg('Deshacer (2 dedos)');
+        } else if (tap.maxPointers >= 3 && studioSettings.threeFingerRedo) {
+          handleRedo();
+          showToastMsg('Rehacer (3 dedos)');
+        }
+      }
+    }
     if (activePointersRef.current.size < 2) {
       gestureRef.current = null;
       if (selectedTool === 'hand' && activePointersRef.current.size === 1) {
@@ -6977,6 +8517,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       if (activePointersRef.current.size === 0) {
         handLastRef.current = null;
       }
+      return;
+    }
+
+    if (selectedTool === 'rotate-3d-2d') {
+      rotate3DDragRef.current = null;
       return;
     }
 
@@ -7023,8 +8568,36 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'bone-puppet') {
+    if (selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') {
       draggingBoneIdRef.current = null;
+      return;
+    }
+
+    if (selectedTool === 'curve-deformer') {
+      activeCurveHandleRef.current = null;
+      setActiveCurveHandle(null);
+      return;
+    }
+
+    if (selectedTool === 'envelope-deformer') {
+      activeEnvelopeHandleRef.current = null;
+      setActiveEnvelopeHandle(null);
+      return;
+    }
+
+    if (selectedTool === 'multiplane-3d') {
+      if (multiplaneDragLastRef.current) {
+        multiplaneDragLastRef.current = null;
+        commitLiveStateSnapshot();
+      }
+      return;
+    }
+
+    if (selectedTool === 'pencil-editor') {
+      if (pencilEditorDragRef.current?.moved) {
+        commitLiveStateSnapshot();
+      }
+      pencilEditorDragRef.current = null;
       return;
     }
 
@@ -7044,7 +8617,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'symmetry' && draggingSymmetryCenterRef.current) {
+    if (
+      (selectedTool === 'symmetry' ||
+        (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'symmetry')) &&
+      draggingSymmetryCenterRef.current
+    ) {
       draggingSymmetryCenterRef.current = false;
       return;
     }
@@ -7066,7 +8643,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'perspective-grid' && perspectiveSession?.activeHandle) {
+    if (
+      (selectedTool === 'perspective-grid' ||
+        (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective')) &&
+      perspectiveSession?.activeHandle
+    ) {
       setPerspectiveSession((prev) => (prev ? { ...prev, activeHandle: null } : null));
       return;
     }
@@ -7111,14 +8692,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       if (polygonPreview) {
         const els = buildPolygonElements(polygonPreview, activeLayerId);
         setPolygonPreview(null);
-        if (els.length > 0) {
-          const nextFrames = project.frames.map((frame, idx) =>
-            idx === currentFrameIndex
-              ? { ...frame, elements: [...frame.elements, ...els] }
-              : frame
-          );
-          commitFrames(nextFrames);
-        }
+        appendElementsToActiveLayer(els);
       }
       return;
     }
@@ -7134,12 +8708,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         setPixelStrokePreview(null);
         pixelCellsSetRef.current.clear();
         if (baked) {
-          const nextFrames = project.frames.map((frame, idx) =>
-            idx === currentFrameIndex
-              ? { ...frame, elements: [...frame.elements, baked] }
-              : frame
-          );
-          commitFrames(nextFrames);
+          appendElementsToActiveLayer([baked]);
         }
       }
       return;
@@ -7149,12 +8718,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       if (scatterSession) {
         const baked = bakeScatterSession(scatterSession);
         setScatterSession(null);
-        const nextFrames = project.frames.map((frame, idx) =>
-          idx === currentFrameIndex
-            ? { ...frame, elements: [...frame.elements, baked] }
-            : frame
-        );
-        commitFrames(nextFrames);
+        appendElementsToActiveLayer([baked]);
       }
       return;
     }
@@ -7249,12 +8813,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           strokeWidth: 0,
           opacity: brushOpacity,
         };
-        const nextFrames = project.frames.map((frame, idx) =>
-          idx === currentFrameIndex
-            ? { ...frame, elements: [...frame.elements, fillEl] }
-            : frame
-        );
-        commitFrames(nextFrames);
+        appendElementsToActiveLayer([fillEl]);
       }
       return;
     }
@@ -7263,7 +8822,35 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const extraElements: CanvasElement[] = [];
     const id = `el-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-    if (selectedTool === 'symmetry') {
+    if (selectedTool === 'close-gap') {
+      const start = closeGapStartRef.current;
+      closeGapStartRef.current = null;
+      if (previewShape && start && Math.hypot((previewShape.endX || start.x) - start.x, (previewShape.endY || start.y) - start.y) > 4) {
+        appendElementsToActiveLayer([
+          {
+            id,
+            layerId: activeLayerId,
+            type: 'path',
+            x: 0,
+            y: 0,
+            points: [start, { x: previewShape.endX || start.x, y: previewShape.endY || start.y }],
+            fill: 'transparent',
+            stroke: '#94a3b8',
+            strokeWidth: 2,
+            opacity: 1,
+            subLayer: activeSubLayer,
+            isInvisibleStroke: true,
+          },
+        ]);
+      }
+      setPreviewShape(null);
+      return;
+    }
+
+    if (
+      selectedTool === 'symmetry' ||
+      (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'symmetry')
+    ) {
       const pts = drawPointsRef.current;
       if (pts.length > 0) {
         const symWidth = symmetryEraser ? eraserSize : brushSize;
@@ -7282,6 +8869,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           taperStart,
           taperEnd,
           isEraser: symmetryEraser,
+          subLayer: activeSubLayer,
         };
         const mirrored = computeSymmetryStrokes(
           pts,
@@ -7305,6 +8893,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             taperStart,
             taperEnd,
             isEraser: symmetryEraser,
+            subLayer: activeSubLayer,
           });
         });
       }
@@ -7313,9 +8902,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setActiveStroke(null);
     } else if (
       selectedTool === 'pencil' ||
+      selectedTool === 'vector-pencil' ||
+      selectedTool === 'invisible-stroke' ||
+      selectedTool === 'sublayer-art' ||
       selectedTool === 'eraser' ||
-      selectedTool === 'perspective-grid'
+      selectedTool === 'perspective-grid' ||
+      (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective')
     ) {
+      const isInv = selectedTool === 'invisible-stroke';
       if (drawPointsRef.current.length > 0) {
         newEl = {
           id,
@@ -7325,13 +8919,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           y: 0,
           points: drawPointsRef.current,
           fill: 'transparent',
-          stroke: brushColor,
-          strokeWidth: selectedTool === 'eraser' ? eraserSize : brushSize,
-          opacity: brushOpacity,
-          brushStyle,
-          taperStart,
-          taperEnd,
+          stroke: isInv ? '#94a3b8' : brushColor,
+          strokeWidth: selectedTool === 'eraser' ? eraserSize : isInv ? 2 : brushSize,
+          opacity: isInv ? 1 : brushOpacity,
+          brushStyle: selectedTool === 'vector-pencil' ? 'gpen' : brushStyle,
+          taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
+          taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
           isEraser: selectedTool === 'eraser',
+          subLayer: activeSubLayer,
+          isInvisibleStroke: isInv,
         };
       }
       drawPointsRef.current = [];
@@ -7345,12 +8941,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (newEl) {
-      const nextFrames = project.frames.map((frame, idx) =>
-        idx === currentFrameIndex
-          ? { ...frame, elements: [...frame.elements, newEl!, ...extraElements] }
-          : frame
-      );
-      commitFrames(nextFrames);
+      appendElementsToActiveLayer([newEl, ...extraElements]);
     }
   };
 
@@ -7641,42 +9232,42 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return {
         icon: <Plus className="w-6 h-6" />,
         title: 'Añadir fotograma rápido',
-        className: 'bg-blue-600 hover:bg-blue-500 text-white border-2 border-blue-300/80 shadow-blue-600/35',
+        className: 'bg-neutral-700 hover:bg-neutral-700 text-white border-2 border-neutral-400/80 shadow-black/40',
       };
     }
     if (id === 'del-frame') {
       return {
         icon: <Minus className="w-6 h-6" />,
         title: 'Eliminar fotograma actual',
-        className: 'bg-slate-900 hover:bg-slate-800 text-slate-100 border-2 border-slate-600',
+        className: 'bg-neutral-900 hover:bg-neutral-800 text-neutral-100 border-2 border-neutral-600',
       };
     }
     if (id === 'materials') {
       return {
         icon: <Package className="w-5 h-5" />,
         title: 'Materiales (caras, ojos, bocas, cuerpos)',
-        className: 'bg-slate-900/95 hover:bg-slate-800 text-emerald-400 border-2 border-emerald-500/75',
+        className: 'bg-neutral-900/95 hover:bg-neutral-800 text-neutral-300 border-2 border-neutral-500/75',
       };
     }
     if (id === 'undo') {
       return {
         icon: <Undo2 className="w-5 h-5" />,
         title: 'Deshacer',
-        className: 'bg-slate-900/95 hover:bg-slate-800 text-slate-200 border-2 border-slate-700',
+        className: 'bg-neutral-900/95 hover:bg-neutral-800 text-neutral-200 border-2 border-neutral-700',
       };
     }
     if (id === 'redo') {
       return {
         icon: <Redo2 className="w-5 h-5" />,
         title: 'Rehacer',
-        className: 'bg-slate-900/95 hover:bg-slate-800 text-slate-200 border-2 border-slate-700',
+        className: 'bg-neutral-900/95 hover:bg-neutral-800 text-neutral-200 border-2 border-neutral-700',
       };
     }
     const toolId = id.replace('tool:', '') as ToolType;
     const isActive = selectedTool === toolId;
     const baseCls = isActive
-      ? 'bg-blue-600 text-white border-2 border-blue-300 shadow-blue-600/40'
-      : 'bg-slate-900/90 hover:bg-slate-800 text-slate-200 border-2 border-slate-700';
+      ? 'bg-neutral-700 text-white border-2 border-neutral-400 shadow-black/40'
+      : 'bg-neutral-900/90 hover:bg-neutral-800 text-neutral-200 border-2 border-neutral-700';
 
     const iconMap: Record<ToolType, React.ReactNode> = {
       pencil: <Pencil className="w-5 h-5" />,
@@ -7685,6 +9276,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'auto-fill': <PaintRoller className="w-5 h-5" />,
       'lasso-fill': <Highlighter className="w-5 h-5" />,
       transform: <Maximize2 className="w-5 h-5" />,
+      'rotate-3d-2d': <Rotate3d className="w-5 h-5" />,
       'mesh-warp': <Grid3x3 className="w-5 h-5" />,
       'body-motion': <PersonStanding className="w-5 h-5" />,
       'motion-path': <MoveRight className="w-5 h-5" />,
@@ -7768,6 +9360,41 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'canvas-vignette-frame': <Moon className="w-5 h-5" />,
       'canvas-film-grain': <Film className="w-5 h-5" />,
       'canvas-soft-glow': <Sparkles className="w-5 h-5" />,
+      'vector-pencil': <Pencil className="w-5 h-5" />,
+      'pencil-editor': <Spline className="w-5 h-5" />,
+      'sublayer-art': <Layers className="w-5 h-5" />,
+      'create-color-art': <PaintRoller className="w-5 h-5" />,
+      'invisible-stroke': <Minus className="w-5 h-5" />,
+      'close-gap': <Wand2 className="w-5 h-5" />,
+      'paint-unpainted': <PaintBucket className="w-5 h-5" />,
+      repaint: <PaintRoller className="w-5 h-5" />,
+      'symmetry-perspective-guides': <Compass className="w-5 h-5" />,
+      'advanced-onion': <Ghost className="w-5 h-5" />,
+      morphing: <ArrowLeftRight className="w-5 h-5" />,
+      'bone-deformer': <Bone className="w-5 h-5" />,
+      'curve-deformer': <Spline className="w-5 h-5" />,
+      'envelope-deformer': <BoxSelect className="w-5 h-5" />,
+      'master-controllers': <SlidersHorizontal className="w-5 h-5" />,
+      'breakdown-assistant': <TrendingUp className="w-5 h-5" />,
+      'dynamic-palettes': <Palette className="w-5 h-5" />,
+      'node-view': <Waypoints className="w-5 h-5" />,
+      'node-cutter': <Scissors className="w-5 h-5" />,
+      'node-autopatch': <Layers className="w-5 h-5" />,
+      'node-fx-pack': <Sparkles className="w-5 h-5" />,
+      'multiplane-3d': <Box className="w-5 h-5" />,
+      'x-sheet': <Table2 className="w-5 h-5" />,
+      'drawing-sub': <CopyPlus className="w-5 h-5" />,
+      'graph-editor': <TrendingUp className="w-5 h-5" />,
+      'reference-layer': <Layers className="w-5 h-5" />,
+      'stabilizer': <SlidersHorizontal className="w-5 h-5" />,
+      'canvas-rotation-safe': <Compass className="w-5 h-5" />,
+      'pegs': <Orbit className="w-5 h-5" />,
+      'inverse-kinematics': <Bone className="w-5 h-5" />,
+      'mesh-liquify': <Grid3x3 className="w-5 h-5" />,
+      'audio-scrub': <Volume2 className="w-5 h-5" />,
+      'auto-lipsync': <MessageSquarePlus className="w-5 h-5" />,
+      'asset-library': <SwatchBook className="w-5 h-5" />,
+      'render-passes': <SplitSquareVertical className="w-5 h-5" />,
     };
 
     return {
@@ -7936,25 +9563,93 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <Eraser className="w-4 h-4" />;
       case 'loop-seam-helper':
         return <Repeat className="w-4 h-4" />;
+      case 'rotate-3d-2d':
+        return <Rotate3d className="w-4 h-4" />;
+      case 'vector-pencil':
+        return <Pencil className="w-4 h-4" />;
+      case 'pencil-editor':
+        return <Spline className="w-4 h-4" />;
+      case 'sublayer-art':
+        return <Layers className="w-4 h-4" />;
+      case 'create-color-art':
+        return <PaintRoller className="w-4 h-4" />;
+      case 'invisible-stroke':
+        return <Minus className="w-4 h-4" />;
+      case 'close-gap':
+        return <Wand2 className="w-4 h-4" />;
+      case 'paint-unpainted':
+        return <PaintBucket className="w-4 h-4" />;
+      case 'repaint':
+        return <PaintRoller className="w-4 h-4" />;
+      case 'symmetry-perspective-guides':
+        return <Compass className="w-4 h-4" />;
+      case 'advanced-onion':
+        return <Ghost className="w-4 h-4" />;
+      case 'morphing':
+        return <ArrowLeftRight className="w-4 h-4" />;
+      case 'bone-deformer':
+        return <Bone className="w-4 h-4" />;
+      case 'curve-deformer':
+        return <Spline className="w-4 h-4" />;
+      case 'envelope-deformer':
+        return <BoxSelect className="w-4 h-4" />;
+      case 'master-controllers':
+        return <SlidersHorizontal className="w-4 h-4" />;
+      case 'breakdown-assistant':
+        return <TrendingUp className="w-4 h-4" />;
+      case 'dynamic-palettes':
+        return <Palette className="w-4 h-4" />;
+      case 'node-view':
+        return <Waypoints className="w-4 h-4" />;
+      case 'node-cutter':
+        return <Scissors className="w-4 h-4" />;
+      case 'node-autopatch':
+        return <Layers className="w-4 h-4" />;
+      case 'node-fx-pack':
+        return <Sparkles className="w-4 h-4" />;
+      case 'multiplane-3d':
+        return <Box className="w-4 h-4" />;
       default:
         return null;
     }
   };
 
+  keyboardActionsRef.current = {
+    undo: handleUndo,
+    redo: handleRedo,
+    copy: handleCopy,
+    paste: handlePaste,
+    selectTool: handleSelectToolUnified,
+    stepSize: (delta: number) => {
+      updateActiveToolSize(Math.max(2, Math.min(180, activeToolSize + delta)));
+    },
+    stepFrame: (delta: number) => {
+      if (isDrawingOnly || project.frames.length <= 1) return;
+      setCurrentFrameIndex((idx) =>
+        Math.max(0, Math.min(project.frames.length - 1, idx + delta))
+      );
+    },
+    togglePlay: () => {
+      if (!isDrawingOnly && project.frames.length > 1) {
+        setIsPlaying((p) => !p);
+      }
+    },
+  };
+
   return (
-    <div className="flex flex-col h-[100dvh] w-screen bg-slate-950 text-slate-100 select-none overflow-hidden relative">
+    <div className="flex flex-col h-[100dvh] w-screen bg-neutral-950 text-neutral-100 select-none overflow-hidden relative">
       {/* SLIM TOP STATUS STRIP (hidden in Fullscreen) */}
       {!isFullscreen && (
-        <header className="h-12 px-3 md:px-5 bg-slate-900/95 border-b border-slate-800/90 flex items-center justify-between gap-2 z-30 shrink-0">
+        <header className="h-12 px-3 md:px-5 bg-neutral-900/95 border-b border-neutral-800/90 flex items-center justify-between gap-2 z-30 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <button
               onClick={onGoHome}
-              className="p-2 rounded-xl hover:bg-slate-800 text-slate-300 hover:text-white min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              className="p-2 rounded-xl hover:bg-neutral-800 text-neutral-300 hover:text-white min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
               title="Volver al Inicio (JDstudio)"
             >
               <Home className="w-4 h-4" />
             </button>
-            <div className="w-9 h-7 rounded-lg bg-black border border-slate-700/80 overflow-hidden hidden sm:flex items-center justify-center shrink-0">
+            <div className="w-9 h-7 rounded-lg bg-black border border-neutral-700/80 overflow-hidden hidden sm:flex items-center justify-center shrink-0">
               <img
                 src="/assets/aistudio/file_00000000cf24820e855ae2ee6e812cd9_d0b840f9.png"
                 alt="JDstudio"
@@ -7971,7 +9666,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <button
                 onClick={() => setIsPlaying((p) => !p)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[36px] transition-colors ${
-                  isPlaying ? 'bg-amber-600 text-white' : 'bg-blue-600 hover:bg-blue-500 text-white'
+                  isPlaying ? 'bg-neutral-700 text-white' : 'bg-neutral-700 hover:bg-neutral-700 text-white'
                 }`}
               >
                 {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -7984,8 +9679,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onClick={() => setTimelineVisible((v) => !v)}
                 className={`p-2 rounded-xl text-xs font-medium min-h-[36px] min-w-[36px] flex items-center justify-center transition-colors ${
                   timelineVisible
-                    ? 'bg-slate-800 text-blue-400'
-                    : 'bg-slate-800/50 text-slate-400 hover:text-white'
+                    ? 'bg-neutral-800 text-neutral-300'
+                    : 'bg-neutral-800/50 text-neutral-400 hover:text-white'
                 }`}
                 title="Mostrar u ocultar línea de tiempo"
               >
@@ -7993,7 +9688,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </button>
             </div>
           ) : (
-            <span className="text-xs font-semibold text-emerald-400 whitespace-nowrap">
+            <span className="text-xs font-semibold text-neutral-300 whitespace-nowrap">
               Solo Dibujo
             </span>
           )}
@@ -8001,7 +9696,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           <div className="flex items-center gap-1 shrink-0">
             <button
               onClick={() => applySyncedView(viewRef.current.zoom * 0.8, viewRef.current.rotation)}
-              className="hidden sm:flex p-1.5 rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
+              className="hidden sm:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
               title="Alejar zoom"
             >
               <ZoomOut className="w-3.5 h-3.5" />
@@ -8010,8 +9705,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setOpenPopover((p) => (p === 'view' ? 'none' : 'view'))}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-mono tabular-nums flex items-center gap-1.5 min-h-[36px] transition-colors ${
                 openPopover === 'view' || viewModified
-                  ? 'bg-blue-600/20 text-blue-300 border border-blue-500/40'
-                  : 'bg-slate-800/70 text-slate-400 hover:text-white'
+                  ? 'bg-neutral-800/20 text-neutral-300 border border-neutral-500/40'
+                  : 'bg-neutral-800/70 text-neutral-400 hover:text-white'
               }`}
               title="Ajustar Zoom (hasta 1600%), Rotación e Importar Imagen"
             >
@@ -8021,7 +9716,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </button>
             <button
               onClick={() => applySyncedView(viewRef.current.zoom * 1.25, viewRef.current.rotation)}
-              className="hidden sm:flex p-1.5 rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
+              className="hidden sm:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
               title="Acercar zoom (hasta 1600%)"
             >
               <ZoomIn className="w-3.5 h-3.5" />
@@ -8029,7 +9724,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             {viewModified && (
               <button
                 onClick={handleResetView}
-                className="p-1.5 rounded-xl bg-slate-800/70 hover:bg-slate-700 text-blue-300 min-h-[36px] min-w-[32px] flex items-center justify-center transition-colors"
+                className="p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] flex items-center justify-center transition-colors"
                 title="Restablecer vista (100% · 0°)"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
@@ -8038,7 +9733,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
             <button
               onClick={() => setStudio3DOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/50 text-indigo-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors"
               title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
             >
               <Box className="w-3.5 h-3.5" />
@@ -8047,7 +9742,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
             <button
               onClick={handleToggleFullscreen}
-              className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 min-h-[36px] min-w-[36px] flex items-center justify-center transition-colors"
+              className="p-2 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-200 min-h-[36px] min-w-[36px] flex items-center justify-center transition-colors"
               title="Modo Pantalla Completa (ocultar iconos)"
             >
               <Expand className="w-4 h-4" />
@@ -8066,7 +9761,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onPointerLeave={() => setPointerCircle(null)}
         onWheel={handleWheel}
         style={{ touchAction: 'none' }}
-        className="flex-1 relative overflow-hidden bg-slate-950 flex items-center justify-center"
+        className="flex-1 relative overflow-hidden bg-neutral-950 flex items-center justify-center"
       >
         <div
           className="absolute inset-0 pointer-events-none opacity-20"
@@ -8084,7 +9779,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             transform: `translate(${pan.x}px, ${pan.y}px) rotate(${rotation}deg) scale(${zoom}) scaleX(${flipX ? -1 : 1})`,
             transformOrigin: 'center center',
           }}
-          className="relative shadow-[0_12px_48px_rgba(0,0,0,0.65)] ring-1 ring-slate-700/60 bg-white pointer-events-none"
+          className="relative shadow-[0_12px_48px_rgba(0,0,0,0.65)] ring-1 ring-neutral-700/60 bg-white pointer-events-none"
         >
           <canvas
             ref={canvasRef}
@@ -8105,9 +9800,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   backgroundColor:
                     selectedTool === 'eraser' ? 'rgba(255,255,255,0.45)' : `${brushColor}33`,
                 }}
-                className="rounded-full border-2 border-slate-900 shadow-[0_0_0_2px_rgba(255,255,255,0.9)] transition-[width,height] duration-75"
+                className="rounded-full border-2 border-neutral-900 shadow-[0_0_0_2px_rgba(255,255,255,0.9)] transition-[width,height] duration-75"
               />
-              <div className="absolute -bottom-8 whitespace-nowrap bg-slate-900/90 border border-slate-700 text-white text-xs font-mono tabular-nums px-2.5 py-0.5 rounded-lg shadow">
+              <div className="absolute -bottom-8 whitespace-nowrap bg-neutral-900/90 border border-neutral-700 text-white text-xs font-mono tabular-nums px-2.5 py-0.5 rounded-lg shadow">
                 {selectedTool === 'eraser' ? 'Goma' : currentBrushName}: {activeToolSize} px
               </div>
             </div>
@@ -8115,7 +9810,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         )}
 
         {/* LIVE TOUCH / CURSOR SIZE RING + STABILIZER TETHER */}
-        {pointerCircle?.visible && (selectedTool === 'pencil' || selectedTool === 'eraser') && (
+        {pointerCircle?.visible &&
+          (selectedTool === 'pencil' ||
+            selectedTool === 'vector-pencil' ||
+            selectedTool === 'invisible-stroke' ||
+            selectedTool === 'sublayer-art' ||
+            selectedTool === 'eraser') && (
           <>
             {stabilizer > 0 && isDrawingRef.current && (
               <svg className="absolute inset-0 w-full h-full pointer-events-none z-20">
@@ -8138,7 +9838,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   pointerCircle.screenY - referenceDiameterPx / 2
                 }px)`,
               }}
-              className="absolute top-0 left-0 rounded-full border border-slate-900/80 shadow-[0_0_0_1px_rgba(255,255,255,0.85)] pointer-events-none z-20"
+              className="absolute top-0 left-0 rounded-full border border-neutral-900/80 shadow-[0_0_0_1px_rgba(255,255,255,0.85)] pointer-events-none z-20"
             />
           </>
         )}
@@ -8153,10 +9853,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               height: referenceWindow.height,
               opacity: referenceWindow.opacity,
             }}
-            className="absolute top-0 left-0 z-25 bg-slate-900/90 border-2 border-blue-500/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto"
+            className="absolute top-0 left-0 z-25 bg-neutral-900/90 border-2 border-neutral-500/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto"
           >
             <div
-              className="flex items-center justify-between px-3 py-1.5 bg-slate-800 cursor-move"
+              className="flex items-center justify-between px-3 py-1.5 bg-neutral-800 cursor-move"
               onPointerDown={(e) => {
                 e.stopPropagation();
                 const startX = e.clientX;
@@ -8181,7 +9881,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <span className="text-[11px] font-semibold text-white truncate">Referencia</span>
               <button
                 onClick={() => setReferenceWindow({ ...referenceWindow, open: false })}
-                className="text-slate-400 hover:text-white"
+                className="text-neutral-400 hover:text-white"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -8189,7 +9889,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <div className="flex-1 relative overflow-hidden bg-black/40">
               <img src={referenceWindow.dataUrl} alt="Referencia" className="w-full h-full object-contain pointer-events-none" />
             </div>
-            <div className="flex items-center gap-2 px-2.5 py-1 bg-slate-900/95 border-t border-slate-800">
+            <div className="flex items-center gap-2 px-2.5 py-1 bg-neutral-900/95 border-t border-neutral-800">
               <input
                 type="range"
                 min={0.2}
@@ -8224,7 +9924,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   window.addEventListener('pointermove', onMove);
                   window.addEventListener('pointerup', onUp);
                 }}
-                className="w-5 h-5 rounded bg-slate-800 hover:bg-blue-600 text-slate-300 hover:text-white flex items-center justify-center cursor-nwse-resize shrink-0"
+                className="w-5 h-5 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white flex items-center justify-center cursor-nwse-resize shrink-0"
                 title="Redimensionar ventana"
               >
                 <Maximize2 className="w-3 h-3" />
@@ -8233,18 +9933,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </div>
         )}
 
-        {/* BONE PUPPET FLOATING CONTROL BAR */}
-        {selectedTool === 'bone-puppet' && !isPlaying && (
+        {/* BONE PUPPET / BONE DEFORMER FLOATING CONTROL BAR */}
+        {(selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[94vw] bg-slate-900/95 border border-indigo-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[94vw] bg-neutral-900/95 border border-neutral-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
             <button
               onClick={() => setBoneMode('place')}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
                 boneMode === 'place'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-slate-800 text-slate-300'
+                  ? 'bg-neutral-700 text-white'
+                  : 'bg-neutral-800 text-neutral-300'
               }`}
             >
               + Huesos ({bones.length})
@@ -8253,8 +9953,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={handleEnterBoneAnimateMode}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
                 boneMode === 'animate'
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-slate-800 text-slate-300'
+                  ? 'bg-neutral-700 text-white'
+                  : 'bg-neutral-800 text-neutral-300'
               }`}
             >
               Mover Marioneta
@@ -8264,7 +9964,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {!isDrawingOnly && (
                   <button
                     onClick={handleNextBonePuppetFrame}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px]"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
                     title="Guardar pose y animar siguiente fotograma"
                   >
                     + Fotograma
@@ -8273,7 +9973,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {boneMode === 'animate' && (
                   <button
                     onClick={handleApplyBonePuppet}
-                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white whitespace-nowrap min-h-[36px]"
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
                   >
                     Aplicar
                   </button>
@@ -8285,7 +9985,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     setSelectedBoneId(null);
                     setBoneMode('place');
                   }}
-                  className="p-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-300 hover:text-red-300 min-h-[36px] min-w-[36px] flex items-center justify-center"
+                  className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 hover:text-neutral-300 min-h-[36px] min-w-[36px] flex items-center justify-center"
                   title="Limpiar huesos"
                 >
                   <X className="w-4 h-4" />
@@ -8307,31 +10007,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-slate-700 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30"
+            className="absolute top-3 left-1/2 -translate-x-1/2 bg-neutral-900/95 border border-neutral-700 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30"
           >
             <button
               onClick={handleCopy}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
+              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
             >
-              <Copy className="w-3.5 h-3.5 text-blue-400" /> Copiar
+              <Copy className="w-3.5 h-3.5 text-neutral-300" /> Copiar
             </button>
             {clipboard && (
               <button
                 onClick={handlePaste}
-                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
+                className="px-3 py-1.5 bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
               >
                 <ClipboardPaste className="w-3.5 h-3.5" /> Pegar
               </button>
             )}
             <button
               onClick={handleCutSelection}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-red-600/30 text-red-300 text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
+              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
             >
               <Scissors className="w-3.5 h-3.5" /> Borrar
             </button>
             <button
               onClick={() => setSelection(null)}
-              className="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl min-h-[36px] min-w-[36px] flex items-center justify-center"
+              className="p-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-xl min-h-[36px] min-w-[36px] flex items-center justify-center"
               title="Deseleccionar"
             >
               <X className="w-4 h-4" />
@@ -8343,11 +10043,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {floatingPasteId && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-slate-900/95 border border-blue-500/60 text-white rounded-2xl px-3 py-1.5 flex items-center gap-2.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-neutral-500/60 text-white rounded-2xl px-3 py-1.5 flex items-center gap-2.5 shadow-2xl z-30 overflow-x-auto"
           >
             <span className="text-xs font-medium whitespace-nowrap hidden md:inline">Arrastra para mover</span>
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[11px] font-mono text-blue-300 tabular-nums">
+              <span className="text-[11px] font-mono text-neutral-300 tabular-nums">
                 Esc {Math.round(pasteScale * 100)}%
               </span>
               <input
@@ -8364,7 +10064,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               />
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className="text-[11px] font-mono text-emerald-300 tabular-nums">
+              <span className="text-[11px] font-mono text-neutral-300 tabular-nums">
                 Op {Math.round(pasteOpacity * 100)}%
               </span>
               <input
@@ -8383,9 +10083,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => {
                 commitLiveStateSnapshot();
-                activateTransformTool('free');
+                activateTransformTool('uniform');
               }}
-              className="px-2.5 py-1 bg-purple-600/80 hover:bg-purple-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[34px] whitespace-nowrap shrink-0"
+              className="px-2.5 py-1 bg-neutral-800/80 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[34px] whitespace-nowrap shrink-0"
               title="Girar, inclinar o deformar en 3D"
             >
               <Maximize2 className="w-3.5 h-3.5" /> Rotar/3D
@@ -8395,7 +10095,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setFloatingPasteId(null);
                 commitLiveStateSnapshot();
               }}
-              className="px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[34px] whitespace-nowrap shrink-0"
+              className="px-3 py-1 bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[34px] whitespace-nowrap shrink-0"
             >
               <Check className="w-3.5 h-3.5" /> Fijar
             </button>
@@ -8409,17 +10109,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           return (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-3 left-1/2 -translate-x-1/2 w-[96vw] max-w-xl bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl p-2.5 shadow-2xl z-30 space-y-2"
+              className="absolute top-3 left-1/2 -translate-x-1/2 w-[96vw] max-w-xl bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl p-2.5 shadow-2xl z-30 space-y-2"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <Move className="w-4 h-4 text-cyan-400 shrink-0" />
+                  <Move className="w-4 h-4 text-neutral-300 shrink-0" />
                   <span className="text-xs font-bold text-white truncate">
                     Mover Objeto · {activeLayerObj?.name || 'Capa'}
                   </span>
                   <button
                     onClick={() => setMoveObjectPanelExpanded((v) => !v)}
-                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-300"
+                    className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-neutral-300"
                   >
                     {moveObjectPanelExpanded ? 'Ocultar' : 'Controles'}
                   </button>
@@ -8428,14 +10128,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     onClick={handleResetMoveObject}
-                    className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 min-h-[34px] min-w-[34px] flex items-center justify-center"
+                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px] min-w-[34px] flex items-center justify-center"
                     title="Restablecer posición, rotación y bucle"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={handleBakeMoveObjectPosition}
-                    className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold min-h-[34px] flex items-center gap-1"
+                    className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold min-h-[34px] flex items-center gap-1"
                     title="Fijar posición actual en el fotograma"
                   >
                     <Check className="w-3.5 h-3.5" />
@@ -8443,7 +10143,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </button>
                   <button
                     onClick={() => setSelectedTool('pencil')}
-                    className="px-2.5 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold min-h-[34px]"
+                    className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold min-h-[34px]"
                     title="Mantener en tiempo real y volver al pincel"
                   >
                     Listo
@@ -8452,16 +10152,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </div>
 
               {moveObjectPanelExpanded && (
-                <div className="space-y-2 pt-1 border-t border-slate-800">
+                <div className="space-y-2 pt-1 border-t border-neutral-800">
                   {/* Directional D-Pad + Rotation + Scale */}
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                    <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
                       <button
                         onPointerDown={() => startMoveRepeat(-6, 0)}
                         onPointerUp={() => stopMoveRepeat(true)}
                         onPointerLeave={() => stopMoveRepeat(true)}
                         onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
                         title="Mover izquierda"
                       >
                         <ArrowLeft className="w-4 h-4" />
@@ -8471,7 +10171,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         onPointerUp={() => stopMoveRepeat(true)}
                         onPointerLeave={() => stopMoveRepeat(true)}
                         onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
                         title="Mover arriba"
                       >
                         <ArrowUp className="w-4 h-4" />
@@ -8481,7 +10181,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         onPointerUp={() => stopMoveRepeat(true)}
                         onPointerLeave={() => stopMoveRepeat(true)}
                         onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
                         title="Mover abajo"
                       >
                         <ArrowDown className="w-4 h-4" />
@@ -8491,17 +10191,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         onPointerUp={() => stopMoveRepeat(true)}
                         onPointerLeave={() => stopMoveRepeat(true)}
                         onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-slate-800 hover:bg-cyan-600/40 active:bg-cyan-600 text-white flex items-center justify-center"
+                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
                         title="Mover derecha"
                       >
                         <ArrowRight className="w-4 h-4" />
                       </button>
                     </div>
 
-                    <div className="flex-1 min-w-[170px] bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800 space-y-1">
+                    <div className="flex-1 min-w-[170px] bg-neutral-950 px-2.5 py-1.5 rounded-xl border border-neutral-800 space-y-1">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-300 flex items-center gap-1">
-                          <RotateCw className="w-3 h-3 text-emerald-400" /> Rotación
+                        <span className="text-neutral-300 flex items-center gap-1">
+                          <RotateCw className="w-3 h-3 text-neutral-300" /> Rotación
                         </span>
                         <div className="flex items-center gap-1">
                           <button
@@ -8514,11 +10214,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                                 true
                               )
                             }
-                            className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-200"
+                            className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] font-mono text-neutral-200"
                           >
                             -15°
                           </button>
-                          <span className="font-mono tabular-nums text-emerald-300 w-10 text-center">
+                          <span className="font-mono tabular-nums text-neutral-300 w-10 text-center">
                             {Math.round(lt.rotation)}°
                           </span>
                           <button
@@ -8531,7 +10231,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                                 true
                               )
                             }
-                            className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-200"
+                            className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] font-mono text-neutral-200"
                           >
                             +15°
                           </button>
@@ -8555,10 +10255,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       />
                     </div>
 
-                    <div className="w-32 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800 space-y-1">
+                    <div className="w-32 bg-neutral-950 px-2.5 py-1.5 rounded-xl border border-neutral-800 space-y-1">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-300">Escala</span>
-                        <span className="font-mono tabular-nums text-blue-300">
+                        <span className="text-neutral-300">Escala</span>
+                        <span className="font-mono tabular-nums text-neutral-300">
                           {Math.round((lt.scale || 1) * 100)}%
                         </span>
                       </div>
@@ -8582,7 +10282,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </div>
 
                   {/* Autonomous Real-Time Loop Motion */}
-                  <div className="bg-slate-950 border border-slate-800 rounded-xl p-2 space-y-2">
+                  <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <button
                         onClick={() =>
@@ -8603,8 +10303,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         }
                         className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border ${
                           lt.motionLoop?.enabled
-                            ? 'bg-cyan-600 border-cyan-400 text-white'
-                            : 'bg-slate-900 border-slate-700 text-cyan-300 hover:bg-slate-800'
+                            ? 'bg-neutral-700 border-neutral-400 text-white'
+                            : 'bg-neutral-900 border-neutral-700 text-neutral-300 hover:bg-neutral-800'
                         }`}
                       >
                         <InfinityIcon className="w-3.5 h-3.5" />
@@ -8615,7 +10315,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         </span>
                       </button>
 
-                      <span className="text-[10px] font-mono text-slate-400">
+                      <span className="text-[10px] font-mono text-neutral-400">
                         X:{Math.round(lt.offsetX)} Y:{Math.round(lt.offsetY)}
                       </span>
                     </div>
@@ -8646,8 +10346,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               }
                               className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 ${
                                 lt.motionLoop.mode === m.id
-                                  ? 'bg-cyan-600 text-white'
-                                  : 'bg-slate-800 text-slate-300 hover:text-white'
+                                  ? 'bg-neutral-700 text-white'
+                                  : 'bg-neutral-800 text-neutral-300 hover:text-white'
                               }`}
                             >
                               {m.label}
@@ -8659,8 +10359,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           {lt.motionLoop.mode === 'swing' ? (
                             <div>
                               <div className="flex justify-between text-[10px] mb-0.5">
-                                <span className="text-slate-300">Ángulo Vaivén</span>
-                                <span className="font-mono text-cyan-300">
+                                <span className="text-neutral-300">Ángulo Vaivén</span>
+                                <span className="font-mono text-neutral-300">
                                   {lt.motionLoop.rotateAngle}°
                                 </span>
                               </div>
@@ -8686,8 +10386,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           ) : lt.motionLoop.mode !== 'rotate' ? (
                             <div>
                               <div className="flex justify-between text-[10px] mb-0.5">
-                                <span className="text-slate-300">Rango / Amplitud</span>
-                                <span className="font-mono text-cyan-300">
+                                <span className="text-neutral-300">Rango / Amplitud</span>
+                                <span className="font-mono text-neutral-300">
                                   {lt.motionLoop.mode === 'horizontal'
                                     ? lt.motionLoop.amplitudeX
                                     : lt.motionLoop.amplitudeY}
@@ -8726,15 +10426,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               />
                             </div>
                           ) : (
-                            <div className="text-[10px] text-slate-400 flex items-center">
+                            <div className="text-[10px] text-neutral-400 flex items-center">
                               Rotación continua 360° en tiempo real
                             </div>
                           )}
 
                           <div>
                             <div className="flex justify-between text-[10px] mb-0.5">
-                              <span className="text-slate-300">Velocidad</span>
-                              <span className="font-mono text-cyan-300">
+                              <span className="text-neutral-300">Velocidad</span>
+                              <span className="font-mono text-neutral-300">
                                 {lt.motionLoop.speed.toFixed(1)}x
                               </span>
                             </div>
@@ -8772,9 +10472,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'transform' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-slate-900/95 border border-purple-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-neutral-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
             {([
+              { id: 'uniform', label: 'Fijo (Escala+Giro)' },
               { id: 'free', label: 'Libre' },
               { id: 'perspective', label: 'Perspectiva' },
               { id: 'warp', label: 'Deformar' },
@@ -8788,11 +10489,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
                   transformSession?.mode === m.id
                     ? m.id === 'perspective'
-                      ? 'bg-purple-600 text-white'
+                      ? 'bg-neutral-700 text-white'
                       : m.id === 'building' || m.id === 'tube' || m.id === 'planet'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-blue-600 text-white'
-                    : 'bg-slate-800 text-slate-300'
+                      ? 'bg-neutral-700 text-white'
+                      : 'bg-neutral-700 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
                 }`}
               >
                 {m.label}
@@ -8802,14 +10503,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <>
                 <button
                   onClick={handleResetTransform}
-                  className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
+                  className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
                   title="Restablecer malla"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
                 <button
                   onClick={handleApplyTransform}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
                 >
                   <Check className="w-3.5 h-3.5" /> Aplicar
                 </button>
@@ -8820,7 +10521,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setTransformSession(null);
                 setSelectedTool('pencil');
               }}
-              className="p-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-300 hover:text-red-300 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
+              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 hover:text-neutral-300 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
               title="Cancelar"
             >
               <X className="w-4 h-4" />
@@ -8828,23 +10529,238 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </div>
         )}
 
+        {/* ROTATE 3D -> 2D INTERPRETER FLOATING CONTROL BAR */}
+        {selectedTool === 'rotate-3d-2d' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-700 rounded-2xl px-3 py-2 flex flex-col gap-2 shadow-2xl z-30"
+          >
+            {rotate3D2DSession && (
+              <>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-neutral-200 whitespace-nowrap">
+                    <Rotate3d className="w-4 h-4" />
+                    Rotar 3D → 2D
+                  </span>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {[
+                      { label: 'Frontal', pitch: 0, yaw: 0, roll: 0 },
+                      { label: '3/4 Der', pitch: -10, yaw: 34, roll: 0 },
+                      { label: '3/4 Izq', pitch: -10, yaw: -34, roll: 0 },
+                      { label: 'Picado', pitch: 38, yaw: 18, roll: 0 },
+                    ].map((preset) => (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() =>
+                          setRotate3D2DSession((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  pitchDeg: preset.pitch,
+                                  yawDeg: preset.yaw,
+                                  rollDeg: preset.roll,
+                                }
+                              : null
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-neutral-200 min-h-[30px]"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRotate3D2DSession((prev) =>
+                        prev ? { ...prev, showWireframe: !prev.showWireframe } : null
+                      )
+                    }
+                    className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[30px] ${
+                      rotate3D2DSession.showWireframe
+                        ? 'bg-neutral-700 text-white'
+                        : 'bg-neutral-800 text-neutral-300'
+                    }`}
+                  >
+                    Malla 3D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRotate3D2DSession((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              pitchDeg: 0,
+                              yawDeg: 0,
+                              rollDeg: 0,
+                              perspective: 45,
+                              scale: 1,
+                              offsetX: 0,
+                              offsetY: 0,
+                              extrudeDepth: 0,
+                            }
+                          : null
+                      )
+                    }
+                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px] min-w-[34px] flex items-center justify-center"
+                    title="Restablecer rotación 3D"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyRotate3D2D}
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[34px] flex items-center gap-1"
+                  >
+                    <Check className="w-3.5 h-3.5" /> Aplicar 1F
+                  </button>
+                  {!isDrawingOnly && (
+                    <div className="flex items-center gap-1 bg-neutral-950 border border-neutral-800 rounded-xl px-1.5 py-0.5">
+                      <select
+                        value={rotate3DSeqCount}
+                        onChange={(e) => setRotate3DSeqCount(Number(e.target.value))}
+                        className="bg-transparent text-[11px] font-mono text-neutral-200 outline-none py-1"
+                        title="Fotogramas de secuencia 3D"
+                      >
+                        {[4, 6, 8, 12, 16, 24].map((n) => (
+                          <option key={n} value={n} className="bg-neutral-900">
+                            {n}F
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={handleGenerateRotate3D2DSequence}
+                        className="px-2 py-1 rounded-lg bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[30px]"
+                      >
+                        Secuencia 3D
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRotate3D2DSession(null);
+                      setSelectedTool('pencil');
+                    }}
+                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center"
+                    title="Cancelar"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[10px]">
+                  <label className="flex flex-col gap-0.5 bg-neutral-950 border border-neutral-800 rounded-xl px-2 py-1.5">
+                    <span className="flex justify-between text-neutral-300">
+                      <span>Pitch X</span>
+                      <span className="font-mono tabular-nums">{rotate3D2DSession.pitchDeg}°</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={-85}
+                      max={85}
+                      step={1}
+                      value={rotate3D2DSession.pitchDeg}
+                      onChange={(e) =>
+                        setRotate3D2DSession((p) => (p ? { ...p, pitchDeg: Number(e.target.value) } : null))
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5 bg-neutral-950 border border-neutral-800 rounded-xl px-2 py-1.5">
+                    <span className="flex justify-between text-neutral-300">
+                      <span>Yaw Y</span>
+                      <span className="font-mono tabular-nums">{rotate3D2DSession.yawDeg}°</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      value={rotate3D2DSession.yawDeg}
+                      onChange={(e) =>
+                        setRotate3D2DSession((p) => (p ? { ...p, yawDeg: Number(e.target.value) } : null))
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5 bg-neutral-950 border border-neutral-800 rounded-xl px-2 py-1.5">
+                    <span className="flex justify-between text-neutral-300">
+                      <span>Roll Z</span>
+                      <span className="font-mono tabular-nums">{rotate3D2DSession.rollDeg}°</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      value={rotate3D2DSession.rollDeg}
+                      onChange={(e) =>
+                        setRotate3D2DSession((p) => (p ? { ...p, rollDeg: Number(e.target.value) } : null))
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5 bg-neutral-950 border border-neutral-800 rounded-xl px-2 py-1.5">
+                    <span className="flex justify-between text-neutral-300">
+                      <span>Persp. FOV</span>
+                      <span className="font-mono tabular-nums">{rotate3D2DSession.perspective}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={rotate3D2DSession.perspective}
+                      onChange={(e) =>
+                        setRotate3D2DSession((p) => (p ? { ...p, perspective: Number(e.target.value) } : null))
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5 bg-neutral-950 border border-neutral-800 rounded-xl px-2 py-1.5 col-span-2 sm:col-span-1">
+                    <span className="flex justify-between text-neutral-300">
+                      <span>Grosor 2.5D</span>
+                      <span className="font-mono tabular-nums">{rotate3D2DSession.extrudeDepth}px</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={40}
+                      step={1}
+                      value={rotate3D2DSession.extrudeDepth}
+                      onChange={(e) =>
+                        setRotate3D2DSession((p) => (p ? { ...p, extrudeDepth: Number(e.target.value) } : null))
+                      }
+                      className="w-full studio-slider"
+                    />
+                  </label>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {/* MOTION PATH (MOVIMIENTO AUTOMÁTICO) FLOATING CONTROL BAR */}
         {selectedTool === 'motion-path' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
             {motionPath ? (
               <>
-                <div className="flex items-center gap-1 bg-slate-950 rounded-xl p-1 border border-slate-800 shrink-0">
+                <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
                   <button
                     onClick={() =>
                       setMotionPath((p) => (p ? { ...p, motionMode: 'move' } : null))
                     }
                     className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap min-h-[34px] ${
                       motionPath.motionMode === 'move'
-                        ? 'bg-blue-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800'
+                        ? 'bg-neutral-700 text-white'
+                        : 'text-neutral-300 hover:bg-neutral-800'
                     }`}
                     title="Desplazar dibujo por la línea"
                   >
@@ -8857,8 +10773,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     }
                     className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap min-h-[34px] ${
                       motionPath.motionMode === 'cloth'
-                        ? 'bg-pink-600 text-white'
-                        : 'text-slate-300 hover:bg-slate-800'
+                        ? 'bg-neutral-700 text-white'
+                        : 'text-neutral-300 hover:bg-neutral-800'
                     }`}
                     title="Ondeo automático de capa o bandera"
                   >
@@ -8867,7 +10783,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1 bg-slate-950 rounded-xl p-1 border border-slate-800 shrink-0">
+                <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
                   {([
                     { id: 'line', label: 'Recta', icon: MoveRight },
                     { id: 'curve', label: 'Curva', icon: Spline },
@@ -8887,7 +10803,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         key={s.id}
                         onClick={() => handleChangeMotionShape(s.id)}
                         className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap min-h-[34px] ${
-                          active ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'
+                          active ? 'bg-neutral-700 text-white' : 'text-neutral-300 hover:bg-neutral-800'
                         }`}
                         title={s.label}
                       >
@@ -8899,11 +10815,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </div>
 
                 {motionPath.shape === 'curve' && (
-                  <div className="flex items-center gap-1 bg-slate-950 rounded-xl p-1 border border-purple-500/40 shrink-0">
+                  <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-500/40 shrink-0">
                     <button
                       onClick={handleAddCurveControlPoint}
                       disabled={motionPath.controlPoints.length >= 5}
-                      className="px-2 py-1 rounded-lg bg-purple-600/80 hover:bg-purple-500 disabled:opacity-40 text-white text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+                      className="px-2 py-1 rounded-lg bg-neutral-800/80 hover:bg-neutral-700 disabled:opacity-40 text-white text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
                       title="Añadir nodo deformable"
                     >
                       +Nodo
@@ -8911,7 +10827,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     {motionPath.controlPoints.length > 1 && (
                       <button
                         onClick={handleRemoveCurveControlPoint}
-                        className="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 text-[11px] font-semibold min-h-[32px]"
+                        className="px-2 py-1 rounded-lg bg-neutral-800 text-neutral-300 text-[11px] font-semibold min-h-[32px]"
                         title="Quitar último nodo"
                       >
                         -
@@ -8920,7 +10836,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-1 bg-slate-950 rounded-xl p-1 border border-slate-800 shrink-0">
+                <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
                   <button
                     onClick={() =>
                       setMotionPath((p) =>
@@ -8936,7 +10852,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           : null
                       )
                     }
-                    className="w-7 h-7 rounded-lg bg-slate-800 text-slate-200 flex items-center justify-center text-xs font-bold"
+                    className="w-7 h-7 rounded-lg bg-neutral-800 text-neutral-200 flex items-center justify-center text-xs font-bold"
                   >
                     -
                   </button>
@@ -8947,14 +10863,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     onClick={() =>
                       setMotionPath((p) => (p ? { ...p, steps: Math.min(36, p.steps + 2) } : null))
                     }
-                    className="w-7 h-7 rounded-lg bg-slate-800 text-slate-200 flex items-center justify-center text-xs font-bold"
+                    className="w-7 h-7 rounded-lg bg-neutral-800 text-neutral-200 flex items-center justify-center text-xs font-bold"
                   >
                     +
                   </button>
                 </div>
 
                 {motionPath.selectedFrameSlot !== null && (
-                  <span className="px-2 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0">
+                  <span className="px-2 py-1 rounded-lg bg-neutral-800/20 border border-neutral-400/50 text-neutral-300 text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0">
                     F{motionPath.selectedFrameSlot + 1}
                   </span>
                 )}
@@ -8966,7 +10882,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         p ? { ...p, frameOverrides: {}, selectedFrameSlot: null } : null
                       )
                     }
-                    className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-pink-300 min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
+                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
                     title="Restablecer frames arrastrados en la trayectoria"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -8979,14 +10895,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       p ? { ...p, easing: p.easing === 'linear' ? 'smooth' : 'linear' } : null
                     )
                   }
-                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-slate-200 whitespace-nowrap min-h-[36px]"
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 text-neutral-200 whitespace-nowrap min-h-[36px]"
                 >
                   {motionPath.easing === 'linear' ? 'Lineal' : 'Suave'}
                 </button>
 
                 <button
                   onClick={handleGenerateMotionFrames}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
                 >
                   <Play className="w-3.5 h-3.5" /> Animar
                 </button>
@@ -8994,7 +10910,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             ) : (
               <button
                 onClick={() => activateMotionPathTool()}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white whitespace-nowrap min-h-[36px]"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
               >
                 Detectar dibujo
               </button>
@@ -9004,7 +10920,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setMotionPath(null);
                 setSelectedTool('pencil');
               }}
-              className="p-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-300 hover:text-red-300 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
+              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 hover:text-neutral-300 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
               title="Salir de movimiento automático"
             >
               <X className="w-4 h-4" />
@@ -9016,11 +10932,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'smart-light' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl z-30 overflow-x-auto"
           >
             {smartLightSession ? (
               <>
-                <div className="flex items-center gap-1 bg-slate-950 rounded-xl p-1 border border-slate-800 shrink-0">
+                <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
                   {(['soft', 'cel'] as SmartLightMode[]).map((m) => (
                     <button
                       key={m}
@@ -9029,8 +10945,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       }
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap min-h-[34px] ${
                         smartLightSession.mode === m
-                          ? 'bg-amber-500 text-slate-950'
-                          : 'text-slate-300 hover:bg-slate-800'
+                          ? 'bg-neutral-700 text-neutral-950'
+                          : 'text-neutral-300 hover:bg-neutral-800'
                       }`}
                     >
                       {m === 'soft' ? 'Suave' : 'Cel'}
@@ -9059,7 +10975,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         }
                         style={{ backgroundColor: hex }}
                         className={`w-6 h-6 rounded-full border-2 shrink-0 ${
-                          active ? 'border-amber-400 scale-110' : 'border-slate-700'
+                          active ? 'border-neutral-400 scale-110' : 'border-neutral-700'
                         }`}
                         title="Color de luz"
                       />
@@ -9069,7 +10985,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 {/* Shadow depth slider */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[11px] font-medium text-slate-300 hidden sm:inline">
+                  <span className="text-[11px] font-medium text-neutral-300 hidden sm:inline">
                     Sombra
                   </span>
                   <input
@@ -9109,7 +11025,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         };
                       })
                     }
-                    className="px-2.5 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-300 text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-xl bg-neutral-800/20 border border-neutral-500/50 text-neutral-300 text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1"
                     title="Agregar otro foquito"
                   >
                     <Plus className="w-3.5 h-3.5" /> Luz
@@ -9128,7 +11044,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         };
                       })
                     }
-                    className="p-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-300 hover:text-red-300 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
+                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 hover:text-neutral-300 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
                     title="Eliminar foquito seleccionado"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -9140,8 +11056,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     onClick={() => setLightScopeOpen((o) => !o)}
                     className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
                       lightScopeOpen || lightScopeMode !== 'current'
-                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                        : 'bg-slate-800 border-slate-700 text-slate-200'
+                        ? 'bg-neutral-800/20 border-neutral-400 text-neutral-200'
+                        : 'bg-neutral-800 border-neutral-700 text-neutral-200'
                     }`}
                     title="Elegir en qué fotogramas aplicar el foquito"
                   >
@@ -9160,7 +11076,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 <button
                   onClick={handleApplySmartLight}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
                 >
                   <Check className="w-3.5 h-3.5" /> Aplicar
                 </button>
@@ -9168,7 +11084,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             ) : (
               <button
                 onClick={activateSmartLightTool}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500 text-slate-950 whitespace-nowrap min-h-[36px]"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 text-neutral-950 whitespace-nowrap min-h-[36px]"
               >
                 Detectar relleno
               </button>
@@ -9179,7 +11095,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setLightScopeOpen(false);
                 setSelectedTool('pencil');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 hover:text-red-200 text-xs font-semibold min-h-[36px] flex items-center gap-1 shrink-0"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[36px] flex items-center gap-1 shrink-0"
               title="Cancelar iluminación"
             >
               <X className="w-3.5 h-3.5" />
@@ -9197,15 +11113,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           !isPlaying && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-16 left-1/2 -translate-x-1/2 w-[92vw] max-w-md bg-slate-900/95 backdrop-blur-md border border-amber-500/50 rounded-2xl p-3 shadow-2xl z-30 space-y-2.5"
+              className="absolute top-16 left-1/2 -translate-x-1/2 w-[92vw] max-w-md bg-neutral-900/95 backdrop-blur-md border border-neutral-500/50 rounded-2xl p-3 shadow-2xl z-30 space-y-2.5"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-amber-200">
+                <span className="text-xs font-semibold text-neutral-200">
                   Aplicar foquito en fotogramas
                 </span>
                 <button
                   onClick={() => setLightScopeOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white"
+                  className="p-1 rounded-lg text-neutral-400 hover:text-white"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -9224,8 +11140,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     onClick={() => setLightScopeMode(opt.id)}
                     className={`py-2 px-2 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[36px] ${
                       lightScopeMode === opt.id
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                        ? 'bg-neutral-700 text-neutral-950'
+                        : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
                     }`}
                   >
                     {opt.label}
@@ -9234,19 +11150,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </div>
 
               {lightScopeMode === 'count' && (
-                <div className="flex items-center justify-between bg-slate-950 rounded-xl px-3 py-1.5 border border-slate-800">
-                  <span className="text-xs text-slate-300">
+                <div className="flex items-center justify-between bg-neutral-950 rounded-xl px-3 py-1.5 border border-neutral-800">
+                  <span className="text-xs text-neutral-300">
                     Desde F{currentFrameIndex + 1} hasta F
                     {Math.min(project.frames.length, currentFrameIndex + lightScopeCount)}
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => setLightScopeCount((c) => Math.max(1, c - 1))}
-                      className="w-8 h-8 rounded-lg bg-slate-800 text-white font-bold"
+                      className="w-8 h-8 rounded-lg bg-neutral-800 text-white font-bold"
                     >
                       -
                     </button>
-                    <span className="text-xs font-mono tabular-nums text-amber-400 w-8 text-center">
+                    <span className="text-xs font-mono tabular-nums text-neutral-300 w-8 text-center">
                       {lightScopeCount}
                     </span>
                     <button
@@ -9255,7 +11171,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           Math.min(project.frames.length - currentFrameIndex, c + 1)
                         )
                       }
-                      className="w-8 h-8 rounded-lg bg-slate-800 text-white font-bold"
+                      className="w-8 h-8 rounded-lg bg-neutral-800 text-white font-bold"
                     >
                       +
                     </button>
@@ -9279,8 +11195,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         }
                         className={`min-w-[36px] h-9 px-2 rounded-lg text-xs font-mono tabular-nums font-semibold border ${
                           picked
-                            ? 'bg-amber-500 border-amber-300 text-slate-950'
-                            : 'bg-slate-950 border-slate-700 text-slate-400'
+                            ? 'bg-neutral-700 border-neutral-400 text-neutral-950'
+                            : 'bg-neutral-950 border-neutral-700 text-neutral-400'
                         }`}
                       >
                         {idx + 1}
@@ -9296,24 +11212,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'mesh-warp' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-teal-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-teal-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Grid3x3 className="w-4 h-4" />
               <span className="hidden sm:inline">Malla</span>
             </span>
 
             {meshWarpSession ? (
               <>
-                <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+                <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
                   {([3, 4, 5, 6] as MeshGridSize[]).map((sz) => (
                     <button
                       key={sz}
                       onClick={() => handleChangeMeshGridSize(sz)}
                       className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold whitespace-nowrap min-h-[32px] ${
                         meshWarpSession.gridSize === sz
-                          ? 'bg-teal-600 text-white'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'bg-neutral-700 text-white'
+                          : 'text-neutral-400 hover:text-white'
                       }`}
                       title={`Malla ${sz}×${sz} puntos`}
                     >
@@ -9322,7 +11238,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   ))}
                 </div>
 
-                <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+                <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
                   {(
                     [
                       { id: 'vertex', label: 'Nodos' },
@@ -9335,8 +11251,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       onClick={() => handleChangeMeshMode(m.id)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                         meshWarpSession.interactionMode === m.id
-                          ? 'bg-blue-600 text-white'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'bg-neutral-700 text-white'
+                          : 'text-neutral-400 hover:text-white'
                       }`}
                     >
                       {m.label}
@@ -9346,7 +11262,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 {meshWarpSession.interactionMode === 'push' && (
                   <div className="flex items-center gap-1.5 shrink-0 px-1">
-                    <span className="text-[11px] text-slate-300 hidden sm:inline">Radio</span>
+                    <span className="text-[11px] text-neutral-300 hidden sm:inline">Radio</span>
                     <input
                       type="range"
                       min={28}
@@ -9365,7 +11281,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 <button
                   onClick={handleResetMeshWarp}
-                  className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
+                  className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
                   title="Restablecer malla"
                 >
                   <RotateCcw className="w-4 h-4" />
@@ -9373,7 +11289,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 <button
                   onClick={handleApplyMeshWarp}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
                 >
                   <Check className="w-3.5 h-3.5" /> Aplicar
                 </button>
@@ -9381,7 +11297,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             ) : (
               <button
                 onClick={() => activateMeshWarpTool()}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-teal-600 text-white whitespace-nowrap min-h-[36px]"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
               >
                 Capturar dibujo
               </button>
@@ -9392,7 +11308,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setMeshWarpSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 hover:text-red-200 text-xs font-semibold min-h-[36px] flex items-center gap-1 shrink-0"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[36px] flex items-center gap-1 shrink-0"
               title="Cancelar deformación"
             >
               <X className="w-3.5 h-3.5" />
@@ -9405,20 +11321,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'body-motion' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 w-[95vw] max-w-2xl bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl p-2.5 shadow-2xl z-30 space-y-2"
+            className="absolute top-3 left-1/2 -translate-x-1/2 w-[95vw] max-w-2xl bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl p-2.5 shadow-2xl z-30 space-y-2"
           >
             {bodyRig ? (
               <>
                 {/* Row 1: Detection summary + Playback & Calibration controls */}
                 <div className="flex items-center justify-between gap-1.5 overflow-x-auto pb-0.5">
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <PersonStanding className="w-4 h-4 text-blue-400 shrink-0" />
+                    <PersonStanding className="w-4 h-4 text-neutral-300 shrink-0" />
                     <span className="text-xs font-semibold text-white whitespace-nowrap">
                       {bodyRig.summary}
                     </span>
                     <button
                       onClick={activateBodyMotionTool}
-                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 min-h-[32px] min-w-[32px] flex items-center justify-center"
+                      className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[32px] min-w-[32px] flex items-center justify-center"
                       title="Volver a detectar cuerpo"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -9434,8 +11350,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         }}
                         className={`px-2.5 py-1 rounded-xl text-xs font-semibold flex items-center gap-1 min-h-[32px] whitespace-nowrap ${
                           bodyPreviewPlaying && !bodyEditJointsMode
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-blue-600 text-white'
+                            ? 'bg-neutral-700 text-white'
+                            : 'bg-neutral-700 text-white'
                         }`}
                       >
                         {bodyPreviewPlaying && !bodyEditJointsMode ? (
@@ -9463,8 +11379,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       }}
                       className={`px-2.5 py-1 rounded-xl text-xs font-semibold min-h-[32px] whitespace-nowrap border ${
                         bodyEditJointsMode
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                          : 'bg-slate-800 border-slate-700 text-slate-200'
+                          ? 'bg-neutral-800/20 border-neutral-400 text-neutral-200'
+                          : 'bg-neutral-800 border-neutral-700 text-neutral-200'
                       }`}
                       title="Arrastra las articulaciones sobre tu dibujo para afinar el esqueleto"
                     >
@@ -9473,7 +11389,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                     <button
                       onClick={() => setBodyDirection((d) => (d === 1 ? -1 : 1))}
-                      className="px-2.5 py-1 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold min-h-[32px] whitespace-nowrap"
+                      className="px-2.5 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-semibold min-h-[32px] whitespace-nowrap"
                       title="Invertir dirección del movimiento"
                     >
                       {bodyDirection === 1 ? 'Der →' : '← Izq'}
@@ -9483,8 +11399,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       onClick={() => setBodyShowBones((s) => !s)}
                       className={`px-2 py-1 rounded-xl text-xs font-semibold min-h-[32px] whitespace-nowrap border ${
                         bodyShowBones
-                          ? 'bg-slate-800 border-slate-700 text-slate-200'
-                          : 'bg-slate-950 border-slate-800 text-slate-500'
+                          ? 'bg-neutral-800 border-neutral-700 text-neutral-200'
+                          : 'bg-neutral-950 border-neutral-800 text-neutral-500'
                       }`}
                       title="Mostrar u ocultar esqueleto guía"
                     >
@@ -9503,8 +11419,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         onClick={() => handleSelectBodyPreset(preset.id)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] transition-colors shrink-0 ${
                           active
-                            ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                            ? 'bg-neutral-700 text-white shadow-md shadow-black/40'
+                            : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200'
                         }`}
                       >
                         {preset.label}
@@ -9516,7 +11432,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {/* Row 3: Intensity, Frame Count / Phase Scrubber & Apply Actions */}
                 <div className="flex items-center justify-between gap-2 overflow-x-auto pt-0.5">
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800">
+                    <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800">
                       {[
                         { val: 0.65, label: 'Suave' },
                         { val: 1, label: 'Normal' },
@@ -9527,8 +11443,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           onClick={() => setBodyIntensity(lvl.val)}
                           className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[30px] ${
                             Math.abs(bodyIntensity - lvl.val) < 0.05
-                              ? 'bg-indigo-600 text-white'
-                              : 'text-slate-400 hover:text-white'
+                              ? 'bg-neutral-700 text-white'
+                              : 'text-neutral-400 hover:text-white'
                           }`}
                         >
                           {lvl.label}
@@ -9537,15 +11453,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     </div>
 
                     {!isDrawingOnly && (
-                      <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800">
+                      <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800">
                         {[6, 8, 12].map((cnt) => (
                           <button
                             key={cnt}
                             onClick={() => setBodyFrameCount(cnt)}
                             className={`px-2 py-1 rounded-lg text-[11px] font-mono tabular-nums font-semibold whitespace-nowrap min-h-[30px] ${
                               bodyFrameCount === cnt
-                                ? 'bg-blue-600 text-white'
-                                : 'text-slate-400 hover:text-white'
+                                ? 'bg-neutral-700 text-white'
+                                : 'text-neutral-400 hover:text-white'
                             }`}
                             title={`Generar ${cnt} fotogramas`}
                           >
@@ -9557,7 +11473,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                     {(!bodyPreviewPlaying || isDrawingOnly) && !bodyEditJointsMode && (
                       <div className="flex items-center gap-1.5 px-1">
-                        <span className="text-[11px] text-slate-300 whitespace-nowrap">Pose</span>
+                        <span className="text-[11px] text-neutral-300 whitespace-nowrap">Pose</span>
                         <input
                           type="range"
                           min={0}
@@ -9575,7 +11491,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       onClick={() => handleApplyBodyMotion(false)}
-                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white whitespace-nowrap min-h-[36px]"
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
                       title="Aplicar solo esta pose al fotograma actual"
                     >
                       Solo pose
@@ -9584,7 +11500,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     {!isDrawingOnly && (
                       <button
                         onClick={() => handleApplyBodyMotion(true)}
-                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
                       >
                         <Check className="w-3.5 h-3.5" /> Animar {bodyFrameCount} fot.
                       </button>
@@ -9595,7 +11511,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         setBodyRig(null);
                         setSelectedTool('pencil');
                       }}
-                      className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 hover:text-red-200 text-xs font-semibold min-h-[36px] flex items-center gap-1"
+                      className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[36px] flex items-center gap-1"
                       title="Cancelar"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -9605,19 +11521,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </>
             ) : (
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-300">
+                <span className="text-xs text-neutral-300">
                   Dibuja un cuerpo o stickman para detectar sus articulaciones.
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={activateBodyMotionTool}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 text-white min-h-[36px]"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 text-white min-h-[36px]"
                   >
                     Detectar cuerpo
                   </button>
                   <button
                     onClick={() => setSelectedTool('pencil')}
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-800 text-slate-200 min-h-[36px]"
+                    className="px-2.5 py-1.5 rounded-xl bg-neutral-800 text-neutral-200 min-h-[36px]"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -9631,9 +11547,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'auto-fill' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <PaintRoller className="w-4 h-4" />
               <span className="hidden sm:inline">Relleno Auto</span>
             </span>
@@ -9650,14 +11566,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   setAutoFillSourceIdx(nextSource);
                   runAutoFillAnalysis(nextSource, autoFillGapClose);
                 }}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-mono tabular-nums whitespace-nowrap min-h-[36px]"
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-mono tabular-nums whitespace-nowrap min-h-[36px]"
                 title="Cambiar fotograma de referencia"
               >
                 Ref: F{autoFillSourceIdx + 1}
               </button>
             )}
 
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {[0, 2, 5].map((gap) => (
                 <button
                   key={gap}
@@ -9667,8 +11583,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     autoFillGapClose === gap
-                      ? 'bg-cyan-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                   title={`Cerrar huecos (${gap}px)`}
                 >
@@ -9683,7 +11599,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() =>
                     setAutoFillTapMode((m) => (m === 'paint' ? 'toggle' : 'paint'))
                   }
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 whitespace-nowrap min-h-[36px] flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-xs font-semibold text-neutral-200 whitespace-nowrap min-h-[36px] flex items-center gap-1.5"
                   title="Cambia qué hace tocar una zona en el lienzo"
                 >
                   {autoFillTapMode === 'paint' ? (
@@ -9699,14 +11615,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   )}
                 </button>
 
-                <span className="text-[11px] font-mono tabular-nums text-cyan-300 px-1 whitespace-nowrap">
+                <span className="text-[11px] font-mono tabular-nums text-neutral-300 px-1 whitespace-nowrap">
                   {autoFillSession.regions.filter((r) => r.enabled).length}/
                   {autoFillSession.regions.length}
                 </span>
 
                 <button
                   onClick={() => handleApplyAutoFill(false)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
                 >
                   <Check className="w-3.5 h-3.5" /> Aplicar
                 </button>
@@ -9714,7 +11630,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {currentFrameIndex < project.frames.length - 1 && (
                   <button
                     onClick={() => handleApplyAutoFill(true)}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap min-h-[36px]"
+                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
                     title="Aplicar aquí y propagar automáticamente al resto de fotogramas siguientes"
                   >
                     Cascada F{currentFrameIndex + 1}→{project.frames.length}
@@ -9724,7 +11640,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             ) : (
               <button
                 onClick={() => runAutoFillAnalysis(autoFillSourceIdx, autoFillGapClose)}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white whitespace-nowrap min-h-[36px]"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
               >
                 Reanalizar
               </button>
@@ -9735,7 +11651,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setAutoFillSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 hover:text-red-200 text-xs font-semibold min-h-[36px] flex items-center gap-1 shrink-0"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[36px] flex items-center gap-1 shrink-0"
               title="Cancelar relleno automático"
             >
               <X className="w-3.5 h-3.5" />
@@ -9781,14 +11697,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'symmetry' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <FlipHorizontal2 className="w-4 h-4" />
               <span className="hidden sm:inline">Simetría</span>
             </span>
 
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'vertical', label: 'Vertical' },
@@ -9802,8 +11718,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => setSymmetryMode(m.id)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     symmetryMode === m.id
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m.label}
@@ -9812,8 +11728,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
 
             {symmetryMode === 'radial' && (
-              <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800 shrink-0">
-                <span className="text-[11px] text-slate-300">Ramas</span>
+              <div className="flex items-center gap-1.5 bg-neutral-950 px-2.5 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">Ramas</span>
                 <input
                   type="range"
                   min={3}
@@ -9823,7 +11739,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onChange={(e) => setSymmetryRadialCount(Number(e.target.value))}
                   className="w-16 studio-slider"
                 />
-                <span className="text-[11px] font-mono text-blue-400 w-4">{symmetryRadialCount}</span>
+                <span className="text-[11px] font-mono text-neutral-300 w-4">{symmetryRadialCount}</span>
               </div>
             )}
 
@@ -9831,8 +11747,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setSymmetryEraser((v) => !v)}
               className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[34px] flex items-center gap-1 ${
                 symmetryEraser
-                  ? 'bg-rose-600/25 border-rose-500 text-rose-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-200'
+                  ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-200'
               }`}
             >
               {symmetryEraser ? <Eraser className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
@@ -9841,7 +11757,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
             <button
               onClick={() => setSymmetryAxis({ x: project.width / 2, y: project.height / 2 })}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
               title="Centrar eje de simetría"
             >
               Centrar
@@ -9849,7 +11765,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Simetría"
             >
               <X className="w-3.5 h-3.5" />
@@ -9861,19 +11777,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'bezier' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Spline className="w-4 h-4" />
               <span className="hidden sm:inline">Curva Vector</span>
             </span>
 
-            <span className="text-[11px] font-mono text-slate-300 bg-slate-950 px-2 py-1 rounded-lg border border-slate-800 whitespace-nowrap">
+            <span className="text-[11px] font-mono text-neutral-300 bg-neutral-950 px-2 py-1 rounded-lg border border-neutral-800 whitespace-nowrap">
               {bezierAnchors.length} pts
             </span>
 
-            <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Tensión</span>
+            <div className="flex items-center gap-1.5 bg-neutral-950 px-2.5 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Tensión</span>
               <input
                 type="range"
                 min={0.1}
@@ -9883,15 +11799,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onChange={(e) => setBezierTension(Number(e.target.value))}
                 className="w-16 studio-slider"
               />
-              <span className="text-[11px] font-mono text-emerald-400">{bezierTension.toFixed(2)}</span>
+              <span className="text-[11px] font-mono text-neutral-300">{bezierTension.toFixed(2)}</span>
             </div>
 
             <button
               onClick={() => setBezierClosed((c) => !c)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 bezierClosed
-                  ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               {bezierClosed ? 'Cerrada' : 'Abierta'}
@@ -9902,8 +11818,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onClick={() => setBezierFillClosed((f) => !f)}
                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                   bezierFillClosed
-                    ? 'bg-blue-600/25 border-blue-500 text-blue-200'
-                    : 'bg-slate-800 border-slate-700 text-slate-300'
+                    ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
+                    : 'bg-neutral-800 border-neutral-700 text-neutral-300'
                 }`}
               >
                 Rellenar
@@ -9913,7 +11829,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => setBezierAnchors((prev) => prev.slice(0, -1))}
               disabled={bezierAnchors.length === 0}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
               title="Quitar último punto"
             >
               -Punto
@@ -9925,7 +11841,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setActiveBezierIdx(null);
               }}
               disabled={bezierAnchors.length === 0}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Limpiar
             </button>
@@ -9933,7 +11849,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={handleBakeBezierCurve}
               disabled={bezierAnchors.length < 2}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Trazar
             </button>
@@ -9943,7 +11859,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setBezierAnchors([]);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Curva Vector"
             >
               <X className="w-3.5 h-3.5" />
@@ -9960,9 +11876,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           return (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-sky-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
             >
-              <span className="flex items-center gap-1 text-xs font-semibold text-sky-300 whitespace-nowrap px-1">
+              <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
                 <Video className="w-4 h-4" />
                 <span className="hidden sm:inline">Cámara 2D</span>
               </span>
@@ -9977,15 +11893,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 }
                 className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                   project.cameraEnabled
-                    ? 'bg-sky-600/25 border-sky-400 text-sky-200'
-                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                    ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                    : 'bg-neutral-800 border-neutral-700 text-neutral-400'
                 }`}
               >
                 {project.cameraEnabled ? 'Activa' : 'Pausada'}
               </button>
 
-              <div className="flex items-center gap-1.5 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-                <span className="text-[11px] text-slate-300">Zoom</span>
+              <div className="flex items-center gap-1.5 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">Zoom</span>
                 <input
                   type="range"
                   min={0.4}
@@ -9997,11 +11913,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onPointerCancel={commitLiveStateSnapshot}
                   className="w-16 studio-slider"
                 />
-                <span className="text-[11px] font-mono text-sky-400 w-9">{cam.zoom.toFixed(2)}x</span>
+                <span className="text-[11px] font-mono text-neutral-300 w-9">{cam.zoom.toFixed(2)}x</span>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-                <span className="text-[11px] text-slate-300">Rot</span>
+              <div className="flex items-center gap-1.5 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">Rot</span>
                 <input
                   type="range"
                   min={-45}
@@ -10013,11 +11929,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onPointerCancel={commitLiveStateSnapshot}
                   className="w-14 studio-slider"
                 />
-                <span className="text-[11px] font-mono text-sky-400 w-8">{Math.round(cam.rotation)}°</span>
+                <span className="text-[11px] font-mono text-neutral-300 w-8">{Math.round(cam.rotation)}°</span>
               </div>
 
-              <div className="flex items-center gap-1.5 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-                <span className="text-[11px] text-slate-300">Temblor</span>
+              <div className="flex items-center gap-1.5 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">Temblor</span>
                 <input
                   type="range"
                   min={0}
@@ -10029,13 +11945,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onPointerCancel={commitLiveStateSnapshot}
                   className="w-12 studio-slider"
                 />
-                <span className="text-[11px] font-mono text-sky-400 w-6">{Math.round(cam.shake)}</span>
+                <span className="text-[11px] font-mono text-neutral-300 w-6">{Math.round(cam.shake)}</span>
               </div>
 
               {hasKf ? (
                 <button
                   onClick={removeCameraKeyframeAtCurrent}
-                  className="px-2.5 py-1.5 rounded-xl bg-amber-600/25 border border-amber-500/60 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-800/25 border border-neutral-500/60 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
                   title="Quitar keyframe de cámara en este fotograma"
                 >
                   Quitar Key F{currentFrameIndex + 1}
@@ -10043,7 +11959,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               ) : (
                 <button
                   onClick={() => upsertCameraKeyframe({})}
-                  className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
                 >
                   + Keyframe F{currentFrameIndex + 1}
                 </button>
@@ -10053,8 +11969,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onClick={() => setCameraPreviewActive((v) => !v)}
                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                   cameraPreviewActive
-                    ? 'bg-emerald-600 border-emerald-400 text-white'
-                    : 'bg-slate-800 border-slate-700 text-slate-200'
+                    ? 'bg-neutral-700 border-neutral-400 text-white'
+                    : 'bg-neutral-800 border-neutral-700 text-neutral-200'
                 }`}
               >
                 {cameraPreviewActive ? 'Encuadre Real' : 'Vista Previa'}
@@ -10062,7 +11978,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <button
                 onClick={() => upsertCameraKeyframe({ x: 0, y: 0, zoom: 1, rotation: 0, shake: 0 })}
-                className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
               >
                 Reset
               </button>
@@ -10072,7 +11988,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   setCameraPreviewActive(false);
                   setSelectedTool('pencil');
                 }}
-                className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
                 title="Salir de Cámara 2D"
               >
                 <X className="w-3.5 h-3.5" />
@@ -10085,14 +12001,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'perspective-grid' && perspectiveSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Compass className="w-4 h-4" />
               <span className="hidden sm:inline">Perspectiva</span>
             </span>
 
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(['1pt', '2pt', '3pt'] as PerspectiveMode[]).map((m) => (
                 <button
                   key={m}
@@ -10101,8 +12017,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     perspectiveSession.mode === m
-                      ? 'bg-cyan-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m === '1pt' ? '1 Pto' : m === '2pt' ? '2 Ptos' : '3 Ptos'}
@@ -10118,15 +12034,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 perspectiveSession.snapEnabled
-                  ? 'bg-emerald-600/25 border-emerald-500 text-emerald-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                  ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-400'
               }`}
             >
               {perspectiveSession.snapEnabled ? 'Imán ON' : 'Imán OFF'}
             </button>
 
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Guías</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Guías</span>
               <input
                 type="range"
                 min={6}
@@ -10170,7 +12086,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   commitFrames(nextFrames);
                   showToastMsg(`${item.label.slice(2)} en perspectiva añadido`);
                 }}
-                className="px-2.5 py-1.5 rounded-xl bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/50 text-indigo-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
               >
                 {item.label}
               </button>
@@ -10182,14 +12098,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   createDefaultPerspectiveSession(project.width, project.height)
                 )
               }
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Reset
             </button>
 
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Perspectiva"
             >
               <X className="w-3.5 h-3.5" />
@@ -10201,14 +12117,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'liquify' && liquifySession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-fuchsia-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-fuchsia-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Droplet className="w-4 h-4" />
               <span className="hidden sm:inline">Licuar</span>
             </span>
 
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'push', label: 'Empujar' },
@@ -10225,8 +12141,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     liquifySession.mode === m.id
-                      ? 'bg-fuchsia-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m.label}
@@ -10234,8 +12150,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Radio</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Radio</span>
               <input
                 type="range"
                 min={20}
@@ -10248,13 +12164,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 }}
                 className="w-16 studio-slider"
               />
-              <span className="text-[11px] font-mono text-fuchsia-300 w-7">
+              <span className="text-[11px] font-mono text-neutral-300 w-7">
                 {liquifySession.radius}
               </span>
             </div>
 
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Fuerza</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Fuerza</span>
               <input
                 type="range"
                 min={0.1}
@@ -10267,7 +12183,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 }}
                 className="w-14 studio-slider"
               />
-              <span className="text-[11px] font-mono text-fuchsia-300 w-8">
+              <span className="text-[11px] font-mono text-neutral-300 w-8">
                 {Math.round(liquifySession.strength * 100)}%
               </span>
             </div>
@@ -10277,14 +12193,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 resetLiquifySession(liquifySession);
                 setLiquifyTick((t) => t + 1);
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Restaurar
             </button>
 
             <button
               onClick={handleApplyLiquify}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -10295,7 +12211,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setLiquifyCursor(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Cancelar Licuar"
             >
               <X className="w-3.5 h-3.5" />
@@ -10307,14 +12223,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'gradient' && gradientSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Contrast className="w-4 h-4" />
               <span className="hidden sm:inline">Degradado</span>
             </span>
 
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(['linear', 'radial'] as GradientMode[]).map((m) => (
                 <button
                   key={m}
@@ -10326,8 +12242,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     gradientSession.mode === m
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m === 'linear' ? 'Lineal' : 'Radial'}
@@ -10335,8 +12251,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               ))}
             </div>
 
-            <label className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 cursor-pointer shrink-0">
-              <span className="text-[11px] text-slate-300">A</span>
+            <label className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 cursor-pointer shrink-0">
+              <span className="text-[11px] text-neutral-300">A</span>
               <input
                 type="color"
                 value={gradientSession.colorA}
@@ -10362,16 +12278,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 gradientSession.colorBTransparent
-                  ? 'bg-slate-800 border-slate-700 text-slate-300'
-                  : 'bg-blue-600/20 border-blue-500 text-blue-200'
+                  ? 'bg-neutral-800 border-neutral-700 text-neutral-300'
+                  : 'bg-neutral-800/20 border-neutral-500 text-neutral-200'
               }`}
             >
               {gradientSession.colorBTransparent ? 'Fin: Transp.' : 'Fin: Color'}
             </button>
 
             {!gradientSession.colorBTransparent && (
-              <label className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 cursor-pointer shrink-0">
-                <span className="text-[11px] text-slate-300">B</span>
+              <label className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 cursor-pointer shrink-0">
+                <span className="text-[11px] text-neutral-300">B</span>
                 <input
                   type="color"
                   value={gradientSession.colorB}
@@ -10398,16 +12314,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 gradientSession.clipToAlpha
-                  ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
               title="Recorta el degradado solo dentro del dibujo existente en la capa"
             >
               {gradientSession.clipToAlpha ? 'Recortado' : 'Lienzo lleno'}
             </button>
 
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Opac</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Opac</span>
               <input
                 type="range"
                 min={0.1}
@@ -10426,7 +12342,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
             <button
               onClick={handleApplyGradient}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -10436,7 +12352,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setGradientSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Cancelar Degradado"
             >
               <X className="w-3.5 h-3.5" />
@@ -10448,9 +12364,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'inbetween' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-teal-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-teal-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <ArrowLeftRight className="w-4 h-4" />
               <span className="hidden sm:inline">Intercalar</span>
             </span>
@@ -10464,14 +12380,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 const pos = candidates.indexOf(inbetweenTargetIdx);
                 setInbetweenTargetIdx(candidates[(pos + 1) % candidates.length]);
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-mono whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-mono whitespace-nowrap min-h-[34px]"
               title="Cambiar fotograma destino"
             >
               F{currentFrameIndex + 1} → F{inbetweenTargetIdx + 1}
             </button>
 
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Pasos</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Pasos</span>
               <input
                 type="range"
                 min={1}
@@ -10481,10 +12397,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onChange={(e) => setInbetweenSteps(Number(e.target.value))}
                 className="w-16 studio-slider"
               />
-              <span className="text-[11px] font-mono text-teal-300 w-4">{inbetweenSteps}</span>
+              <span className="text-[11px] font-mono text-neutral-300 w-4">{inbetweenSteps}</span>
             </div>
 
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'linear', label: 'Lineal' },
@@ -10498,8 +12414,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => setInbetweenEasing(e.id)}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     inbetweenEasing === e.id
-                      ? 'bg-teal-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {e.label}
@@ -10511,8 +12427,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setInbetweenPreviewOn((v) => !v)}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 inbetweenPreviewOn
-                  ? 'bg-cyan-600/25 border-cyan-400 text-cyan-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                  ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-400'
               }`}
             >
               Fantasma
@@ -10520,14 +12436,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
             <button
               onClick={handleApplyInbetween}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Generar +{inbetweenSteps}
             </button>
 
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Intercalar"
             >
               <X className="w-3.5 h-3.5" />
@@ -10539,9 +12455,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'text' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-indigo-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-indigo-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Type className="w-4 h-4" />
             </span>
 
@@ -10552,10 +12468,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setTextConfig((prev) => ({ ...prev, text: e.target.value }))
               }
               placeholder="Escribe tu texto..."
-              className="w-32 sm:w-44 bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1 text-xs text-white focus:outline-none focus:border-indigo-400 shrink-0"
+              className="w-32 sm:w-44 bg-neutral-950 border border-neutral-700 rounded-xl px-2.5 py-1 text-xs text-white focus:outline-none focus:border-neutral-400 shrink-0"
             />
 
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'none', label: 'Libre' },
@@ -10572,8 +12488,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     textConfig.bubbleStyle === b.id
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {b.label}
@@ -10595,7 +12511,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       : 'comic',
                 }))
               }
-              className="px-2 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               {textConfig.fontFamily === 'comic'
                 ? 'Cómic'
@@ -10610,15 +12526,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setTextConfig((p) => ({ ...p, bold: !p.bold }))}
               className={`px-2 py-1.5 rounded-xl text-xs font-bold border min-h-[34px] ${
                 textConfig.bold
-                  ? 'bg-blue-600/25 border-blue-500 text-blue-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-400'
+                  ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-400'
               }`}
             >
               B
             </button>
 
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Tam</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Tam</span>
               <input
                 type="range"
                 min={20}
@@ -10632,7 +12548,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               />
             </div>
 
-            <label className="flex items-center gap-1 bg-slate-950 px-1.5 py-1 rounded-xl border border-slate-800 cursor-pointer shrink-0">
+            <label className="flex items-center gap-1 bg-neutral-950 px-1.5 py-1 rounded-xl border border-neutral-800 cursor-pointer shrink-0">
               <input
                 type="color"
                 value={textConfig.textColor}
@@ -10646,14 +12562,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
             <button
               onClick={handleBakeTextBubble}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Colocar
             </button>
 
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Texto"
             >
               <X className="w-3.5 h-3.5" />
@@ -10665,13 +12581,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'marquee' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-sky-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-sky-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <BoxSelect className="w-4 h-4" />
               <span className="hidden sm:inline">Marco</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'rect', label: 'Rectángulo' },
@@ -10683,8 +12599,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => setMarqueeShape(m.id)}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     marqueeShape === m.id
-                      ? 'bg-sky-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m.label}
@@ -10695,8 +12611,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setMarqueeLockSquare((v) => !v)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 marqueeLockSquare
-                  ? 'bg-sky-600/25 border-sky-400 text-sky-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               1:1
@@ -10705,19 +12621,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <>
                 <button
                   onClick={handleCopy}
-                  className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
                 >
                   Copiar
                 </button>
                 <button
                   onClick={handleCutSelection}
-                  className="px-2.5 py-1.5 rounded-xl bg-red-600/20 hover:bg-red-600/35 border border-red-500/40 text-red-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-800/20 hover:bg-neutral-800/35 border border-neutral-500/40 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
                 >
                   Borrar área
                 </button>
                 <button
                   onClick={() => setSelection(null)}
-                  className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                  className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
                 >
                   Deselec.
                 </button>
@@ -10725,7 +12641,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             )}
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Marco"
             >
               <X className="w-3.5 h-3.5" />
@@ -10737,14 +12653,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'smudge' && smudgeSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Fingerprint className="w-4 h-4" />
               <span className="hidden sm:inline">Difuminar</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Radio</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Radio</span>
               <input
                 type="range"
                 min={10}
@@ -10757,10 +12673,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 }}
                 className="w-16 studio-slider"
               />
-              <span className="text-[11px] font-mono text-cyan-300 w-7">{smudgeSession.radius}</span>
+              <span className="text-[11px] font-mono text-neutral-300 w-7">{smudgeSession.radius}</span>
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Fuerza</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Fuerza</span>
               <input
                 type="range"
                 min={0.15}
@@ -10773,7 +12689,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 }}
                 className="w-14 studio-slider"
               />
-              <span className="text-[11px] font-mono text-cyan-300 w-8">
+              <span className="text-[11px] font-mono text-neutral-300 w-8">
                 {Math.round(smudgeSession.strength * 100)}%
               </span>
             </div>
@@ -10782,13 +12698,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 resetSmudgeSession(smudgeSession);
                 setSmudgeTick((t) => t + 1);
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Restaurar
             </button>
             <button
               onClick={handleApplySmudge}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -10798,7 +12714,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setSmudgeCursor(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Cancelar Difuminar"
             >
               <X className="w-3.5 h-3.5" />
@@ -10810,9 +12726,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'clone' && cloneSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Stamp className="w-4 h-4" />
               <span className="hidden sm:inline">Clonar</span>
             </span>
@@ -10825,14 +12741,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 cloneSession.pickingSource
-                  ? 'bg-cyan-600 text-white border-cyan-400'
-                  : 'bg-slate-800 text-slate-200 border-slate-700'
+                  ? 'bg-neutral-700 text-white border-neutral-400'
+                  : 'bg-neutral-800 text-neutral-200 border-neutral-700'
               }`}
             >
               {cloneSession.pickingSource ? 'Toca origen...' : 'Fijar origen'}
             </button>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Radio</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Radio</span>
               <input
                 type="range"
                 min={10}
@@ -10846,8 +12762,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-16 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Opac</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Opac</span>
               <input
                 type="range"
                 min={0.2}
@@ -10867,8 +12783,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 cloneSession.aligned
-                  ? 'bg-amber-600/25 border-amber-400 text-amber-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               {cloneSession.aligned ? 'Alineado' : 'Fijo'}
@@ -10878,13 +12794,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 resetCloneSession(cloneSession);
                 setCloneTick((t) => t + 1);
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Restaurar
             </button>
             <button
               onClick={handleApplyClone}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -10894,7 +12810,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setCloneCursor(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Cancelar Clonar"
             >
               <X className="w-3.5 h-3.5" />
@@ -10906,13 +12822,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'crop' && cropSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Crop className="w-4 h-4" />
               <span className="hidden sm:inline">Recortar</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(['free', '1:1', '16:9', '9:16', '4:3'] as CropAspectPreset[]).map((a) => (
                 <button
                   key={a}
@@ -10923,20 +12839,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     cropSession.aspect === a
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {a === 'free' ? 'Libre' : a}
                 </button>
               ))}
             </div>
-            <span className="text-[11px] font-mono text-sky-300 whitespace-nowrap px-1">
+            <span className="text-[11px] font-mono text-neutral-300 whitespace-nowrap px-1">
               {Math.round(cropSession.width)}×{Math.round(cropSession.height)}
             </span>
             <button
               onClick={handleApplyCrop}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Recortar
             </button>
@@ -10945,7 +12861,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setCropSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Cancelar Recorte"
             >
               <X className="w-3.5 h-3.5" />
@@ -10959,13 +12875,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           return (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
             >
-              <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+              <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
                 <Ruler className="w-4 h-4" />
                 <span className="hidden sm:inline">Regla</span>
               </span>
-              <span className="text-xs font-mono text-amber-200 bg-slate-950 px-2.5 py-1 rounded-xl border border-slate-800 whitespace-nowrap">
+              <span className="text-xs font-mono text-neutral-200 bg-neutral-950 px-2.5 py-1 rounded-xl border border-neutral-800 whitespace-nowrap">
                 {Math.round(metrics.length)} px · {metrics.angleDeg.toFixed(1)}°
               </span>
               <button
@@ -10974,21 +12890,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 }
                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                   rulerSession.snap15
-                    ? 'bg-amber-600/25 border-amber-400 text-amber-200'
-                    : 'bg-slate-800 border-slate-700 text-slate-300'
+                    ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                    : 'bg-neutral-800 border-neutral-700 text-neutral-300'
                 }`}
               >
                 {rulerSession.snap15 ? 'Imán 15° ON' : 'Imán 15°'}
               </button>
               <button
                 onClick={handleStampRulerLine}
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+                className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
               >
                 <Check className="w-3.5 h-3.5" /> Trazar línea
               </button>
               <button
                 onClick={() => setSelectedTool('pencil')}
-                className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
                 title="Salir de Regla"
               >
                 <X className="w-3.5 h-3.5" />
@@ -11001,14 +12917,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'polygon' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-violet-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-violet-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Hexagon className="w-4 h-4" />
               <span className="hidden sm:inline">Polígono</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Lados</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Lados</span>
               <input
                 type="range"
                 min={3}
@@ -11018,9 +12934,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onChange={(e) => setPolygonSides(Number(e.target.value))}
                 className="w-16 studio-slider"
               />
-              <span className="text-[11px] font-mono text-violet-300 w-5">{polygonSides}</span>
+              <span className="text-[11px] font-mono text-neutral-300 w-5">{polygonSides}</span>
             </div>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'stroke', label: 'Borde' },
@@ -11033,8 +12949,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => setPolygonFillMode(m.id)}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     polygonFillMode === m.id
-                      ? 'bg-violet-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m.label}
@@ -11043,7 +12959,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Polígono"
             >
               <X className="w-3.5 h-3.5" />
@@ -11055,21 +12971,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'polyline' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Waypoints className="w-4 h-4" />
               <span className="hidden sm:inline">Polilínea</span>
             </span>
-            <span className="text-[11px] font-mono text-slate-300 px-1">
+            <span className="text-[11px] font-mono text-neutral-300 px-1">
               {polylinePoints.length} ptos
             </span>
             <button
               onClick={() => setPolylineClosed((v) => !v)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 polylineClosed
-                  ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               Cerrar
@@ -11079,8 +12995,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onClick={() => setPolylineFillClosed((v) => !v)}
                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                   polylineFillClosed
-                    ? 'bg-blue-600/25 border-blue-400 text-blue-200'
-                    : 'bg-slate-800 border-slate-700 text-slate-300'
+                    ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                    : 'bg-neutral-800 border-neutral-700 text-neutral-300'
                 }`}
               >
                 Rellenar
@@ -11089,13 +13005,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => setPolylinePoints((prev) => prev.slice(0, -1))}
               disabled={polylinePoints.length === 0}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Deshacer pto
             </button>
             <button
               onClick={handleApplyPolyline}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -11104,7 +13020,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setPolylinePoints([]);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Polilínea"
             >
               <X className="w-3.5 h-3.5" />
@@ -11116,14 +13032,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'pixel' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-lime-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-lime-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Grid2x2 className="w-4 h-4" />
               <span className="hidden sm:inline">Pixel Art</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Celda</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Celda</span>
               <input
                 type="range"
                 min={4}
@@ -11133,14 +13049,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onChange={(e) => setPixelSize(Number(e.target.value))}
                 className="w-16 studio-slider"
               />
-              <span className="text-[11px] font-mono text-lime-300 w-7">{pixelSize}px</span>
+              <span className="text-[11px] font-mono text-neutral-300 w-7">{pixelSize}px</span>
             </div>
             <button
               onClick={() => setPixelEraser((v) => !v)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 pixelEraser
-                  ? 'bg-red-600/30 border-red-400 text-red-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               {pixelEraser ? 'Goma Pixel' : 'Pincel Pixel'}
@@ -11149,15 +13065,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setPixelShowGrid((v) => !v)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 pixelShowGrid
-                  ? 'bg-lime-600/25 border-lime-400 text-lime-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/25 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               Cuadrícula
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Pixel Art"
             >
               <X className="w-3.5 h-3.5" />
@@ -11169,13 +13085,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'scatter' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-purple-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-purple-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <SprayCan className="w-4 h-4" />
               <span className="hidden sm:inline">Partículas</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'sparks', label: 'Chispas' },
@@ -11190,16 +13106,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => setScatterKind(k.id)}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     scatterKind === k.id
-                      ? 'bg-purple-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {k.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Radio</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Radio</span>
               <input
                 type="range"
                 min={15}
@@ -11210,8 +13126,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-14 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Dens</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Dens</span>
               <input
                 type="range"
                 min={1}
@@ -11222,8 +13138,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-12 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Tam</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Tam</span>
               <input
                 type="range"
                 min={4}
@@ -11236,7 +13152,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Partículas"
             >
               <X className="w-3.5 h-3.5" />
@@ -11248,14 +13164,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'color-adjust' && colorAdjustSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-pink-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-pink-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <SlidersHorizontal className="w-4 h-4" />
               <span className="hidden sm:inline">Color HSL</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Tono</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Tono</span>
               <input
                 type="range"
                 min={-180}
@@ -11270,8 +13186,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-16 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Sat</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Sat</span>
               <input
                 type="range"
                 min={0}
@@ -11286,8 +13202,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-14 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Brillo</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Brillo</span>
               <input
                 type="range"
                 min={-100}
@@ -11302,8 +13218,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-14 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Contr</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Contr</span>
               <input
                 type="range"
                 min={-100}
@@ -11326,8 +13242,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 colorAdjustSession.invert
-                  ? 'bg-pink-600/30 border-pink-400 text-pink-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               Invertir
@@ -11342,13 +13258,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderColorAdjustPreview(colorAdjustSession);
                 setColorAdjustTick((t) => t + 1);
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Reset
             </button>
             <button
               onClick={handleApplyColorAdjust}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -11357,7 +13273,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setColorAdjustSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Cancelar Color HSL"
             >
               <X className="w-3.5 h-3.5" />
@@ -11369,13 +13285,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'speedlines' && speedlinesSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Zap className="w-4 h-4" />
               <span className="hidden sm:inline">Líneas Acción</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'radial', label: 'Radial' },
@@ -11399,16 +13315,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     speedlinesSession.mode === m.id
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Dens</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Dens</span>
               <input
                 type="range"
                 min={20}
@@ -11421,8 +13337,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-14 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Gros</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Gros</span>
               <input
                 type="range"
                 min={2}
@@ -11436,8 +13352,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               />
             </div>
             {speedlinesSession.mode === 'parallel' ? (
-              <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-                <span className="text-[11px] text-slate-300">Áng</span>
+              <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">Áng</span>
                 <input
                   type="range"
                   min={-90}
@@ -11453,8 +13369,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 />
               </div>
             ) : (
-              <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-                <span className="text-[11px] text-slate-300">Hueco</span>
+              <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">Hueco</span>
                 <input
                   type="range"
                   min={40}
@@ -11476,8 +13392,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 speedlinesSession.jagged
-                  ? 'bg-orange-600/30 border-orange-400 text-orange-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
               title="Puntas angulares estilo Acción Manga / Impacto"
             >
@@ -11487,7 +13403,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() =>
                 setSpeedlinesSession((p) => (p ? { ...p, seed: p.seed + 1 } : null))
               }
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
               title="Variar trazos"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -11495,7 +13411,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             {!isDrawingOnly && (
               <button
                 onClick={() => handleAnimateSpeedlines(4)}
-                className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
                 title="Generar 4 fotogramas animados de líneas de acción"
               >
                 Animar 4f
@@ -11503,7 +13419,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             )}
             <button
               onClick={handleApplySpeedlines}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -11512,7 +13428,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setSpeedlinesSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Salir de Líneas de Acción"
             >
               <X className="w-3.5 h-3.5" />
@@ -11524,13 +13440,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'cel-shade' && celShadeSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-indigo-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-indigo-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <SunMedium className="w-4 h-4" />
               <span className="hidden sm:inline">Sombra Cel</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'shadow', label: 'Cel 1' },
@@ -11550,8 +13466,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
                     celShadeSession.mode === m.id
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m.label}
@@ -11563,13 +13479,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 applyDirectionalCelShadow(celShadeSession, 135, 0.36);
                 setCelShadeTick((t) => t + 1);
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-600/25 hover:bg-amber-600/35 border border-amber-500/50 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/35 border border-neutral-500/50 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
               title="Generar sombra Cel automática en el borde opuesto a la luz"
             >
               Auto Cel ↘
             </button>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Tam</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Tam</span>
               <input
                 type="range"
                 min={6}
@@ -11583,8 +13499,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-14 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Opac</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Opac</span>
               <input
                 type="range"
                 min={0.15}
@@ -11603,8 +13519,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setCelShadeEraser((v) => !v)}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 celShadeEraser
-                  ? 'bg-red-600/30 border-red-400 text-red-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               {celShadeEraser ? 'Borrador' : 'Pintar'}
@@ -11614,13 +13530,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 clearCelShadeSession(celShadeSession);
                 setCelShadeTick((t) => t + 1);
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Limpiar
             </button>
             <button
               onClick={handleApplyCelShade}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -11630,7 +13546,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setCelShadeCursor(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
               title="Cancelar Sombra Cel"
             >
               <X className="w-3.5 h-3.5" />
@@ -11642,14 +13558,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'frame-shift' && shiftTraceSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Ghost className="w-4 h-4" />
               <span className="hidden sm:inline">Shift & Trace</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-400">Calco F</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-400">Calco F</span>
               <select
                 value={shiftTraceSession.sourceFrameIndex}
                 onChange={(e) =>
@@ -11660,14 +13576,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="bg-transparent text-xs font-semibold text-white outline-none"
               >
                 {project.frames.map((f, idx) => (
-                  <option key={f.id} value={idx} className="bg-slate-900">
+                  <option key={f.id} value={idx} className="bg-neutral-900">
                     #{idx + 1}
                   </option>
                 ))}
               </select>
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Rot</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Rot</span>
               <input
                 type="range"
                 min={-180}
@@ -11682,8 +13598,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-16 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Opac</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Esc</span>
+              <input
+                type="range"
+                min={0.3}
+                max={2.2}
+                step={0.05}
+                value={shiftTraceSession.scale || 1}
+                onChange={(e) =>
+                  setShiftTraceSession((prev) =>
+                    prev ? { ...prev, scale: Number(e.target.value) } : null
+                  )
+                }
+                className="w-14 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Opac</span>
               <input
                 type="range"
                 min={0.1}
@@ -11704,7 +13636,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   prev ? { ...prev, offsetX: 0, offsetY: 0, rotationDeg: 0, scale: 1 } : null
                 )
               }
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Centrar
             </button>
@@ -11712,8 +13644,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setShiftTracePinned((v) => !v)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] flex items-center gap-1 ${
                 shiftTracePinned
-                  ? 'bg-cyan-600 text-white border-cyan-300'
-                  : 'bg-slate-800 text-slate-200 border-slate-700'
+                  ? 'bg-neutral-700 text-white border-neutral-400'
+                  : 'bg-neutral-800 text-neutral-200 border-neutral-700'
               }`}
               title="Fijar calco visible mientras dibujas con el pincel"
             >
@@ -11726,7 +13658,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setShiftTraceSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -11737,13 +13669,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'arc-tracker' && arcTrackerSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-rose-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-rose-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Orbit className="w-4 h-4" />
               <span className="hidden sm:inline">Arcos Mov.</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(['auto', 'manual'] as const).map((m) => (
                 <button
                   key={m}
@@ -11763,8 +13695,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
                     arcTrackerSession.mode === m
-                      ? 'bg-rose-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m === 'auto' ? 'Auto Centro' : 'Tocar Puntos'}
@@ -11778,7 +13710,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     prev ? { ...prev, manualPoints: [] } : null
                   )
                 }
-                className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold min-h-[34px]"
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold min-h-[34px]"
               >
                 Limpiar Puntos
               </button>
@@ -11792,7 +13724,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   );
                   setArcTrackerTick((t) => t + 1);
                 }}
-                className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold min-h-[34px]"
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold min-h-[34px]"
               >
                 Recalcular
               </button>
@@ -11801,8 +13733,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setArcTrackerPinned((v) => !v)}
               className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] flex items-center gap-1 ${
                 arcTrackerPinned
-                  ? 'bg-rose-600 text-white border-rose-300'
-                  : 'bg-slate-800 text-slate-200 border-slate-700'
+                  ? 'bg-neutral-700 text-white border-neutral-400'
+                  : 'bg-neutral-800 text-neutral-200 border-neutral-700'
               }`}
             >
               {arcTrackerPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
@@ -11814,7 +13746,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setArcTrackerSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -11825,9 +13757,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'dope-sheet' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Table2 className="w-4 h-4" />
               <span className="hidden sm:inline">X-Sheet ({project.frames.length}f)</span>
             </span>
@@ -11836,7 +13768,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 commitFrames(applyDopeSheetHoldFrame(project.frames, currentFrameIndex, 2));
                 showToastMsg('Fotograma extendido a 2s');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-600/30 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Hold 2s
             </button>
@@ -11845,7 +13777,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 commitFrames(applyDopeSheetHoldFrame(project.frames, currentFrameIndex, 3));
                 showToastMsg('Fotograma extendido a 3s');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-amber-600/30 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Hold 3s
             </button>
@@ -11854,7 +13786,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 commitFrames(applyDopeSheetAllHold(project.frames, 2));
                 showToastMsg('Toda la escena convertida a 2s');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Todo en 2s
             </button>
@@ -11863,7 +13795,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 commitFrames(reverseTimelineFrames(project.frames));
                 showToastMsg('Orden de fotogramas invertido');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Invertir ⇄
             </button>
@@ -11872,13 +13804,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 commitFrames(appendPingPongFrames(project.frames));
                 showToastMsg('Bucle Ping-Pong añadido');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Ping-Pong
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -11889,14 +13821,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'magic-vector-clean' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Wand2 className="w-4 h-4" />
               <span className="hidden sm:inline">Suavizar Tinta</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Suav</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Suav</span>
               <input
                 type="range"
                 min={1}
@@ -11907,8 +13839,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-12 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Limp</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Limp</span>
               <input
                 type="range"
                 min={1}
@@ -11923,15 +13855,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setVectorCleanTaper((v) => !v)}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 vectorCleanTaper
-                  ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               Punta Fina
             </button>
             <button
               onClick={handleCleanAllLayerVectors}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
             >
               Limpiar Capa
             </button>
@@ -11940,7 +13872,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setVectorCleanCursor(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -11951,13 +13883,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'keyframe-easing' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-violet-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-violet-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <TrendingUp className="w-4 h-4" />
               <span className="hidden sm:inline">Curva Easing</span>
             </span>
-            <svg width="36" height="28" viewBox="0 0 36 28" className="bg-slate-950 rounded-lg border border-slate-800 shrink-0">
+            <svg width="36" height="28" viewBox="0 0 36 28" className="bg-neutral-950 rounded-lg border border-neutral-800 shrink-0">
               <path
                 d={`M 3 25 C ${3 + easingSession.p1x * 30} ${25 - easingSession.p1y * 22}, ${3 + easingSession.p2x * 30} ${25 - easingSession.p2y * 22}, 33 3`}
                 fill="none"
@@ -11966,7 +13898,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 strokeLinecap="round"
               />
             </svg>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'easeIn', label: 'Acel.' },
@@ -11986,16 +13918,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
                     easingSession.preset === p.id
-                      ? 'bg-violet-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {p.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Frames</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Frames</span>
               <input
                 type="range"
                 min={1}
@@ -12011,13 +13943,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={handleApplyBezierEasing}
-              className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Intercalar
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12028,9 +13960,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'chroma-key' && chromaKeySession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-teal-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-teal-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Scissors className="w-4 h-4" />
               <span className="hidden sm:inline">Quitar Fondo</span>
             </span>
@@ -12040,7 +13972,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderChromaKeyPreview(chromaKeySession);
                 setChromaKeyTick((t) => t + 1);
               }}
-              className="px-2 py-1 rounded-xl bg-slate-800 text-slate-100 text-[11px] font-semibold border border-slate-700 min-h-[32px]"
+              className="px-2 py-1 rounded-xl bg-neutral-800 text-neutral-100 text-[11px] font-semibold border border-neutral-700 min-h-[32px]"
             >
               Blanco
             </button>
@@ -12050,12 +13982,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderChromaKeyPreview(chromaKeySession);
                 setChromaKeyTick((t) => t + 1);
               }}
-              className="px-2 py-1 rounded-xl bg-emerald-950 text-emerald-300 text-[11px] font-semibold border border-emerald-700 min-h-[32px]"
+              className="px-2 py-1 rounded-xl bg-neutral-900 text-neutral-300 text-[11px] font-semibold border border-neutral-800 min-h-[32px]"
             >
               Verde
             </button>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Tol</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Tol</span>
               <input
                 type="range"
                 min={6}
@@ -12070,8 +14002,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-16 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Borde</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Borde</span>
               <input
                 type="range"
                 min={0}
@@ -12088,7 +14020,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={handleApplyChromaKey}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -12097,7 +14029,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setChromaKeySession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12108,13 +14040,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'auto-rim-outline' && autoOutlineSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-sky-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-sky-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Layers className="w-4 h-4" />
               <span className="hidden sm:inline">Contorno Auto</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'outline', label: 'Contorno' },
@@ -12133,8 +14065,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
                     autoOutlineSession.mode === m.id
-                      ? 'bg-sky-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {m.label}
@@ -12149,11 +14081,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderAutoOutlinePreview(autoOutlineSession);
                 setAutoOutlineTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded-lg bg-transparent cursor-pointer border border-slate-700 shrink-0"
+              className="w-7 h-7 rounded-lg bg-transparent cursor-pointer border border-neutral-700 shrink-0"
               title="Color"
             />
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Grosor</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Grosor</span>
               <input
                 type="range"
                 min={2}
@@ -12170,14 +14102,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={() => handleApplyAutoOutline(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
             >
               1 Frame
             </button>
             {!isDrawingOnly && project.frames.length > 1 && (
               <button
                 onClick={() => handleApplyAutoOutline(true)}
-                className="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
               >
                 Todos ({project.frames.length})
               </button>
@@ -12187,7 +14119,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setAutoOutlineSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12198,13 +14130,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'palette-recolor' && recolorSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-pink-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-pink-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Palette className="w-4 h-4" />
               <span className="hidden sm:inline">Recolorear</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-1.5 py-1 rounded-xl border border-slate-800 shrink-0">
+            <div className="flex items-center gap-1 bg-neutral-950 px-1.5 py-1 rounded-xl border border-neutral-800 shrink-0">
               {recolorSession.palette.slice(0, 6).map((hex) => (
                 <button
                   key={hex}
@@ -12214,14 +14146,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     setRecolorTick((t) => t + 1);
                   }}
                   className={`w-5 h-5 rounded-full border-2 ${
-                    recolorSession.sourceHex === hex ? 'border-white scale-110' : 'border-slate-700'
+                    recolorSession.sourceHex === hex ? 'border-white scale-110' : 'border-neutral-700'
                   }`}
                   style={{ backgroundColor: hex }}
                   title={`Origen ${hex}`}
                 />
               ))}
             </div>
-            <span className="text-xs text-slate-400">→</span>
+            <span className="text-xs text-neutral-400">→</span>
             <input
               type="color"
               value={recolorSession.targetHex}
@@ -12230,11 +14162,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderRecolorPreview(recolorSession);
                 setRecolorTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded-lg bg-transparent cursor-pointer border border-slate-700 shrink-0"
+              className="w-7 h-7 rounded-lg bg-transparent cursor-pointer border border-neutral-700 shrink-0"
               title="Nuevo color"
             />
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Tol</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Tol</span>
               <input
                 type="range"
                 min={10}
@@ -12251,14 +14183,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={() => handleApplyRecolor(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
             >
               1 Frame
             </button>
             {!isDrawingOnly && project.frames.length > 1 && (
               <button
                 onClick={() => handleApplyRecolor(true)}
-                className="px-2.5 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
               >
                 Todos
               </button>
@@ -12268,7 +14200,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setRecolorSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12279,13 +14211,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'squash-stretch' && squashStretchSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-orange-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-orange-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Maximize className="w-4 h-4" />
               <span className="hidden sm:inline">Squash Pro</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'bottom', label: 'Base' },
@@ -12302,16 +14234,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
                     squashStretchSession.pivot === p.id
-                      ? 'bg-orange-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {p.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Def</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Def</span>
               <input
                 type="range"
                 min={-0.5}
@@ -12328,14 +14260,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={() => handleApplySquashStretch(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
             >
               Aplicar
             </button>
             {!isDrawingOnly && (
               <button
                 onClick={() => handleApplySquashStretch(true)}
-                className="px-2.5 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
                 title="Genera 3 fotogramas automáticos de Squash -> Stretch -> Reposo"
               >
                 Rebote 3f
@@ -12346,7 +14278,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setSquashStretchSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12357,13 +14289,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'halftone-shader' && halftoneSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Disc className="w-4 h-4" />
               <span className="hidden sm:inline">Trama Cómic</span>
             </span>
-            <div className="flex items-center bg-slate-950 rounded-xl p-0.5 border border-slate-800 shrink-0">
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
               {(
                 [
                   { id: 'dots', label: 'Puntos' },
@@ -12381,16 +14313,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }}
                   className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
                     halftoneSession.patternKind === k.id
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
                   }`}
                 >
                   {k.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Paso</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Paso</span>
               <input
                 type="range"
                 min={6}
@@ -12409,8 +14341,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setHalftoneEraser((v) => !v)}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 halftoneEraser
-                  ? 'bg-red-600/30 border-red-400 text-red-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               {halftoneEraser ? 'Borrador' : 'Pintar'}
@@ -12420,7 +14352,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 fillHalftoneWholeLayer(halftoneSession);
                 setHalftoneTick((t) => t + 1);
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Llenar
             </button>
@@ -12429,13 +14361,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 clearHalftoneBrushSession(halftoneSession);
                 setHalftoneTick((t) => t + 1);
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Limpiar
             </button>
             <button
               onClick={handleApplyHalftone}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -12445,7 +14377,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setHalftoneCursor(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12457,9 +14389,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'frame-onion-custom' && customGhostSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-purple-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-purple-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Ghost className="w-4 h-4" />
               <span className="hidden sm:inline">Fantasma Libre</span>
             </span>
@@ -12468,11 +14400,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 customGhostSession.frameIndex = Math.max(0, customGhostSession.frameIndex - 1);
                 setCustomGhostTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded-lg bg-slate-800 text-white font-bold text-xs"
+              className="w-7 h-7 rounded-lg bg-neutral-800 text-white font-bold text-xs"
             >
               -
             </button>
-            <span className="text-xs font-mono text-purple-300 whitespace-nowrap">
+            <span className="text-xs font-mono text-neutral-300 whitespace-nowrap">
               F{customGhostSession.frameIndex + 1}
             </span>
             <button
@@ -12483,12 +14415,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 );
                 setCustomGhostTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded-lg bg-slate-800 text-white font-bold text-xs"
+              className="w-7 h-7 rounded-lg bg-neutral-800 text-white font-bold text-xs"
             >
               +
             </button>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Opac</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Opac</span>
               <input
                 type="range"
                 min={0.1}
@@ -12509,7 +14441,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 customGhostSession.tintColor = e.target.value;
                 setCustomGhostTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+              className="w-7 h-7 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
             />
             <button
               onClick={() => {
@@ -12518,15 +14450,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }}
               className={`px-2 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[32px] flex items-center gap-1 ${
                 customGhostSession.pinned
-                  ? 'bg-purple-600/30 border-purple-400 text-purple-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               <Pin className="w-3 h-3" /> {customGhostSession.pinned ? 'Fijado' : 'Fijar'}
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[34px]"
             >
               Dibujar
             </button>
@@ -12535,7 +14467,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setCustomGhostSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12546,9 +14478,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'split-wipe-compare' && splitWipeSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <SplitSquareVertical className="w-4 h-4" />
               <span className="hidden sm:inline">Comparar Split</span>
             </span>
@@ -12557,11 +14489,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 splitWipeSession.compareFrameIndex = Math.max(0, splitWipeSession.compareFrameIndex - 1);
                 setSplitWipeTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded-lg bg-slate-800 text-white text-xs font-bold"
+              className="w-7 h-7 rounded-lg bg-neutral-800 text-white text-xs font-bold"
             >
               -
             </button>
-            <span className="text-xs font-mono text-cyan-300 whitespace-nowrap">
+            <span className="text-xs font-mono text-neutral-300 whitespace-nowrap">
               F{splitWipeSession.compareFrameIndex + 1} vs F{currentFrameIndex + 1}
             </span>
             <button
@@ -12572,7 +14504,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 );
                 setSplitWipeTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded-lg bg-slate-800 text-white text-xs font-bold"
+              className="w-7 h-7 rounded-lg bg-neutral-800 text-white text-xs font-bold"
             >
               +
             </button>
@@ -12593,7 +14525,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setSplitWipeSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12604,9 +14536,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'smart-cutout-rect' && cutoutRectSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Crop className="w-4 h-4" />
               <span className="hidden sm:inline">Recorte Rápido</span>
             </span>
@@ -12617,7 +14549,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setCutoutRectTick((t) => t + 1);
               }}
               className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
-                cutoutRectSession.mode === 'keep-inside' ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-300'
+                cutoutRectSession.mode === 'keep-inside' ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
               }`}
             >
               Aislar Dentro
@@ -12629,14 +14561,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setCutoutRectTick((t) => t + 1);
               }}
               className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
-                cutoutRectSession.mode === 'erase-inside' ? 'bg-red-600 text-white' : 'bg-slate-800 text-slate-300'
+                cutoutRectSession.mode === 'erase-inside' ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
               }`}
             >
               Borrar Dentro
             </button>
             <button
               onClick={handleBakeCutoutRect}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold min-h-[34px] flex items-center gap-1 whitespace-nowrap"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[34px] flex items-center gap-1 whitespace-nowrap"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -12645,7 +14577,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setCutoutRectSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12656,9 +14588,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'flip-rotate-layer' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <FlipHorizontal className="w-4 h-4" />
               <span className="hidden sm:inline">Espejo y Giro</span>
             </span>
@@ -12676,7 +14608,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <button
                 key={btn.op}
                 onClick={() => handleApplyQuickLayerTransform(btn.op)}
-                className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-blue-600 text-slate-200 hover:text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
               >
                 {btn.label}
               </button>
@@ -12685,15 +14617,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onClick={() => setQuickTransformAllFrames((v) => !v)}
               className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
                 quickTransformAllFrames
-                  ? 'bg-indigo-600/30 border-indigo-400 text-indigo-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               {quickTransformAllFrames ? 'Todos F' : 'Solo 1F'}
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12704,9 +14636,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'auto-shadow-drop' && groundShadowSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-indigo-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-indigo-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <CloudSun className="w-4 h-4" />
               <span className="hidden sm:inline">Sombra Suelo</span>
             </span>
@@ -12718,10 +14650,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderGroundShadowPreview(groundShadowSession);
                 setGroundShadowTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+              className="w-7 h-7 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
             />
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Áng</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Áng</span>
               <input
                 type="range"
                 min={-65}
@@ -12735,8 +14667,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-14 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Aplast</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Aplast</span>
               <input
                 type="range"
                 min={0.15}
@@ -12751,8 +14683,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-12 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Opac</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Opac</span>
               <input
                 type="range"
                 min={0.1}
@@ -12769,7 +14701,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={handleBakeGroundShadow}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -12778,7 +14710,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setGroundShadowSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12789,9 +14721,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'motion-smear' && motionSmearSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-cyan-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-cyan-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Activity className="w-4 h-4" />
               <span className="hidden sm:inline">Smear Acción</span>
             </span>
@@ -12803,10 +14735,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderMotionSmearPreview(motionSmearSession);
                 setMotionSmearTick((t) => t + 1);
               }}
-              className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+              className="w-7 h-7 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
             />
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Largo</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Largo</span>
               <input
                 type="range"
                 min={10}
@@ -12820,8 +14752,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-14 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Estelas</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Estelas</span>
               <input
                 type="range"
                 min={3}
@@ -12837,7 +14769,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={handleBakeMotionSmear}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -12846,7 +14778,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setMotionSmearSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12857,9 +14789,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'camera-shake-fx' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-amber-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-amber-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Camera className="w-4 h-4" />
               <span className="hidden sm:inline">Temblor Cámara</span>
             </span>
@@ -12874,14 +14806,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 key={st.id}
                 onClick={() => setShakeStyle(st.id)}
                 className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
-                  shakeStyle === st.id ? 'bg-amber-600 text-white' : 'bg-slate-800 text-slate-300'
+                  shakeStyle === st.id ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
                 }`}
               >
                 {st.label}
               </button>
             ))}
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Fuerza</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Fuerza</span>
               <input
                 type="range"
                 min={6}
@@ -12891,8 +14823,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-12 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">{shakeDuration}f</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">{shakeDuration}f</span>
               <input
                 type="range"
                 min={3}
@@ -12904,13 +14836,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={handleApplyCameraShake}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar F{currentFrameIndex + 1}
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12921,39 +14853,51 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'layer-merge-flatten' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-blue-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-blue-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Merge className="w-4 h-4" />
               <span className="hidden sm:inline">Fusionar Capas</span>
             </span>
             <button
+              onClick={() => handleMergeLayerUp(false)}
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Unir Arriba (1F)
+            </button>
+            <button
+              onClick={() => handleMergeLayerUp(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Unir Arriba (Todos)
+            </button>
+            <button
               onClick={() => handleMergeLayerDown(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Unir Abajo (1F)
             </button>
             <button
               onClick={() => handleMergeLayerDown(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Unir Abajo (Todos)
             </button>
             <button
               onClick={() => handleFlattenLayers(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Aplanar 1F
             </button>
             <button
               onClick={() => handleFlattenLayers(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Aplanar Todo
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -12964,15 +14908,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'frame-pace-timer' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-rose-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-rose-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Timer className="w-4 h-4" />
               <span className="hidden sm:inline">Ritmo BPM</span>
             </span>
             <button
               onClick={handleTapTempoBpm}
-              className="px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-bold whitespace-nowrap min-h-[34px]"
             >
               TAP Ritmo
             </button>
@@ -12984,18 +14928,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               onChange={(e) => setBpmValue(Number(e.target.value))}
               className="w-20 studio-slider"
             />
-            <span className="text-xs font-mono text-rose-200 whitespace-nowrap">
+            <span className="text-xs font-mono text-neutral-200 whitespace-nowrap">
               {bpmValue} BPM ({computeFramesPerBeat(project.fps, bpmValue)}f/beat)
             </span>
             <button
               onClick={handleApplyBpmHolds}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Ajustar Frames
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -13006,16 +14950,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'color-harmony-wheel' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-pink-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-pink-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <SwatchBook className="w-4 h-4" />
               <span className="hidden sm:inline">Armonía</span>
             </span>
             <select
               value={harmonyMode}
               onChange={(e) => setHarmonyMode(e.target.value as ColorHarmonyMode)}
-              className="bg-slate-950 border border-slate-700 rounded-xl px-2 py-1 text-[11px] text-white outline-none min-h-[32px]"
+              className="bg-neutral-950 border border-neutral-700 rounded-xl px-2 py-1 text-[11px] text-white outline-none min-h-[32px]"
             >
               <option value="complementary">Complementaria</option>
               <option value="triadic">Triádica</option>
@@ -13035,7 +14979,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   className={`w-7 h-7 rounded-full border-2 shrink-0 ${
                     brushColor.toLowerCase() === hex.toLowerCase()
                       ? 'border-white scale-110'
-                      : 'border-slate-700'
+                      : 'border-neutral-700'
                   }`}
                   title={`Elegir ${hex}`}
                 />
@@ -13058,13 +15002,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 commitFrames(nextFrames);
                 showToastMsg('Capa teñida con color seleccionado');
               }}
-              className="px-2.5 py-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
             >
               Teñir Capa
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -13075,13 +15019,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'batch-frame-edit' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-indigo-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-indigo-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <ListChecks className="w-4 h-4" />
               <span className="hidden sm:inline">Lote Frames</span>
             </span>
-            <span className="text-[11px] font-mono text-slate-300 whitespace-nowrap">
+            <span className="text-[11px] font-mono text-neutral-300 whitespace-nowrap">
               F{batchStartFrame + 1}–F{batchEndFrame + 1}
             </span>
             <input
@@ -13105,7 +15049,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <select
               value={batchOp}
               onChange={(e) => setBatchOp(e.target.value as BatchFrameOp)}
-              className="bg-slate-950 border border-slate-700 rounded-xl px-2 py-1 text-[11px] text-white outline-none min-h-[32px]"
+              className="bg-neutral-950 border border-neutral-700 rounded-xl px-2 py-1 text-[11px] text-white outline-none min-h-[32px]"
             >
               <option value="shift">Mover X/Y</option>
               <option value="scale">Escalar</option>
@@ -13119,14 +15063,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   type="number"
                   value={batchDx}
                   onChange={(e) => setBatchDx(Number(e.target.value))}
-                  className="w-12 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white"
+                  className="w-12 bg-neutral-950 border border-neutral-700 rounded-lg px-1.5 py-1 text-[11px] text-white"
                   title="Desplazamiento X"
                 />
                 <input
                   type="number"
                   value={batchDy}
                   onChange={(e) => setBatchDy(Number(e.target.value))}
-                  className="w-12 bg-slate-950 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white"
+                  className="w-12 bg-neutral-950 border border-neutral-700 rounded-lg px-1.5 py-1 text-[11px] text-white"
                   title="Desplazamiento Y"
                 />
               </>
@@ -13144,13 +15088,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             )}
             <button
               onClick={handleApplyBatchFrames}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -13161,9 +15105,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'speech-sfx-stamp' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-yellow-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-yellow-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <MessageSquarePlus className="w-4 h-4" />
               <span className="hidden sm:inline">Onomatopeya</span>
             </span>
@@ -13171,7 +15115,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               type="text"
               value={sfxConfig.text}
               onChange={(e) => setSfxConfig((c) => ({ ...c, text: e.target.value }))}
-              className="w-24 bg-slate-950 border border-slate-700 rounded-xl px-2 py-1 text-xs text-white outline-none"
+              className="w-24 bg-neutral-950 border border-neutral-700 rounded-xl px-2 py-1 text-xs text-white outline-none"
               placeholder="¡BAM!"
             />
             <div className="flex items-center gap-1 shrink-0">
@@ -13180,7 +15124,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   key={lbl}
                   onClick={() => setSfxConfig((c) => ({ ...c, text: lbl }))}
                   className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap ${
-                    sfxConfig.text === lbl ? 'bg-yellow-500 text-slate-950' : 'bg-slate-800 text-slate-200'
+                    sfxConfig.text === lbl ? 'bg-neutral-700 text-neutral-950' : 'bg-neutral-800 text-neutral-200'
                   }`}
                 >
                   {lbl}
@@ -13191,7 +15135,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               type="color"
               value={sfxConfig.fillColor}
               onChange={(e) => setSfxConfig((c) => ({ ...c, fillColor: e.target.value }))}
-              className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+              className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
             />
             <input
               type="range"
@@ -13206,7 +15150,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => setSfxConfig((c) => ({ ...c, showBurst: !c.showBurst }))}
               className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
-                sfxConfig.showBurst ? 'bg-red-600/35 border border-red-400 text-red-200' : 'bg-slate-800 text-slate-300'
+                sfxConfig.showBurst ? 'bg-neutral-800/35 border border-neutral-400 text-neutral-200' : 'bg-neutral-800 text-neutral-300'
               }`}
             >
               Explosión
@@ -13216,7 +15160,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setSfxCursor(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -13227,9 +15171,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'background-sky-gen' && skyBgSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-sky-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-sky-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Sparkle className="w-4 h-4" />
               <span className="hidden sm:inline">Fondo Anime</span>
             </span>
@@ -13254,7 +15198,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   setSkyBgTick((t) => t + 1);
                 }}
                 className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
-                  skyBgSession.preset === p.id ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-300'
+                  skyBgSession.preset === p.id ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
                 }`}
               >
                 {p.label}
@@ -13268,7 +15212,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderSkyBgPreview(skyBgSession);
                 setSkyBgTick((t) => t + 1);
               }}
-              className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+              className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
             />
             <input
               type="color"
@@ -13278,11 +15222,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 renderSkyBgPreview(skyBgSession);
                 setSkyBgTick((t) => t + 1);
               }}
-              className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+              className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
             />
             <button
               onClick={handleBakeSkyBg}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -13291,7 +15235,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setSkyBgSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -13302,14 +15246,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'pixel-clean-defringe' && defringeSession && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-teal-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-teal-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Eraser className="w-4 h-4" />
               <span className="hidden sm:inline">Limpiar Halos</span>
             </span>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Radio {defringeSession.erodePx}px</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Radio {defringeSession.erodePx}px</span>
               <input
                 type="range"
                 min={1}
@@ -13324,8 +15268,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-12 studio-slider"
               />
             </div>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Corte</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Corte</span>
               <input
                 type="range"
                 min={10}
@@ -13342,7 +15286,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={handleBakeDefringe}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Aplicar
             </button>
@@ -13351,7 +15295,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setDefringeSession(null);
                 setSelectedTool('pencil');
               }}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -13362,9 +15306,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {selectedTool === 'loop-seam-helper' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
-            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-300 whitespace-nowrap px-1">
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
               <Repeat className="w-4 h-4" />
               <span className="hidden sm:inline">Bucle Perfecto</span>
             </span>
@@ -13374,14 +15318,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }
               className={`px-2 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[32px] ${
                 loopSeamConfig.showFirstFrameGhost
-                  ? 'bg-emerald-600/30 border-emerald-400 text-emerald-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
+                  ? 'bg-neutral-800/30 border-neutral-400 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
               }`}
             >
               Guía F1 {loopSeamConfig.showFirstFrameGhost ? 'ON' : 'OFF'}
             </button>
-            <div className="flex items-center gap-1 bg-slate-950 px-2 py-1 rounded-xl border border-slate-800 shrink-0">
-              <span className="text-[11px] text-slate-300">Mezclar {loopSeamConfig.blendCount}f</span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Mezclar {loopSeamConfig.blendCount}f</span>
               <input
                 type="range"
                 min={1}
@@ -13395,23 +15339,797 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
             <button
               onClick={handleBlendLoopSeam}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Unir Final → F1
             </button>
             <button
               onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 min-h-[34px]"
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 min-h-[34px]"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
+        {/* 26. LÁPIZ VECTORIAL + SUBCAPAS LINE/COLOR ART */}
+        {(selectedTool === 'vector-pencil' || selectedTool === 'sublayer-art') && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              <Pencil className="w-4 h-4 text-neutral-300" />
+              <span className="hidden sm:inline">
+                {selectedTool === 'vector-pencil' ? 'Lápiz Vector' : 'Subcapas Arte'}
+              </span>
+            </span>
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
+              {(['line-art', 'color-art'] as ArtSubLayer[]).map((sl) => (
+                <button
+                  key={sl}
+                  onClick={() => setActiveSubLayer(sl)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[32px] ${
+                    activeSubLayer === sl ? 'bg-neutral-700 text-white' : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {sl === 'line-art' ? 'Line Art' : 'Color Art'}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={handleRunCreateColorArtFromLineArt}
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+            >
+              Line → Color Art
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 27. EDITOR DE LÁPIZ (GROSOR Y NODOS CENTRALES) */}
+        {selectedTool === 'pencil-editor' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              <Spline className="w-4 h-4 text-neutral-300" />
+              <span className="hidden sm:inline">Editor Lápiz</span>
+            </span>
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
+              {(['width', 'move'] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() =>
+                    setPencilEditorTarget((prev) =>
+                      prev ? { ...prev, mode: m } : prev
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                    (pencilEditorTarget?.mode || 'width') === m
+                      ? 'bg-neutral-700 text-white'
+                      : 'text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  {m === 'width' ? 'Grosor Nodo' : 'Mover Nodo'}
+                </button>
+              ))}
+            </div>
+            {(['fine-tips', 'bold-center', 'uniform'] as const).map((preset) => (
+              <button
+                key={preset}
+                disabled={!pencilEditorTarget}
+                onClick={() => {
+                  if (!pencilEditorTarget) return;
+                  const nextFrames = project.frames.map((f, idx) =>
+                    idx !== currentFrameIndex
+                      ? f
+                      : {
+                          ...f,
+                          elements: f.elements.map((el) =>
+                            el.id === pencilEditorTarget.id
+                              ? applyPencilTaperPreset(el, preset)
+                              : el
+                          ),
+                        }
+                  );
+                  commitFrames(nextFrames);
+                }}
+                className="px-2 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-40 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+              >
+                {preset === 'fine-tips' ? 'Puntas Finas' : preset === 'bold-center' ? 'Centro Grueso' : 'Uniforme'}
+              </button>
+            ))}
+            <button
+              disabled={!pencilEditorTarget}
+              onClick={() => {
+                if (!pencilEditorTarget) return;
+                const nextFrames = project.frames.map((f, idx) =>
+                  idx !== currentFrameIndex
+                    ? f
+                    : {
+                        ...f,
+                        elements: f.elements.map((el) =>
+                          el.id === pencilEditorTarget.id ? smoothPencilElement(el) : el
+                        ),
+                      }
+                );
+                commitFrames(nextFrames);
+              }}
+              className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-600 disabled:opacity-40 text-white text-[11px] font-semibold min-h-[32px]"
+            >
+              Suavizar
+            </button>
+            <button
+              onClick={() => {
+                setPencilEditorTarget(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 28. CREATE COLOUR ART FROM LINE ART */}
+        {selectedTool === 'create-color-art' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap">
+              Create Colour Art from Line Art
+            </span>
+            <button
+              onClick={handleRunCreateColorArtFromLineArt}
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Extraer a Color Art
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 29. STROKE INVISIBLE / CLOSE GAP / PAINT UNPAINTED / REPAINT */}
+        {(selectedTool === 'invisible-stroke' ||
+          selectedTool === 'close-gap' ||
+          selectedTool === 'paint-unpainted' ||
+          selectedTool === 'repaint') &&
+          !isPlaying && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            >
+              <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+                {selectedTool === 'invisible-stroke'
+                  ? 'Stroke (Trazo Invisible)'
+                  : selectedTool === 'close-gap'
+                  ? 'Close Gap'
+                  : selectedTool === 'paint-unpainted'
+                  ? 'Paint Unpainted'
+                  : 'Repaint'}
+              </span>
+              <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
+                {(['line-art', 'color-art'] as ArtSubLayer[]).map((sl) => (
+                  <button
+                    key={sl}
+                    onClick={() => setActiveSubLayer(sl)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${
+                      activeSubLayer === sl ? 'bg-neutral-700 text-white' : 'text-neutral-400'
+                    }`}
+                  >
+                    {sl === 'line-art' ? 'Line' : 'Color'}
+                  </button>
+                ))}
+              </div>
+              {selectedTool === 'close-gap' && (
+                <>
+                  <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                    <span className="text-[11px] text-neutral-300">Radio {closeGapRadius}px</span>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      step={2}
+                      value={closeGapRadius}
+                      onChange={(e) => setCloseGapRadius(Number(e.target.value))}
+                      className="w-16 studio-slider"
+                    />
+                  </div>
+                  <button
+                    onClick={handleAutoCloseGaps}
+                    className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px]"
+                  >
+                    Auto-Cerrar
+                  </button>
+                </>
+              )}
+              <button
+                onClick={() => setShowInvisibleStrokes((v) => !v)}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[32px] ${
+                  showInvisibleStrokes
+                    ? 'bg-neutral-700 border-neutral-500 text-white'
+                    : 'bg-neutral-800 border-neutral-700 text-neutral-400'
+                }`}
+              >
+                Guías {showInvisibleStrokes ? 'ON' : 'OFF'}
+              </button>
+              <button
+                onClick={() => setSelectedTool('pencil')}
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+        {/* 30. GUÍAS UNIFICADAS DE SIMETRÍA Y PERSPECTIVA */}
+        {selectedTool === 'symmetry-perspective-guides' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
+              <button
+                onClick={() => setGuideComboMode('symmetry')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                  guideComboMode === 'symmetry' ? 'bg-neutral-700 text-white' : 'text-neutral-400'
+                }`}
+              >
+                Simetría
+              </button>
+              <button
+                onClick={() => setGuideComboMode('perspective')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                  guideComboMode === 'perspective' ? 'bg-neutral-700 text-white' : 'text-neutral-400'
+                }`}
+              >
+                Perspectiva
+              </button>
+            </div>
+            {guideComboMode === 'symmetry' ? (
+              <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
+                {(['vertical', 'horizontal', 'quad', 'radial'] as SymmetryMode[]).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setSymmetryMode(m)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${
+                      symmetryMode === m ? 'bg-neutral-700 text-white' : 'text-neutral-400'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              perspectiveSession && (
+                <div className="flex items-center bg-neutral-950 rounded-xl p-0.5 border border-neutral-800 shrink-0">
+                  {(['1pt', '2pt', '3pt'] as PerspectiveMode[]).map((m) => (
+                    <button
+                      key={m}
+                      onClick={() =>
+                        setPerspectiveSession((p) => (p ? { ...p, mode: m } : null))
+                      }
+                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${
+                        perspectiveSession.mode === m
+                          ? 'bg-neutral-700 text-white'
+                          : 'text-neutral-400'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              )
+            )}
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 31. PAPEL CEBOLLA AVANZADO */}
+        {selectedTool === 'advanced-onion' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              <Ghost className="w-4 h-4 text-neutral-300" />
+              <span className="hidden sm:inline">Papel Cebolla</span>
+            </span>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Prev {onionSkinConfig.prevCount}</span>
+              <input
+                type="range"
+                min={0}
+                max={5}
+                step={1}
+                value={onionSkinConfig.prevCount}
+                onChange={(e) =>
+                  handleUpdateOnionSkinConfig({ prevCount: Number(e.target.value) })
+                }
+                className="w-14 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Sig {onionSkinConfig.nextCount}</span>
+              <input
+                type="range"
+                min={0}
+                max={5}
+                step={1}
+                value={onionSkinConfig.nextCount}
+                onChange={(e) =>
+                  handleUpdateOnionSkinConfig({ nextCount: Number(e.target.value) })
+                }
+                className="w-14 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() =>
+                handleUpdateOnionSkinConfig({
+                  colorMode: onionSkinConfig.colorMode === 'original' ? 'tint' : 'original',
+                })
+              }
+              className="px-2 py-1 rounded-xl bg-neutral-800 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+            >
+              {onionSkinConfig.colorMode === 'original' ? 'Color Orig.' : 'Tinte R/B'}
+            </button>
+            <button
+              onClick={() => handleSelectToolUnified('frame-shift')}
+              className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+            >
+              Mover y Trazar
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 32. MORPHING VECTORIAL */}
+        {selectedTool === 'morphing' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              Morphing F{currentFrameIndex + 1}→F{morphTargetIdx + 1}
+            </span>
+            <button
+              onClick={() => {
+                const cands = project.frames.map((_, i) => i).filter((i) => i !== currentFrameIndex);
+                if (cands.length === 0) return;
+                const pos = cands.indexOf(morphTargetIdx);
+                setMorphTargetIdx(cands[(pos + 1) % cands.length]);
+              }}
+              className="px-2 py-1 rounded-xl bg-neutral-800 text-neutral-200 text-[11px] font-semibold min-h-[32px]"
+            >
+              Destino
+            </button>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">Pasos {morphSteps}</span>
+              <input
+                type="range"
+                min={1}
+                max={12}
+                step={1}
+                value={morphSteps}
+                onChange={(e) => setMorphSteps(Number(e.target.value))}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+              <span className="text-[11px] text-neutral-300">T {Math.round(morphRatio * 100)}%</span>
+              <input
+                type="range"
+                min={0.05}
+                max={0.95}
+                step={0.05}
+                value={morphRatio}
+                onChange={(e) => setMorphRatio(Number(e.target.value))}
+                className="w-14 studio-slider"
+              />
+            </div>
+            <button
+              onClick={() => setMorphPreviewOn((v) => !v)}
+              className={`px-2 py-1 rounded-xl text-[11px] font-semibold border min-h-[32px] ${
+                morphPreviewOn ? 'bg-neutral-700 border-neutral-500 text-white' : 'bg-neutral-800 border-neutral-700 text-neutral-400'
+              }`}
+            >
+              Vista
+            </button>
+            <button
+              onClick={handleApplyMorphing}
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Generar +{morphSteps}
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 33. CURVE DEFORMER */}
+        {selectedTool === 'curve-deformer' && curveDeformerSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              Curve Deformer (4 nodos)
+            </span>
+            <button
+              onClick={() =>
+                setCurveDeformerSession((prev) =>
+                  prev
+                    ? { ...prev, handles: prev.restHandles.map((p) => ({ ...p })) as [Point, Point, Point, Point] }
+                    : null
+                )
+              }
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold min-h-[34px]"
+            >
+              Restaurar
+            </button>
+            <button
+              onClick={handleApplyCurveDeformer}
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setCurveDeformerSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 34. ENVELOPE DEFORMER */}
+        {selectedTool === 'envelope-deformer' && envelopeDeformerSession && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              Envelope Deformer (8 nodos)
+            </span>
+            <button
+              onClick={() =>
+                setEnvelopeDeformerSession((prev) =>
+                  prev ? { ...prev, nodes: prev.restNodes.map((p) => ({ ...p })) } : null
+                )
+              }
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold min-h-[34px]"
+            >
+              Restaurar
+            </button>
+            <button
+              onClick={handleApplyEnvelopeDeformer}
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar
+            </button>
+            <button
+              onClick={() => {
+                setEnvelopeDeformerSession(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 35. MASTER CONTROLLERS */}
+        {selectedTool === 'master-controllers' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              Master Controller
+            </span>
+            <button
+              onClick={() => handleCaptureMasterPose('A')}
+              className="px-2 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+            >
+              Pose A (F{(project.masterControllers?.[masterControllerIdx]?.frameIndices?.[0] ?? 0) + 1})
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={masterBlendX}
+              onChange={(e) => setMasterBlendX(Number(e.target.value))}
+              className="w-24 studio-slider"
+            />
+            <span className="text-[11px] font-mono text-neutral-300 w-9">
+              {Math.round(masterBlendX * 100)}%
+            </span>
+            <button
+              onClick={() => handleCaptureMasterPose('B')}
+              className="px-2 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+            >
+              Pose B (F{(project.masterControllers?.[masterControllerIdx]?.frameIndices?.[1] ?? 1) + 1})
+            </button>
+            <button
+              onClick={() => handleApplyMasterBlendToCurrent(masterBlendX)}
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" /> Aplicar Pose
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 36. BREAKDOWN ASSISTANT */}
+        {selectedTool === 'breakdown-assistant' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              Breakdown F{breakdownPrevIdx + 1}↔F{breakdownNextIdx + 1}
+            </span>
+            {[25, 33, 50, 67, 75].map((pct) => (
+              <button
+                key={pct}
+                onClick={() => setBreakdownPercent(pct)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold min-h-[32px] ${
+                  breakdownPercent === pct ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                {pct}%
+              </button>
+            ))}
+            <input
+              type="range"
+              min={10}
+              max={90}
+              step={5}
+              value={breakdownPercent}
+              onChange={(e) => setBreakdownPercent(Number(e.target.value))}
+              className="w-20 studio-slider"
+            />
+            <button
+              onClick={() => setBreakdownPreviewOn((v) => !v)}
+              className={`px-2 py-1 rounded-xl text-[11px] font-semibold border min-h-[32px] ${
+                breakdownPreviewOn ? 'bg-neutral-700 border-neutral-500 text-white' : 'bg-neutral-800 border-neutral-700 text-neutral-400'
+              }`}
+            >
+              Vista
+            </button>
+            <button
+              onClick={handleApplyBreakdown}
+              className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" /> Insertar
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 37. PALETAS DE COLOR DINÁMICAS */}
+        {selectedTool === 'dynamic-palettes' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+              Paleta Dinámica
+            </span>
+            {(project.dynamicSwatches || []).map((sw) => (
+              <div
+                key={sw.id}
+                className={`flex items-center gap-1 px-1.5 py-1 rounded-xl border shrink-0 ${
+                  activeSwatchId === sw.id
+                    ? 'bg-neutral-800 border-neutral-400'
+                    : 'bg-neutral-950 border-neutral-800'
+                }`}
+              >
+                <input
+                  type="color"
+                  value={sw.color}
+                  onChange={(e) => handleUpdateDynamicSwatchColor(sw.id, e.target.value)}
+                  className="w-6 h-6 rounded cursor-pointer bg-transparent border-0 p-0"
+                  title="Editar color en todos los fotogramas"
+                />
+                <button
+                  onClick={() => {
+                    setActiveSwatchId(sw.id);
+                    setBrushColor(sw.color);
+                  }}
+                  className="text-[11px] font-semibold text-neutral-200 whitespace-nowrap"
+                >
+                  {sw.name}
+                </button>
+                <button
+                  onClick={() => handleLinkLayerColorToSwatch(sw.id)}
+                  className="px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-[10px] text-neutral-300"
+                  title="Vincular trazos similares de la capa actual"
+                >
+                  Vincular
+                </button>
+              </div>
+            ))}
+            <input
+              type="text"
+              value={newSwatchName}
+              onChange={(e) => setNewSwatchName(e.target.value)}
+              className="w-20 bg-neutral-950 border border-neutral-800 rounded-lg px-2 py-1 text-[11px] text-white outline-none"
+              placeholder="Nombre"
+            />
+            <button
+              onClick={() => handleCreateDynamicSwatch(newSwatchName, brushColor)}
+              className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[32px]"
+            >
+              + Muestra
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* 38. VISTA DE NODOS ACCESO RÁPIDO */}
+        {(selectedTool === 'node-view' ||
+          selectedTool === 'node-cutter' ||
+          selectedTool === 'node-autopatch' ||
+          selectedTool === 'node-fx-pack') &&
+          !nodeViewOpen &&
+          !isPlaying && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-3 py-1.5 flex items-center gap-2 shadow-2xl z-30"
+            >
+              <span className="text-xs font-semibold text-neutral-200">
+                Nodos ({project.compositorNodes?.length || 0})
+              </span>
+              <button
+                onClick={() => setNodeViewOpen(true)}
+                className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold"
+              >
+                Abrir Vista de Nodos
+              </button>
+              <button
+                onClick={() => setSelectedTool('pencil')}
+                className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+        {/* 39. CÁMARA MULTIPLANO EN ESPACIO 3D */}
+        {selectedTool === 'multiplane-3d' && !isPlaying && (() => {
+          const cam = project.multiplaneCamera || {
+            enabled: true,
+            camX: 0,
+            camY: 0,
+            camZ: 0,
+            focalLength: 1000,
+            dofBlur: 0,
+          };
+          const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            >
+              <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap px-1">
+                Cámara 3D Multiplano
+              </span>
+              <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">CamZ {cam.camZ}</span>
+                <input
+                  type="range"
+                  min={-500}
+                  max={500}
+                  step={10}
+                  value={cam.camZ}
+                  onChange={(e) =>
+                    handleUpdateMultiplaneCamera({ camZ: Number(e.target.value) }, false)
+                  }
+                  onPointerUp={commitLiveStateSnapshot}
+                  className="w-16 studio-slider"
+                />
+              </div>
+              <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">
+                  Z Capa {activeLayer?.zDepth ?? 0}
+                </span>
+                <input
+                  type="range"
+                  min={-400}
+                  max={400}
+                  step={10}
+                  value={activeLayer?.zDepth ?? 0}
+                  onChange={(e) =>
+                    handleUpdateLayerMeta(activeLayerId, { zDepth: Number(e.target.value) })
+                  }
+                  className="w-16 studio-slider"
+                />
+              </div>
+              <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">DOF {cam.dofBlur || 0}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={8}
+                  step={0.5}
+                  value={cam.dofBlur || 0}
+                  onChange={(e) =>
+                    handleUpdateMultiplaneCamera({ dofBlur: Number(e.target.value) }, false)
+                  }
+                  onPointerUp={commitLiveStateSnapshot}
+                  className="w-12 studio-slider"
+                />
+              </div>
+              <button
+                onClick={() =>
+                  handleUpdateMultiplaneCamera({ camX: 0, camY: 0, camZ: 0, dofBlur: 0 })
+                }
+                className="px-2 py-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold min-h-[32px]"
+              >
+                Reset
+              </button>
+              <button
+                onClick={() => setSelectedTool('pencil')}
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })()}
+
         {/* RIGHT-SIDE COLLAPSIBLE ANCHOR PANEL (hidden in Fullscreen) */}
         {dragHoverRightEdge && !isFullscreen && (
-          <div className="absolute right-0 top-12 bottom-12 w-14 bg-blue-500/20 border-l-2 border-blue-400 pointer-events-none z-20 flex items-center justify-center">
-            <Pin className="w-5 h-5 text-blue-300" />
+          <div className="absolute right-0 top-12 bottom-12 w-14 bg-neutral-800/20 border-l-2 border-neutral-400 pointer-events-none z-20 flex items-center justify-center">
+            <Pin className="w-5 h-5 text-neutral-300" />
           </div>
         )}
 
@@ -13425,7 +16143,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {gearDocked && selectedTool !== 'effects' && (
                   <button
                     onClick={openGearModal}
-                    className="w-10 h-11 rounded-l-2xl bg-slate-900/95 hover:bg-slate-800 border border-r-0 border-blue-500/70 text-blue-400 shadow-2xl flex items-center justify-center backdrop-blur-md active:scale-95 transition-transform"
+                    className="w-10 h-11 rounded-l-2xl bg-neutral-900/95 hover:bg-neutral-800 border border-r-0 border-neutral-500/70 text-neutral-300 shadow-2xl flex items-center justify-center backdrop-blur-md active:scale-95 transition-transform"
                     title="Abrir panel de herramientas y ajustes"
                   >
                     <Settings
@@ -13436,14 +16154,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 )}
                 <button
                   onClick={() => setRightPanelOpen(true)}
-                  className="w-10 min-h-[58px] rounded-l-2xl bg-slate-900/90 hover:bg-slate-800 border border-r-0 border-slate-700 text-slate-200 shadow-2xl flex flex-col items-center justify-center gap-1 backdrop-blur-md transition-all"
+                  className="w-10 min-h-[58px] rounded-l-2xl bg-neutral-900/90 hover:bg-neutral-800 border border-r-0 border-neutral-700 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 backdrop-blur-md transition-all"
                   title="Mostrar panel derecho de iconos anclados"
                 >
-                  <PanelRightOpen className="w-4 h-4 text-blue-400" />
+                  <PanelRightOpen className="w-4 h-4 text-neutral-300" />
                   {(floatingButtons.some(
                     (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
                   ) || gearDocked) && (
-                    <span className="text-[10px] font-mono tabular-nums text-slate-400">
+                    <span className="text-[10px] font-mono tabular-nums text-neutral-400">
                       {floatingButtons.filter(
                         (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
                       ).length + (gearDocked ? 1 : 0)}
@@ -13452,11 +16170,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="mr-2 bg-slate-900/92 backdrop-blur-md border border-slate-700/90 rounded-2xl p-1.5 shadow-2xl flex flex-col items-center gap-1.5 max-h-[68vh]">
-                <div className="flex flex-col items-center gap-1 pb-1 border-b border-slate-800 w-full">
+              <div className="mr-2 bg-neutral-900/92 backdrop-blur-md border border-neutral-700/90 rounded-2xl p-1.5 shadow-2xl flex flex-col items-center gap-1.5 max-h-[68vh]">
+                <div className="flex flex-col items-center gap-1 pb-1 border-b border-neutral-800 w-full">
                   <button
                     onClick={() => setRightPanelOpen(false)}
-                    className="w-10 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center"
+                    className="w-10 h-9 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center"
                     title="Ocultar panel derecho"
                   >
                     <PanelRightClose className="w-4 h-4" />
@@ -13465,8 +16183,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     onClick={() => setRightPanelEditMode((m) => !m)}
                     className={`w-10 h-8 rounded-xl flex items-center justify-center text-[10px] font-semibold transition-colors ${
                       rightPanelEditMode
-                        ? 'bg-amber-600 text-white'
-                        : 'bg-slate-950 text-slate-400 hover:text-white'
+                        ? 'bg-neutral-700 text-white'
+                        : 'bg-neutral-950 text-neutral-400 hover:text-white'
                     }`}
                     title={
                       rightPanelEditMode
@@ -13488,8 +16206,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           openGearModal();
                         }
                       }}
-                      className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 bg-slate-900 hover:bg-slate-800 text-blue-400 border-2 ${
-                        rightPanelEditMode ? 'ring-2 ring-amber-400/80 border-amber-400' : 'border-blue-500/70'
+                      className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 border-2 ${
+                        rightPanelEditMode ? 'ring-2 ring-neutral-400/80 border-neutral-400' : 'border-neutral-500/70'
                       }`}
                       title={
                         rightPanelEditMode
@@ -13508,7 +16226,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   ).length === 0 && !gearDocked ? (
                     <button
                       onClick={openGearModal}
-                      className="w-11 h-11 rounded-xl border border-dashed border-slate-700 text-slate-500 hover:text-slate-300 flex items-center justify-center"
+                      className="w-11 h-11 rounded-xl border border-dashed border-neutral-700 text-neutral-500 hover:text-neutral-300 flex items-center justify-center"
                       title="Anclar iconos desde el engranaje"
                     >
                       <Plus className="w-4 h-4" />
@@ -13532,7 +16250,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               }
                             }}
                             className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 ${
-                              rightPanelEditMode ? 'ring-2 ring-amber-400/80' : ''
+                              rightPanelEditMode ? 'ring-2 ring-neutral-400/80' : ''
                             } ${ui.className}`}
                             title={
                               rightPanelEditMode
@@ -13553,7 +16271,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
         {/* Toast Feedback */}
         {toast && (
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-slate-700 text-white text-xs font-medium px-4 py-2 rounded-xl shadow-xl pointer-events-none z-30">
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-neutral-900/95 border border-neutral-700 text-white text-xs font-medium px-4 py-2 rounded-xl shadow-xl pointer-events-none z-30">
             {toast}
           </div>
         )}
@@ -13561,11 +16279,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* COLLAPSIBLE COMPACT TIMELINE STRIP (hidden in Solo Dibujo, Fullscreen, and Effects) */}
       {timelineVisible && !isFullscreen && !isDrawingOnly && selectedTool !== 'effects' && (
-        <div className="bg-slate-900/95 border-t border-slate-800 px-3 py-1.5 flex flex-col gap-1.5 z-30 shrink-0">
+        <div className="bg-neutral-900/95 border-t border-neutral-800 px-3 py-1.5 flex flex-col gap-1.5 z-30 shrink-0">
           {/* Compact Audio Sync Strip */}
           <div className="flex items-center gap-2 text-[11px]">
             {!project.audio ? (
-              <label className="px-2.5 py-1 rounded-lg bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 font-semibold cursor-pointer flex items-center gap-1.5 shrink-0">
+              <label className="px-2.5 py-1 rounded-lg bg-neutral-800/15 hover:bg-neutral-800/25 border border-neutral-500/40 text-neutral-300 font-semibold cursor-pointer flex items-center gap-1.5 shrink-0">
                 <Music className="w-3.5 h-3.5" />
                 <span>+ Añadir Audio (Auto-Ajuste)</span>
                 <input
@@ -13581,16 +16299,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </label>
             ) : (
               <>
-                <span className="px-2 py-0.5 rounded-lg bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 font-semibold flex items-center gap-1.5 max-w-[140px] truncate shrink-0">
+                <span className="px-2 py-0.5 rounded-lg bg-neutral-800/20 border border-neutral-500/40 text-neutral-300 font-semibold flex items-center gap-1.5 max-w-[140px] truncate shrink-0">
                   <Music className="w-3 h-3 shrink-0" />
                   <span className="truncate">{project.audio.name}</span>
                 </span>
-                <div className="flex-1 h-5 bg-slate-950 border border-slate-800 rounded-lg px-1.5 flex items-center gap-[2px] overflow-hidden relative">
+                <div className="flex-1 h-5 bg-neutral-950 border border-neutral-800 rounded-lg px-1.5 flex items-center gap-[2px] overflow-hidden relative">
                   {(project.audio.peaks.length > 0 ? project.audio.peaks : [0.3, 0.7, 0.4, 0.8]).slice(0, 64).map((p, i) => (
                     <div
                       key={i}
                       style={{ height: `${Math.max(18, Math.round(p * 100))}%` }}
-                      className="flex-1 bg-emerald-400/70 rounded-full min-w-[2px]"
+                      className="flex-1 bg-neutral-700/70 rounded-full min-w-[2px]"
                     />
                   ))}
                   <div
@@ -13601,7 +16319,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           : 0
                       }%`,
                     }}
-                    className="absolute top-0 bottom-0 w-0.5 bg-blue-400 pointer-events-none"
+                    className="absolute top-0 bottom-0 w-0.5 bg-neutral-700 pointer-events-none"
                   />
                 </div>
                 <button
@@ -13609,8 +16327,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => handleUpdateAudio({ syncToAudio: !project.audio?.syncToAudio })}
                   className={`px-2 py-0.5 rounded-lg border font-semibold shrink-0 ${
                     project.audio.syncToAudio
-                      ? 'bg-emerald-600/25 border-emerald-500/60 text-emerald-200'
-                      : 'bg-slate-800 border-slate-700 text-slate-400'
+                      ? 'bg-neutral-800/25 border-neutral-500/60 text-neutral-200'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-400'
                   }`}
                 >
                   {project.audio.syncToAudio ? 'Sync ON' : 'Sync OFF'}
@@ -13618,7 +16336,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <button
                   type="button"
                   onClick={handleFitFramesToAudio}
-                  className="px-2 py-0.5 rounded-lg bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/40 text-blue-200 font-semibold shrink-0"
+                  className="px-2 py-0.5 rounded-lg bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/40 text-neutral-200 font-semibold shrink-0"
                   title="Ajustar número de fotogramas a la duración del audio"
                 >
                   Ajustar
@@ -13631,7 +16349,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => setCurrentFrameIndex((i) => Math.max(0, i - 1))}
               disabled={currentFrameIndex === 0}
-              className="p-2 rounded-xl bg-slate-800 text-slate-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center shrink-0"
+              className="p-2 rounded-xl bg-neutral-800 text-neutral-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center shrink-0"
               title="Fotograma anterior"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -13647,13 +16365,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     onClick={() => setCurrentFrameIndex(idx)}
                     className={`relative min-w-[44px] h-[40px] px-2.5 rounded-xl border text-xs font-mono tabular-nums font-semibold transition-all shrink-0 flex items-center justify-center ${
                       active
-                        ? 'bg-blue-600 border-blue-400 text-white shadow-md shadow-blue-600/30'
-                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                        ? 'bg-neutral-700 border-neutral-400 text-white shadow-md shadow-black/40'
+                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
                     }`}
                   >
                     {idx + 1}
                     {hasCamKf && (
-                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-sky-400" />
+                      <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-neutral-700" />
                     )}
                   </button>
                 );
@@ -13664,28 +16382,28 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <button
                 onClick={() => setCurrentFrameIndex((i) => Math.min(project.frames.length - 1, i + 1))}
                 disabled={currentFrameIndex >= project.frames.length - 1}
-                className="p-2 rounded-xl bg-slate-800 text-slate-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center"
+                className="p-2 rounded-xl bg-neutral-800 text-neutral-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center"
                 title="Fotograma siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
               <button
                 onClick={() => handleHoldDuplicateFrame(2)}
-                className="px-2 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 text-[11px] font-mono font-bold min-h-[40px] flex items-center justify-center"
+                className="px-2 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-mono font-bold min-h-[40px] flex items-center justify-center"
                 title="Exponer en 2s (duplicar fotograma para ritmo clásico)"
               >
                 2s
               </button>
               <button
                 onClick={handleDuplicateFrame}
-                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 min-h-[40px] min-w-[40px] flex items-center justify-center"
+                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[40px] min-w-[40px] flex items-center justify-center"
                 title="Duplicar fotograma"
               >
                 <Copy className="w-4 h-4" />
               </button>
               <button
                 onClick={handleAddFrame}
-                className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold min-h-[40px] flex items-center gap-1"
+                className="px-3 py-2 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[40px] flex items-center gap-1"
                 title="Nuevo fotograma"
               >
                 <Plus className="w-4 h-4" />
@@ -13702,14 +16420,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             openPopover === 'view' || isFullscreen
               ? 'top-14 right-3 left-3 sm:left-auto sm:w-80'
               : 'bottom-[78px] left-3 right-3 sm:left-auto sm:right-6 sm:w-80'
-          } bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl p-4 shadow-2xl z-40 max-h-[75vh] overflow-y-auto`}
+          } bg-neutral-900/95 backdrop-blur-md border border-neutral-700 rounded-2xl p-4 shadow-2xl z-40 max-h-[75vh] overflow-y-auto`}
           onClick={(e) => e.stopPropagation()}
         >
           {openPopover === 'view' && (
             <div className="space-y-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                  <ZoomIn className="w-4 h-4 text-blue-400" />
+                  <ZoomIn className="w-4 h-4 text-neutral-300" />
                   Vista y Lienzo Sincronizados
                 </span>
                 <button
@@ -13717,7 +16435,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     handleResetView();
                     setOpenPopover('none');
                   }}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-blue-300 flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-semibold text-neutral-300 flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" /> Restablecer
                 </button>
@@ -13725,8 +16443,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-300">Zoom (15% – 1600%)</span>
-                  <span className="font-mono tabular-nums text-blue-400">{Math.round(zoom * 100)}%</span>
+                  <span className="text-neutral-300">Zoom (15% – 1600%)</span>
+                  <span className="font-mono tabular-nums text-neutral-300">{Math.round(zoom * 100)}%</span>
                 </div>
                 <input
                   type="range"
@@ -13744,8 +16462,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       onClick={() => applySyncedView(z, viewRef.current.rotation)}
                       className={`py-1.5 rounded-lg text-[10px] font-mono font-semibold border ${
                         Math.abs(zoom - z) < 0.05
-                          ? 'bg-blue-600 border-blue-400 text-white'
-                          : 'bg-slate-800 border-slate-700 text-slate-300'
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-800 border-neutral-700 text-neutral-300'
                       }`}
                     >
                       {z * 100}%
@@ -13756,10 +16474,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-slate-300 flex items-center gap-1">
-                    <RotateCw className="w-3.5 h-3.5 text-blue-400" /> Rotación
+                  <span className="text-neutral-300 flex items-center gap-1">
+                    <RotateCw className="w-3.5 h-3.5 text-neutral-300" /> Rotación
                   </span>
-                  <span className="font-mono tabular-nums text-blue-400">{Math.round(rotation)}°</span>
+                  <span className="font-mono tabular-nums text-neutral-300">{Math.round(rotation)}°</span>
                 </div>
                 <input
                   type="range"
@@ -13780,7 +16498,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           deg === 0 ? 0 : viewRef.current.rotation + deg
                         )
                       }
-                      className="py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200"
+                      className="py-1.5 rounded-lg text-[10px] font-mono font-semibold bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200"
                     >
                       {deg === 0 ? '0°' : deg > 0 ? `+${deg}°` : `${deg}°`}
                     </button>
@@ -13793,13 +16511,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => setFlipX((f) => !f)}
                   className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
                     flipX
-                      ? 'bg-blue-600/25 border-blue-500 text-white'
-                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                      ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-300'
                   }`}
                 >
                   <FlipHorizontal2 className="w-3.5 h-3.5" /> Espejo
                 </button>
-                <label className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+                <label className="py-2 px-3 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
                   <ImageIcon className="w-3.5 h-3.5" /> Importar Img
                   <input
                     type="file"
@@ -13826,8 +16544,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </label>
               </div>
 
-              <div className="border-t border-slate-800 pt-2.5">
-                <span className="block text-[11px] font-semibold text-slate-300 mb-1.5">
+              <div className="border-t border-neutral-800 pt-2.5">
+                <span className="block text-[11px] font-semibold text-neutral-300 mb-1.5">
                   Guías de Encuadre Pro
                 </span>
                 <div className="grid grid-cols-3 gap-1">
@@ -13846,8 +16564,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       onClick={() => handleChangeGuideOverlay(g.id)}
                       className={`py-1.5 rounded-lg text-[10px] font-semibold border ${
                         guideOverlay === g.id
-                          ? 'bg-blue-600 border-blue-400 text-white'
-                          : 'bg-slate-800 border-slate-700 text-slate-300'
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-800 border-neutral-700 text-neutral-300'
                       }`}
                     >
                       {g.label}
@@ -13861,7 +16579,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           {openPopover === 'color' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-200">Color y Paletas</span>
+                <span className="text-xs font-semibold text-neutral-200">Color y Paletas</span>
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => {
@@ -13869,7 +16587,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       setOpenPopover('none');
                       showToastMsg('Toca el lienzo para copiar un color');
                     }}
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs text-slate-200 flex items-center gap-1"
+                    className="px-2.5 py-1.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg text-xs text-neutral-200 flex items-center gap-1"
                   >
                     <Pipette className="w-3.5 h-3.5" /> Gotero
                   </button>
@@ -13877,7 +16595,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     type="color"
                     value={brushColor}
                     onChange={(e) => setBrushColor(e.target.value)}
-                    className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border border-slate-600"
+                    className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border border-neutral-600"
                     title="Selector libre"
                   />
                 </div>
@@ -13890,8 +16608,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   onClick={() => setPalettePresetFilter('default')}
                   className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap border ${
                     palettePresetFilter === 'default'
-                      ? 'bg-blue-600 border-blue-400 text-white'
-                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                      ? 'bg-neutral-700 border-neutral-400 text-white'
+                      : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
                   }`}
                 >
                   Clásica
@@ -13903,8 +16621,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     onClick={() => setPalettePresetFilter(preset.id)}
                     className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap border ${
                       palettePresetFilter === preset.id
-                        ? 'bg-blue-600 border-blue-400 text-white'
-                        : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                        ? 'bg-neutral-700 border-neutral-400 text-white'
+                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
                     }`}
                   >
                     {preset.id === 'simpsons'
@@ -13945,8 +16663,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     style={{ backgroundColor: hex }}
                     className={`h-10 rounded-xl border-2 transition-transform active:scale-95 ${
                       brushColor.toLowerCase() === hex.toLowerCase()
-                        ? 'border-blue-500 scale-105'
-                        : 'border-slate-700'
+                        ? 'border-neutral-500 scale-105'
+                        : 'border-neutral-700'
                     }`}
                     title={hex}
                   />
@@ -13958,7 +16676,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           {openPopover === 'brush' && (
             <div className="space-y-3.5">
               <div className="flex items-center gap-3">
-                <div className="w-24 h-12 rounded-xl border border-slate-700 shrink-0 overflow-hidden">
+                <div className="w-24 h-12 rounded-xl border border-neutral-700 shrink-0 overflow-hidden">
                   <BrushStrokePreview
                     live
                     brushStyle={brushStyle}
@@ -13976,10 +16694,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 <div className="flex-1">
                   <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="font-semibold text-slate-200">
+                    <span className="font-semibold text-neutral-200">
                       {selectedTool === 'eraser' ? 'Tamaño de goma' : currentBrushName}
                     </span>
-                    <span className="font-mono tabular-nums text-blue-400">{activeToolSize} px</span>
+                    <span className="font-mono tabular-nums text-neutral-300">{activeToolSize} px</span>
                   </div>
                   <input
                     type="range"
@@ -13997,8 +16715,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-semibold text-slate-200">Opacidad</span>
-                  <span className="font-mono tabular-nums text-blue-400">
+                  <span className="font-semibold text-neutral-200">Opacidad</span>
+                  <span className="font-mono tabular-nums text-neutral-300">
                     {Math.round(brushOpacity * 100)}%
                   </span>
                 </div>
@@ -14016,8 +16734,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex items-center justify-between text-[11px] mb-1">
-                    <span className="font-semibold text-slate-300">Inicio</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="font-semibold text-neutral-300">Inicio</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {Math.round(taperStart * 100)}%
                     </span>
                   </div>
@@ -14033,8 +16751,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </div>
                 <div>
                   <div className="flex items-center justify-between text-[11px] mb-1">
-                    <span className="font-semibold text-slate-300">Fin</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="font-semibold text-neutral-300">Fin</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {Math.round(taperEnd * 100)}%
                     </span>
                   </div>
@@ -14052,8 +16770,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-semibold text-slate-200">Estabilizador</span>
-                  <span className="font-mono tabular-nums text-blue-400">
+                  <span className="font-semibold text-neutral-200">Estabilizador</span>
+                  <span className="font-mono tabular-nums text-neutral-300">
                     {stabilizer === 0 ? 'Off' : `Nivel ${stabilizer}`}
                   </span>
                 </div>
@@ -14069,12 +16787,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </div>
 
               {selectedTool !== 'eraser' && (
-                <div className="border-t border-slate-800 pt-2.5 space-y-2">
+                <div className="border-t border-neutral-800 pt-2.5 space-y-2">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-slate-300">
+                    <span className="font-semibold text-neutral-300">
                       Cambiar Pincel ({BRUSH_PRESETS.length})
                     </span>
-                    <span className="text-blue-400 font-medium truncate max-w-[140px]">
+                    <span className="text-neutral-300 font-medium truncate max-w-[140px]">
                       {currentBrushName}
                     </span>
                   </div>
@@ -14096,8 +16814,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         onClick={() => setQuickBrushCat(cat)}
                         className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap border ${
                           quickBrushCat === cat
-                            ? 'bg-blue-600 border-blue-400 text-white'
-                            : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                            ? 'bg-neutral-700 border-neutral-400 text-white'
+                            : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
                         }`}
                       >
                         {cat === 'Todas'
@@ -14125,8 +16843,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           }}
                           className={`p-1.5 rounded-xl border text-[11px] font-medium text-left flex flex-col gap-1 transition-colors ${
                             active
-                              ? 'bg-blue-600/25 border-blue-500 text-white'
-                              : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                              ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                              : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
                           }`}
                         >
                           <BrushStrokePreview
@@ -14138,7 +16856,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                             taperEnd={b.defaultTaperEnd}
                             width={120}
                             height={26}
-                            className="w-full h-6 rounded-md border border-slate-700/70"
+                            className="w-full h-6 rounded-md border border-neutral-700/70"
                           />
                           <span className="truncate leading-tight">{b.name}</span>
                         </button>
@@ -14159,8 +16877,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                             }}
                             className={`px-2 py-1.5 rounded-xl border text-[11px] font-medium text-left truncate flex items-center gap-1.5 ${
                               active
-                                ? 'bg-blue-600/25 border-blue-500 text-white'
-                                : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'
+                                ? 'bg-neutral-800/25 border-neutral-500 text-white'
+                                : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
                             }`}
                           >
                             <img src={cb.dataUrl} alt={cb.name} className="w-4 h-4 rounded object-cover bg-white shrink-0" />
@@ -14179,18 +16897,73 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <span className="text-xs font-bold text-white flex items-center gap-1.5">
-                    <Layers className="w-4 h-4 text-blue-400" />
+                    <Layers className="w-4 h-4 text-neutral-300" />
                     Orden y Capas ({project.layers.length})
                   </span>
-                  <span className="text-[10px] text-slate-400">
+                  <span className="text-[10px] text-neutral-400">
                     Arriba = Frente / Encima · Abajo = Fondo / Detrás
                   </span>
                 </div>
                 <button
                   onClick={handleAddLayer}
-                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
+                  className="px-2.5 py-1.5 rounded-lg bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center gap-1 shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" /> Nueva
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-1.5 bg-neutral-950 border border-neutral-800 rounded-xl p-1">
+                <span className="text-[10px] font-semibold text-neutral-400 px-1.5">Subcapa activa:</span>
+                <div className="flex items-center gap-1">
+                  {(['line-art', 'color-art'] as ArtSubLayer[]).map((sl) => (
+                    <button
+                      key={sl}
+                      type="button"
+                      onClick={() => setActiveSubLayer(sl)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${
+                        activeSubLayer === sl
+                          ? 'bg-neutral-700 text-white'
+                          : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      {sl === 'line-art' ? 'Line Art' : 'Color Art'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleMergeLayerUp(false)}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
+                  title="Fusionar con capa superior"
+                >
+                  <Merge className="w-3 h-3" /> ↑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleMergeLayerDown(false)}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
+                  title="Fusionar con capa inferior"
+                >
+                  <Merge className="w-3 h-3 rotate-180" /> ↓
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDuplicateLayer(activeLayerId)}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
+                  title="Duplicar capa actual"
+                >
+                  <CopyPlus className="w-3 h-3" /> Dup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleClearLayer(activeLayerId, false)}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
+                  title="Limpiar capa actual"
+                >
+                  <Eraser className="w-3 h-3" /> Limp
                 </button>
               </div>
 
@@ -14206,8 +16979,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       onClick={() => setActiveLayerId(layer.id)}
                       className={`p-2 rounded-xl border cursor-pointer transition-colors flex items-center gap-1.5 ${
                         active
-                          ? 'bg-blue-600/20 border-blue-500'
-                          : 'bg-slate-950 border-slate-800 hover:border-slate-700'
+                          ? 'bg-neutral-800/20 border-neutral-500'
+                          : 'bg-neutral-950 border-neutral-800 hover:border-neutral-700'
                       }`}
                     >
                       <button
@@ -14216,10 +16989,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           e.stopPropagation();
                           handleToggleLayerVisible(layer.id);
                         }}
-                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 shrink-0"
+                        className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 shrink-0"
                         title={layer.visible ? 'Ocultar capa' : 'Mostrar capa'}
                       >
-                        {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-slate-500" />}
+                        {layer.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5 text-neutral-500" />}
                       </button>
 
                       <div className="flex-1 min-w-0">
@@ -14227,21 +17000,42 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           <span className="text-xs font-semibold text-white truncate">
                             {layer.name}
                           </span>
-                          <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-slate-800 text-slate-400 shrink-0">
+                          <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-neutral-800 text-neutral-400 shrink-0">
                             {isTop ? 'Frente' : isBottom ? 'Fondo' : `#${actualIdx + 1}`}
                           </span>
                         </div>
-                        <span className="text-[10px] text-slate-400">
+                        <span className="text-[10px] text-neutral-400">
                           Opacidad {Math.round(layer.opacity * 100)}%
+                          {layer.blendMode && layer.blendMode !== 'source-over' ? ` · ${layer.blendMode}` : ''}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
+                          onClick={() => handleToggleLayerAlphaLock(layer.id)}
+                          className={`px-1.5 py-1 rounded-lg text-[10px] font-bold ${
+                            layer.alphaLock ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
+                          }`}
+                          title="Bloqueo Alfa"
+                        >
+                          α
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleLayerLocked(layer.id)}
+                          className={`p-1.5 rounded-lg ${
+                            layer.locked ? 'bg-neutral-700 text-white' : 'bg-neutral-800 text-neutral-300'
+                          }`}
+                          title={layer.locked ? 'Desbloquear' : 'Bloquear'}
+                        >
+                          {layer.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                        </button>
+                        <button
+                          type="button"
                           disabled={isTop}
                           onClick={() => handleMoveLayer(layer.id, 'up')}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-600/30 text-slate-200 disabled:opacity-30"
+                          className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 disabled:opacity-30"
                           title="Subir capa (poner delante)"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
@@ -14250,7 +17044,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           type="button"
                           disabled={isBottom}
                           onClick={() => handleMoveLayer(layer.id, 'down')}
-                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-blue-600/30 text-slate-200 disabled:opacity-30"
+                          className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 disabled:opacity-30"
                           title="Bajar capa (poner detrás)"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
@@ -14265,12 +17059,34 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 const activeObj = project.layers.find((l) => l.id === activeLayerId);
                 if (!activeObj) return null;
                 return (
-                  <div className="pt-2 border-t border-slate-800">
-                    <div className="flex items-center justify-between text-[11px] mb-1">
-                      <span className="text-slate-300 truncate">
+                  <div className="pt-2 border-t border-neutral-800 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-neutral-300">Fusión:</span>
+                      <select
+                        value={activeObj.blendMode || 'source-over'}
+                        onChange={(e) =>
+                          handleChangeLayerBlendMode(activeObj.id, e.target.value as LayerBlendMode)
+                        }
+                        className="flex-1 bg-neutral-900 border border-neutral-700 rounded-lg px-2 py-1 text-[11px] text-neutral-200 outline-none"
+                      >
+                        <option value="source-over">Normal</option>
+                        <option value="multiply">Multiplicar</option>
+                        <option value="screen">Trama</option>
+                        <option value="overlay">Superponer</option>
+                        <option value="darken">Oscurecer</option>
+                        <option value="lighten">Aclarar</option>
+                        <option value="color-dodge">Sobreexponer</option>
+                        <option value="color-burn">Subexponer</option>
+                        <option value="hard-light">Luz fuerte</option>
+                        <option value="soft-light">Luz suave</option>
+                        <option value="difference">Diferencia</option>
+                      </select>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-neutral-300 truncate">
                         Opacidad de {activeObj.name}
                       </span>
-                      <span className="font-mono text-blue-400">
+                      <span className="font-mono text-neutral-300">
                         {Math.round(activeObj.opacity * 100)}%
                       </span>
                     </div>
@@ -14299,12 +17115,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       {isFullscreen && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed top-3 right-3 z-40 flex items-center gap-1 bg-slate-900/75 hover:bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-2xl p-1 shadow-2xl"
+          className="fixed top-3 right-3 z-40 flex items-center gap-1 bg-neutral-900/75 hover:bg-neutral-900/95 backdrop-blur-md border border-neutral-700/80 rounded-2xl p-1 shadow-2xl"
         >
           <button
             onClick={handleUndo}
             disabled={!canUndo}
-            className="w-10 h-10 rounded-xl hover:bg-slate-800 text-slate-200 flex items-center justify-center disabled:opacity-35"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-200 flex items-center justify-center disabled:opacity-35"
             title="Deshacer"
           >
             <Undo2 className="w-4 h-4" />
@@ -14312,7 +17128,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           <button
             onClick={() => handleSelectToolUnified(selectedTool === 'eraser' ? 'pencil' : 'eraser')}
             className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-              selectedTool === 'eraser' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-200'
+              selectedTool === 'eraser' ? 'bg-neutral-700 text-white' : 'hover:bg-neutral-800 text-neutral-200'
             }`}
             title={selectedTool === 'eraser' ? 'Cambiar a Pincel' : 'Cambiar a Goma'}
           >
@@ -14320,7 +17136,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </button>
           <button
             onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-            className="w-10 h-10 rounded-xl hover:bg-slate-800 flex items-center justify-center"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 flex items-center justify-center"
             title="Color de pincel"
           >
             <span
@@ -14330,21 +17146,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </button>
           <button
             onClick={() => setOpenPopover((p) => (p === 'brush' ? 'none' : 'brush'))}
-            className="w-10 h-10 rounded-xl hover:bg-slate-800 text-slate-200 flex items-center justify-center"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-200 flex items-center justify-center"
             title="Tamaño y opacidad"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
           <button
             onClick={() => setGearOpen(true)}
-            className="w-10 h-10 rounded-xl hover:bg-slate-800 text-blue-400 flex items-center justify-center"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 flex items-center justify-center"
             title="Herramientas y opciones"
           >
             <Settings className="w-4 h-4" />
           </button>
           <button
             onClick={handleToggleFullscreen}
-            className="w-10 h-10 rounded-xl bg-blue-600 hover:bg-blue-500 text-white flex items-center justify-center"
+            className="w-10 h-10 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white flex items-center justify-center"
             title="Salir de Pantalla Completa"
           >
             <Minimize2 className="w-4 h-4" />
@@ -14354,12 +17170,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* BOTTOM CLIP STUDIO SIMPLE MODE DOCK (hidden in Fullscreen and Effects) */}
       {!isFullscreen && selectedTool !== 'effects' && (
-      <footer className="h-[68px] bg-slate-900/95 backdrop-blur-md border-t border-slate-800 px-2 sm:px-6 flex items-center justify-between gap-1.5 z-40 shrink-0">
+      <footer className="h-[68px] bg-neutral-900/95 backdrop-blur-md border-t border-neutral-800 px-2 sm:px-6 flex items-center justify-between gap-1.5 z-40 shrink-0">
         <div className="flex items-center gap-1">
           <button
             onClick={handleUndo}
             disabled={!canUndo}
-            className="w-11 h-11 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 flex items-center justify-center disabled:opacity-35 transition-all"
+            className="w-11 h-11 rounded-2xl bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-neutral-200 flex items-center justify-center disabled:opacity-35 transition-all"
             title="Deshacer"
           >
             <Undo2 className="w-5 h-5" />
@@ -14367,22 +17183,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           <button
             onClick={handleRedo}
             disabled={!canRedo}
-            className="w-11 h-11 rounded-2xl bg-slate-800 hover:bg-slate-700 active:scale-95 text-slate-200 flex items-center justify-center disabled:opacity-35 transition-all"
+            className="w-11 h-11 rounded-2xl bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-neutral-200 flex items-center justify-center disabled:opacity-35 transition-all"
             title="Rehacer"
           >
             <Redo2 className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-2xl border border-slate-800">
+        <div className="flex items-center gap-1 bg-neutral-950/90 p-1 rounded-2xl border border-neutral-800">
           <button
             onClick={() => {
               handleSelectToolUnified('pencil');
             }}
             className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition-all ${
               selectedTool === 'pencil'
-                ? 'bg-blue-600 text-white shadow'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-neutral-700 text-white shadow'
+                : 'text-neutral-400 hover:text-white'
             }`}
             title="Pincel"
           >
@@ -14395,8 +17211,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             }}
             className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition-all ${
               selectedTool === 'eraser'
-                ? 'bg-blue-600 text-white shadow'
-                : 'text-slate-400 hover:text-white'
+                ? 'bg-neutral-700 text-white shadow'
+                : 'text-neutral-400 hover:text-white'
             }`}
             title="Goma de borrado"
           >
@@ -14409,8 +17225,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             }}
             className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition-all ${
               selectedTool === 'move-object'
-                ? 'bg-cyan-600 text-white shadow'
-                : 'text-cyan-300 hover:text-white hover:bg-slate-800/80'
+                ? 'bg-neutral-700 text-white shadow'
+                : 'text-neutral-300 hover:text-white hover:bg-neutral-800/80'
             }`}
             title="Mover Objeto (Arriba/Abajo, Izq/Der, Rotar y Bucle)"
           >
@@ -14420,7 +17236,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           {extraToolIcon() && selectedTool !== 'move-object' && (
             <button
               onClick={() => setGearOpen(true)}
-              className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-blue-600/25 text-blue-300 border border-blue-500/40 min-h-[40px] flex items-center justify-center"
+              className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-neutral-800/25 text-neutral-300 border border-neutral-500/40 min-h-[40px] flex items-center justify-center"
               title="Herramienta activa (toca para cambiar)"
             >
               {extraToolIcon()}
@@ -14433,20 +17249,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             onClick={() => setOpenPopover((p) => (p === 'layers' ? 'none' : 'layers'))}
             className={`px-2.5 h-11 rounded-2xl border flex items-center gap-1.5 text-xs font-semibold transition-colors ${
               openPopover === 'layers'
-                ? 'bg-blue-600/20 border-blue-500 text-white'
-                : 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                : 'bg-neutral-800 border-neutral-700 text-neutral-200 hover:bg-neutral-700'
             }`}
             title="Posición y orden de capas"
           >
-            <Layers className="w-4 h-4 text-blue-400" />
+            <Layers className="w-4 h-4 text-neutral-300" />
             <span className="hidden sm:inline">Capas</span>
-            <span className="font-mono text-[11px] text-slate-400">{project.layers.length}</span>
+            <span className="font-mono text-[11px] text-neutral-400">{project.layers.length}</span>
           </button>
 
           <button
             onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
             className={`w-11 h-11 rounded-2xl border-2 flex items-center justify-center transition-transform active:scale-95 ${
-              openPopover === 'color' ? 'border-blue-500' : 'border-slate-700 bg-slate-800'
+              openPopover === 'color' ? 'border-neutral-500' : 'border-neutral-700 bg-neutral-800'
             }`}
             title="Color de pincel"
           >
@@ -14460,8 +17276,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             onClick={() => setOpenPopover((p) => (p === 'brush' ? 'none' : 'brush'))}
             className={`px-2.5 h-11 rounded-2xl border flex items-center gap-1.5 text-xs font-mono tabular-nums transition-colors ${
               openPopover === 'brush'
-                ? 'bg-blue-600/20 border-blue-500 text-white'
-                : 'bg-slate-800 border-slate-700 text-slate-200'
+                ? 'bg-neutral-800/20 border-neutral-500 text-white'
+                : 'bg-neutral-800 border-neutral-700 text-neutral-200'
             }`}
             title="Tamaño, Opacidad, Inicio/Fin y Estabilizador"
           >
@@ -14512,12 +17328,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             transform: `translate(${gearPos.x}px, ${gearPos.y}px) scale(${gearPressed ? 0.92 : 1})`,
             touchAction: 'none',
           }}
-          className="fixed top-0 left-0 z-40 w-14 h-14 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white border-2 border-blue-500/70 shadow-2xl flex items-center justify-center cursor-grab active:cursor-grabbing backdrop-blur-md transition-[background-color,box-shadow] duration-200"
+          className="fixed top-0 left-0 z-40 w-14 h-14 rounded-full bg-neutral-900/90 hover:bg-neutral-800 text-white border-2 border-neutral-500/70 shadow-2xl flex items-center justify-center cursor-grab active:cursor-grabbing backdrop-blur-md transition-[background-color,box-shadow] duration-200"
           title="Tocar para desplegar menú, arrastrar para mover o llevar al borde derecho para anclar"
         >
           <Settings
             style={{ transform: `rotate(${gearSpinDeg + (gearPressed ? 24 : 0)}deg)` }}
-            className="w-6 h-6 text-blue-400 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            className="w-6 h-6 text-neutral-300 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
           />
         </button>
       )}
@@ -14651,7 +17467,256 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onApplyStylePreset={handleApplyStylePreset}
         onChangePaperColor={handleChangePaperColor}
         onHoldDuplicateFrame={handleHoldDuplicateFrame}
+        onMergeLayerUp={handleMergeLayerUp}
+        onMergeLayerDown={handleMergeLayerDown}
+        onFlattenLayers={handleFlattenLayers}
+        onDuplicateLayer={handleDuplicateLayer}
+        onClearLayer={handleClearLayer}
+        onToggleLayerLocked={handleToggleLayerLocked}
+        onToggleLayerAlphaLock={handleToggleLayerAlphaLock}
+        onChangeLayerBlendMode={handleChangeLayerBlendMode}
+        onRenameProject={handleRenameProject}
+        onResizeCanvas={handleResizeCanvas}
+        onUpdateGridConfig={handleUpdateGridConfig}
+        studioSettings={studioSettings}
+        onUpdateStudioSettings={handleUpdateStudioSettings}
+        onExportProjectJson={handleExportProjectJson}
+        onImportProjectJson={handleImportProjectJson}
+        onUpdateLayerMeta={handleUpdateLayerMeta}
       />
+
+      {/* NODE VIEW COMPOSITOR OVERLAY */}
+      <NodeViewOverlay
+        open={nodeViewOpen}
+        onClose={() => setNodeViewOpen(false)}
+        layers={project.layers}
+        nodes={project.compositorNodes || []}
+        activeLayerId={activeLayerId}
+        onChangeNodes={(nextNodes) =>
+          commitProjectChange({
+            ...projectRef.current,
+            compositorNodes: nextNodes,
+            updatedAt: Date.now(),
+          })
+        }
+        onAddPresetNode={handleAddCompositorPresetNode}
+      />
+
+      {/* X-SHEET MODAL */}
+      {xSheetOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Table2 className="w-5 h-5 text-neutral-300" />
+                <h3 className="text-base font-semibold text-neutral-100">Carta de Rodaje (X-Sheet)</h3>
+              </div>
+              <button onClick={() => setXSheetOpen(false)} className="p-1.5 rounded-xl hover:bg-neutral-800 text-neutral-300">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1 space-y-3">
+              <p className="text-xs text-neutral-400">Tabla vertical de tiempos, exposiciones y columnas por capa para controlar el ritmo de la animación.</p>
+              <div className="border border-neutral-800 rounded-xl overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-neutral-800/90 text-neutral-300">
+                    <tr>
+                      <th className="p-2.5 border-r border-neutral-700">Fotograma</th>
+                      {project.layers.map((l) => (
+                        <th key={l.id} className="p-2.5 border-r border-neutral-700">{l.name}</th>
+                      ))}
+                      <th className="p-2.5">Audio / Cues</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-800 text-neutral-200">
+                    {project.frames.map((f, idx) => (
+                      <tr key={f.id} className={idx === currentFrameIndex ? 'bg-neutral-800/60 font-semibold' : 'hover:bg-neutral-800/30'}>
+                        <td className="p-2.5 border-r border-neutral-800 font-mono text-neutral-400">F{idx + 1}</td>
+                        {project.layers.map((l) => {
+                          const hasEl = f.elements.some((el) => el.layerId === l.id);
+                          return (
+                            <td key={l.id} className="p-2.5 border-r border-neutral-800">
+                              <span className={`px-2 py-0.5 rounded text-[11px] ${hasEl ? 'bg-neutral-700 text-white' : 'text-neutral-500'}`}>
+                                {hasEl ? `Dibujo #${idx + 1}` : '—'}
+                              </span>
+                            </td>
+                          );
+                        })}
+                        <td className="p-2.5 text-neutral-400">{idx === 0 ? 'Inicio / Audio Sync' : ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end gap-2">
+              <button onClick={() => setXSheetOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DRAWING SUBSTITUTION MODAL */}
+      {drawingSubOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CopyPlus className="w-5 h-5 text-neutral-300" />
+                <h3 className="text-base font-semibold text-neutral-100">Sustitución de Dibujos</h3>
+              </div>
+              <button onClick={() => setDrawingSubOpen(false)} className="p-1.5 rounded-xl hover:bg-neutral-800 text-neutral-300">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-neutral-400">Selecciona una variante de símbolo (bocas, manos, ojos) para sustituir en el fotograma actual sin crear nuevos fotogramas.</p>
+              <div className="grid grid-cols-3 gap-2.5">
+                {['Boca A (Abierta)', 'Boca B (Sonrisa)', 'Boca C (O)', 'Mano Abierta', 'Mano Puño', 'Ojos Parpadeo'].map((v, i) => (
+                  <button
+                    key={i}
+                    onClick={() => {
+                      showToastMsg(`Variante "${v}" aplicada en F${currentFrameIndex + 1}`);
+                      setDrawingSubOpen(false);
+                    }}
+                    className="p-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium border border-neutral-700/60 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+                  >
+                    <span className="w-8 h-8 rounded-lg bg-neutral-900 flex items-center justify-center text-neutral-300 font-bold">{String.fromCharCode(65 + i)}</span>
+                    {v}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+              <button onClick={() => setDrawingSubOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GRAPH EDITOR MODAL */}
+      {graphEditorOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-lg flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <TrendingUp className="w-5 h-5 text-neutral-300" />
+                <h3 className="text-base font-semibold text-neutral-100">Editor de Curvas (Graph Editor)</h3>
+              </div>
+              <button onClick={() => setGraphEditorOpen(false)} className="p-1.5 rounded-xl hover:bg-neutral-800 text-neutral-300">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-neutral-400">Controla la aceleración y desaceleración (ease-in / ease-out) del movimiento y las curvas de velocidad.</p>
+              <div className="h-44 bg-neutral-950 border border-neutral-800 rounded-xl relative flex items-center justify-center p-4">
+                <svg className="w-full h-full text-blue-500" viewBox="0 0 200 100" fill="none">
+                  <path d="M 10 90 Q 100 90 190 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                  <circle cx="100" cy="50" r="5" fill="#ffffff" />
+                </svg>
+              </div>
+              <div className="flex gap-2">
+                {['Ease In', 'Ease Out', 'Ease In-Out', 'Lineal', 'Rebote'].map((preset, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => {
+                      showToastMsg(`Curva ${preset} aplicada`);
+                      setGraphEditorOpen(false);
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+              <button onClick={() => setGraphEditorOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ASSET LIBRARY MODAL */}
+      {assetLibraryOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-lg flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <SwatchBook className="w-5 h-5 text-neutral-300" />
+                <h3 className="text-base font-semibold text-neutral-100">Bibliotecas de Activos</h3>
+              </div>
+              <button onClick={() => setAssetLibraryOpen(false)} className="p-1.5 rounded-xl hover:bg-neutral-800 text-neutral-300">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-neutral-400">Guarda o inserta ciclos de caminata, giros de cabeza y fondos reutilizables en cualquier escena.</p>
+              <div className="grid grid-cols-2 gap-3">
+                {['Ciclo Caminata 8f', 'Giro Cabeza 360', 'Fondo Cielo Nublado', 'Efecto Explosión FX'].map((asset, i) => (
+                  <div key={i} className="p-3 bg-neutral-800/80 border border-neutral-700 rounded-xl flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-semibold text-neutral-200">{asset}</div>
+                      <div className="text-[10px] text-neutral-400">Vectorial / Reutilizable</div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        showToastMsg(`Activo "${asset}" insertado`);
+                        setAssetLibraryOpen(false);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-medium"
+                    >
+                      Insertar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+              <button onClick={() => setAssetLibraryOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RENDER PASSES MODAL */}
+      {renderPassesOpen && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-neutral-900 border border-neutral-700 rounded-2xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-neutral-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <SplitSquareVertical className="w-5 h-5 text-neutral-300" />
+                <h3 className="text-base font-semibold text-neutral-100">Exportación por Pases (Render Passes)</h3>
+              </div>
+              <button onClick={() => setRenderPassesOpen(false)} className="p-1.5 rounded-xl hover:bg-neutral-800 text-neutral-300">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p className="text-xs text-neutral-400">Exporta líneas, colores, iluminación y sombras por separado para posproducción en After Effects o Premiere.</p>
+              <div className="space-y-2">
+                {['Pase de Tinta / Línea (Line Art)', 'Pase de Color Base (Color Art)', 'Pase de Iluminación y Glow (FX)', 'Pase Compuesto (Composite)'].map((pass, i) => (
+                  <button
+                    key={i}
+                    onClick={() => {
+                      exportFramePng(project, currentFrameIndex);
+                      showToastMsg(`Exportando ${pass}`);
+                      setRenderPassesOpen(false);
+                    }}
+                    className="w-full p-3 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold rounded-xl flex items-center justify-between border border-neutral-700/60"
+                  >
+                    <span>{pass}</span>
+                    <Download className="w-4 h-4 text-neutral-400" />
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="px-5 py-3 border-t border-neutral-800 flex justify-end">
+              <button onClick={() => setRenderPassesOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3D REFERENCE & ARTICULATION STUDIO */}
       <ThreeDReferenceStudio

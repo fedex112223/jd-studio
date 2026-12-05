@@ -445,18 +445,18 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   return (
     <div
       onPointerDown={(e) => e.stopPropagation()}
-      className="fixed bottom-3 left-2 right-2 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-40 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+      className="fixed bottom-3 left-2 right-2 sm:left-1/2 sm:-translate-x-1/2 sm:w-full sm:max-w-xl z-40 bg-neutral-900/95 backdrop-blur-md border border-neutral-700 rounded-2xl shadow-2xl overflow-hidden"
     >
       {/* Top Action Header */}
-      <div className="flex items-center justify-between gap-1.5 px-3 py-2 border-b border-slate-800">
+      <div className="flex items-center justify-between gap-1.5 px-3 py-2 border-b border-neutral-800">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Sparkles className="w-4 h-4 text-blue-400 shrink-0" />
+          <Sparkles className="w-4 h-4 text-neutral-300 shrink-0" />
           <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap truncate">
             Efectos
           </span>
           <button
             onClick={() => setCollapsed((c) => !c)}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 min-h-[34px] min-w-[34px] flex items-center justify-center"
+            className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center"
             title={collapsed ? 'Expandir controles' : 'Minimizar para ver lienzo'}
           >
             {collapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -466,8 +466,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               onClick={onToggleLoopPreview}
               className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 min-h-[34px] ${
                 isLoopPreviewPlaying
-                  ? 'bg-cyan-600/30 border border-cyan-400/60 text-cyan-200'
-                  : 'bg-slate-800 text-slate-300'
+                  ? 'bg-neutral-800/30 border border-neutral-400/60 text-neutral-200'
+                  : 'bg-neutral-800 text-neutral-300'
               }`}
               title={isLoopPreviewPlaying ? 'Pausar bucle en vivo' : 'Reanudar bucle en vivo'}
             >
@@ -482,8 +482,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               onClick={() => setScopeOpen((s) => !s)}
               className={`px-2 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[38px] flex items-center gap-1 ${
                 scopeOpen || scopeMode !== 'current'
-                  ? 'bg-blue-600/25 border-blue-500 text-blue-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-200'
+                  ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-200'
               }`}
               title="Elegir en qué fotogramas hornear"
             >
@@ -495,7 +495,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {hasLiveOnLayer && onClearLive && (
             <button
               onClick={onClearLive}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-red-600/30 text-red-300 text-xs font-semibold min-h-[38px] flex items-center justify-center"
+              className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 text-xs font-semibold min-h-[38px] flex items-center justify-center"
               title="Quitar efecto en tiempo real de esta capa"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -504,7 +504,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
           <button
             onClick={onCancel}
-            className="px-2 py-1.5 rounded-xl bg-slate-800 hover:bg-red-600/30 text-slate-200 hover:text-red-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
             title="Cerrar"
           >
             <X className="w-3.5 h-3.5" />
@@ -513,7 +513,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {onActivateLive && (
             <button
               onClick={onActivateLive}
-              className="px-2.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-cyan-600/20"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-black/40"
               title="Mantener efectos activos en tiempo real en la capa (ideal para bucles y Mover Objeto)"
             >
               <InfinityIcon className="w-3.5 h-3.5" />
@@ -523,7 +523,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
           <button
             onClick={onApply}
-            className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
             title="Hornear efecto estático en los fotogramas"
           >
             <Check className="w-3.5 h-3.5" />
@@ -534,7 +534,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
       {/* Frame Scope Selector Drawer */}
       {scopeOpen && !isDrawingOnly && totalFrames > 1 && (
-        <div className="px-3 py-2.5 bg-slate-950/90 border-b border-slate-800 space-y-2">
+        <div className="px-3 py-2.5 bg-neutral-950/90 border-b border-neutral-800 space-y-2">
           <div className="grid grid-cols-4 gap-1.5">
             {(
               [
@@ -549,8 +549,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 onClick={() => onChangeScopeMode(opt.id)}
                 className={`py-2 px-2 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[36px] ${
                   scopeMode === opt.id
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    ? 'bg-neutral-700 text-white'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
                 }`}
               >
                 {opt.label}
@@ -559,19 +559,19 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           </div>
 
           {scopeMode === 'count' && (
-            <div className="flex items-center justify-between bg-slate-900 rounded-xl px-3 py-1.5 border border-slate-800">
-              <span className="text-xs text-slate-300">
+            <div className="flex items-center justify-between bg-neutral-900 rounded-xl px-3 py-1.5 border border-neutral-800">
+              <span className="text-xs text-neutral-300">
                 Desde F{currentFrameIndex + 1} hasta F
                 {Math.min(totalFrames, currentFrameIndex + scopeCount)}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => onChangeScopeCount(Math.max(1, scopeCount - 1))}
-                  className="w-8 h-8 rounded-lg bg-slate-800 text-white font-bold"
+                  className="w-8 h-8 rounded-lg bg-neutral-800 text-white font-bold"
                 >
                   -
                 </button>
-                <span className="text-xs font-mono tabular-nums text-blue-400 w-8 text-center">
+                <span className="text-xs font-mono tabular-nums text-neutral-300 w-8 text-center">
                   {scopeCount}
                 </span>
                 <button
@@ -580,7 +580,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       Math.min(totalFrames - currentFrameIndex, scopeCount + 1)
                     )
                   }
-                  className="w-8 h-8 rounded-lg bg-slate-800 text-white font-bold"
+                  className="w-8 h-8 rounded-lg bg-neutral-800 text-white font-bold"
                 >
                   +
                 </button>
@@ -598,8 +598,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                     onClick={() => onToggleCustomFrame(idx)}
                     className={`min-w-[36px] h-9 px-2 rounded-lg text-xs font-mono tabular-nums font-semibold border ${
                       picked
-                        ? 'bg-blue-600 border-blue-400 text-white'
-                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                        ? 'bg-neutral-700 border-neutral-400 text-white'
+                        : 'bg-neutral-900 border-neutral-700 text-neutral-400'
                     }`}
                   >
                     {idx + 1}
@@ -619,8 +619,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               onClick={toggleAllActiveLoops}
               className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1 ${
                 anyLoopActive
-                  ? 'bg-cyan-600 border-cyan-400 text-white'
-                  : 'bg-slate-800 border-slate-700 text-cyan-300 hover:bg-slate-700'
+                  ? 'bg-neutral-700 border-neutral-400 text-white'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:bg-neutral-700'
               }`}
               title="Activar o desactivar bucle en tiempo real para todos los efectos activos"
             >
@@ -654,14 +654,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 onClick={() => applyPreset(preset.id)}
                 className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] ${
                   preset.id === 'kaiokenLive'
-                    ? 'bg-red-600/25 border border-red-500/50 hover:bg-red-600/40 text-red-200'
+                    ? 'bg-neutral-800/25 border border-neutral-500/50 hover:bg-neutral-800/40 text-neutral-200'
                     : preset.id === 'roseLive'
-                    ? 'bg-fuchsia-600/25 border border-fuchsia-500/50 hover:bg-fuchsia-600/40 text-fuchsia-200'
+                    ? 'bg-neutral-800/25 border border-neutral-500/50 hover:bg-neutral-800/40 text-neutral-200'
                     : preset.id === 'uiLive'
-                    ? 'bg-sky-600/25 border border-sky-400/50 hover:bg-sky-600/40 text-sky-100'
+                    ? 'bg-neutral-800/25 border border-neutral-400/50 hover:bg-neutral-800/40 text-neutral-200'
                     : preset.id === 'fireHeatLive'
-                    ? 'bg-orange-600/25 border border-orange-500/50 hover:bg-orange-600/40 text-orange-200'
-                    : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    ? 'bg-neutral-800/25 border border-neutral-500/50 hover:bg-neutral-800/40 text-neutral-200'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-200'
                 }`}
               >
                 {preset.label}
@@ -669,7 +669,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             ))}
             <button
               onClick={() => applyPreset('reset')}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-800 hover:bg-slate-800 text-slate-400 text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:bg-neutral-800 text-neutral-400 text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1"
               title="Desactivar todos los efectos"
             >
               <RotateCcw className="w-3 h-3" /> Limpiar
@@ -691,19 +691,19 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   }}
                   className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[38px] transition-colors ${
                     isSelected
-                      ? 'bg-blue-600 border-blue-400 text-white'
+                      ? 'bg-neutral-700 border-neutral-400 text-white'
                       : t.enabled
-                      ? 'bg-blue-600/20 border-blue-500/50 text-blue-200'
-                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                      ? 'bg-neutral-800/20 border-neutral-500/50 text-neutral-200'
+                      : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
                   <span>{t.label}</span>
                   {t.enabled && (
-                    <span className="text-[10px] font-mono text-emerald-300">ON</span>
+                    <span className="text-[10px] font-mono text-neutral-300">ON</span>
                   )}
                   {t.enabled && isLoop && (
-                    <InfinityIcon className="w-3 h-3 text-cyan-300" />
+                    <InfinityIcon className="w-3 h-3 text-neutral-300" />
                   )}
                 </button>
               );
@@ -711,7 +711,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           </div>
 
           {/* Active Effect Controls */}
-          <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5">
+          <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-white truncate">
                 {effectTabs.find((t) => t.id === activeTab)?.label}
@@ -723,8 +723,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   }
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] flex items-center gap-1 border ${
                     getTabLoop(activeTab).enabled
-                      ? 'bg-cyan-600 border-cyan-400 text-white'
-                      : 'bg-slate-900 border-slate-700 text-cyan-300 hover:bg-slate-800'
+                      ? 'bg-neutral-700 border-neutral-400 text-white'
+                      : 'bg-neutral-900 border-neutral-700 text-neutral-300 hover:bg-neutral-800'
                   }`}
                   title="Activar animación en bucle en tiempo real para este efecto"
                 >
@@ -735,8 +735,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   onClick={() => toggleTabEnabled(activeTab)}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold min-h-[32px] ${
                     config[activeTab].enabled
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-800 text-slate-400'
+                      ? 'bg-neutral-700 text-white'
+                      : 'bg-neutral-800 text-neutral-400'
                   }`}
                 >
                   {config[activeTab].enabled ? 'Activado' : 'Desactivado'}
@@ -745,8 +745,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             </div>
 
             {getTabLoop(activeTab).enabled && (
-              <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-cyan-950/35 border border-cyan-500/30">
-                <span className="text-[11px] font-semibold text-cyan-200 whitespace-nowrap">
+              <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg bg-neutral-800/35 border border-neutral-500/30">
+                <span className="text-[11px] font-semibold text-neutral-200 whitespace-nowrap">
                   Vel. Bucle
                 </span>
                 <input
@@ -760,7 +760,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   }
                   className="flex-1 studio-slider"
                 />
-                <span className="text-[11px] font-mono tabular-nums text-cyan-300 w-9 text-right">
+                <span className="text-[11px] font-mono tabular-nums text-neutral-300 w-9 text-right">
                   {getTabLoop(activeTab).speed.toFixed(1)}x
                 </span>
               </div>
@@ -782,8 +782,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         style={{ backgroundColor: hex }}
                         className={`w-7 h-7 rounded-full border-2 shrink-0 ${
                           config.outerGlow.color.toLowerCase() === hex
-                            ? 'border-blue-400 scale-110'
-                            : 'border-slate-700'
+                            ? 'border-neutral-400 scale-110'
+                            : 'border-neutral-700'
                         }`}
                       />
                     ))}
@@ -796,15 +796,15 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                           outerGlow: { ...config.outerGlow, enabled: true, color: e.target.value },
                         })
                       }
-                      className="w-7 h-7 rounded-lg bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                      className="w-7 h-7 rounded-lg bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Radio</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">Radio</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.outerGlow.radius}px
                       </span>
                     </div>
@@ -824,8 +824,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">Intensidad</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {Math.round(config.outerGlow.intensity * 100)}%
                       </span>
                     </div>
@@ -868,8 +868,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         style={{ backgroundColor: hex }}
                         className={`w-7 h-7 rounded-full border-2 shrink-0 ${
                           config.electricAura.color.toLowerCase() === hex
-                            ? 'border-blue-400 scale-110'
-                            : 'border-slate-700'
+                            ? 'border-neutral-400 scale-110'
+                            : 'border-neutral-700'
                         }`}
                       />
                     ))}
@@ -882,7 +882,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                           electricAura: { ...config.electricAura, enabled: true, color: e.target.value },
                         })
                       }
-                      className="w-7 h-7 rounded-lg bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                      className="w-7 h-7 rounded-lg bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                     />
                   </div>
                   <button
@@ -896,7 +896,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
                     title="Generar nueva variación de rayos"
                   >
                     <RefreshCw className="w-3 h-3" /> Chispas
@@ -906,8 +906,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Magnitud</span>
-                      <span className="font-mono tabular-nums text-cyan-400">
+                      <span className="text-neutral-300">Magnitud</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.electricAura.magnitude}px
                       </span>
                     </div>
@@ -932,8 +932,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Distorsión</span>
-                      <span className="font-mono tabular-nums text-cyan-400">
+                      <span className="text-neutral-300">Distorsión</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {Math.round(config.electricAura.distortion * 100)}%
                       </span>
                     </div>
@@ -959,8 +959,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Luz / Brillo</span>
-                      <span className="font-mono tabular-nums text-cyan-400">
+                      <span className="text-neutral-300">Luz / Brillo</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {Math.round(config.electricAura.light * 100)}%
                       </span>
                     </div>
@@ -986,8 +986,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Densidad Rayos</span>
-                      <span className="font-mono tabular-nums text-cyan-400">
+                      <span className="text-neutral-300">Densidad Rayos</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.electricAura.density}
                       </span>
                     </div>
@@ -1012,8 +1012,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Grosor Rayo</span>
-                      <span className="font-mono tabular-nums text-cyan-400">
+                      <span className="text-neutral-300">Grosor Rayo</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.electricAura.thickness.toFixed(1)}px
                       </span>
                     </div>
@@ -1039,8 +1039,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Variación</span>
-                      <span className="font-mono tabular-nums text-cyan-400">
+                      <span className="text-neutral-300">Variación</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         #{config.electricAura.seed}
                       </span>
                     </div>
@@ -1081,8 +1081,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       style={{ backgroundColor: hex }}
                       className={`w-7 h-7 rounded-full border-2 shrink-0 ${
                         config.innerGlow.color.toLowerCase() === hex
-                          ? 'border-blue-400 scale-110'
-                          : 'border-slate-700'
+                          ? 'border-neutral-400 scale-110'
+                          : 'border-neutral-700'
                       }`}
                     />
                   ))}
@@ -1095,14 +1095,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         innerGlow: { ...config.innerGlow, enabled: true, color: e.target.value },
                       })
                     }
-                    className="w-7 h-7 rounded-lg bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                    className="w-7 h-7 rounded-lg bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Alcance</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">Alcance</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.innerGlow.radius}px
                       </span>
                     </div>
@@ -1122,8 +1122,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">Intensidad</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {Math.round(config.innerGlow.intensity * 100)}%
                       </span>
                     </div>
@@ -1155,8 +1155,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Blur</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">Blur</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.dropShadow.blur}px
                       </span>
                     </div>
@@ -1176,8 +1176,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">X</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">X</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.dropShadow.offsetX}
                       </span>
                     </div>
@@ -1201,8 +1201,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Y</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">Y</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {config.dropShadow.offsetY}
                       </span>
                     </div>
@@ -1235,12 +1235,12 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         dropShadow: { ...config.dropShadow, enabled: true, color: e.target.value },
                       })
                     }
-                    className="w-8 h-8 rounded-lg bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                    className="w-8 h-8 rounded-lg bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                   />
                   <div className="flex-1">
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Opacidad</span>
-                      <span className="font-mono tabular-nums text-blue-400">
+                      <span className="text-neutral-300">Opacidad</span>
+                      <span className="font-mono tabular-nums text-neutral-300">
                         {Math.round(config.dropShadow.opacity * 100)}%
                       </span>
                     </div>
@@ -1282,8 +1282,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       style={{ backgroundColor: hex }}
                       className={`w-7 h-7 rounded-full border-2 shrink-0 ${
                         config.outline.color.toLowerCase() === hex
-                          ? 'border-blue-400 scale-110'
-                          : 'border-slate-700'
+                          ? 'border-neutral-400 scale-110'
+                          : 'border-neutral-700'
                       }`}
                     />
                   ))}
@@ -1296,13 +1296,13 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         outline: { ...config.outline, enabled: true, color: e.target.value },
                       })
                     }
-                    className="w-7 h-7 rounded-lg bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                    className="w-7 h-7 rounded-lg bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                   />
                 </div>
                 <div className="flex-1">
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Grosor</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="text-neutral-300">Grosor</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {config.outline.width}px
                     </span>
                   </div>
@@ -1327,8 +1327,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Radio Bloom</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="text-neutral-300">Radio Bloom</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {config.bloom.radius}px
                     </span>
                   </div>
@@ -1348,8 +1348,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Intensidad</span>
-                    <span className="font-mono tabular-nums text-blue-400">
+                    <span className="text-neutral-300">Intensidad</span>
+                    <span className="font-mono tabular-nums text-neutral-300">
                       {Math.round(config.bloom.intensity * 100)}%
                     </span>
                   </div>
@@ -1378,8 +1378,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'chromatic' && (
               <div>
                 <div className="flex justify-between text-[11px] mb-1">
-                  <span className="text-slate-300">Separación RGB</span>
-                  <span className="font-mono tabular-nums text-blue-400">
+                  <span className="text-neutral-300">Separación RGB</span>
+                  <span className="font-mono tabular-nums text-neutral-300">
                     {config.chromatic.shift}px
                   </span>
                 </div>
@@ -1402,8 +1402,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'blur' && (
               <div>
                 <div className="flex justify-between text-[11px] mb-1">
-                  <span className="text-slate-300">Desenfoque</span>
-                  <span className="font-mono tabular-nums text-blue-400">
+                  <span className="text-neutral-300">Desenfoque</span>
+                  <span className="font-mono tabular-nums text-neutral-300">
                     {config.blur.radius}px
                   </span>
                 </div>
@@ -1426,8 +1426,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'pixelate' && (
               <div>
                 <div className="flex justify-between text-[11px] mb-1">
-                  <span className="text-slate-300">Tamaño de píxel</span>
-                  <span className="font-mono tabular-nums text-blue-400">
+                  <span className="text-neutral-300">Tamaño de píxel</span>
+                  <span className="font-mono tabular-nums text-neutral-300">
                     {config.pixelate.size}px
                   </span>
                 </div>
@@ -1462,11 +1462,11 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         }
                         style={{ backgroundColor: hex }}
                         className={`w-6 h-6 rounded-full border-2 shrink-0 ${
-                          config.fireAura.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-slate-700'
+                          config.fireAura.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-neutral-700'
                         }`}
                       />
                     ))}
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Ext
                       <input
                         type="color"
@@ -1477,10 +1477,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             fireAura: { ...config.fireAura, enabled: true, color: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Núcleo
                       <input
                         type="color"
@@ -1491,7 +1491,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             fireAura: { ...config.fireAura, enabled: true, innerColor: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
                   </div>
@@ -1502,7 +1502,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         fireAura: { ...config.fireAura, enabled: true, seed: Math.floor(Math.random() * 999) + 1 },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Llamas
                   </button>
@@ -1510,8 +1510,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Altura</span>
-                      <span className="font-mono text-amber-400">{config.fireAura.height}px</span>
+                      <span className="text-neutral-300">Altura</span>
+                      <span className="font-mono text-neutral-300">{config.fireAura.height}px</span>
                     </div>
                     <input
                       type="range"
@@ -1529,8 +1529,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Turbulencia</span>
-                      <span className="font-mono text-amber-400">{Math.round(config.fireAura.turbulence * 100)}%</span>
+                      <span className="text-neutral-300">Turbulencia</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.fireAura.turbulence * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1549,8 +1549,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad</span>
-                      <span className="font-mono text-amber-400">{Math.round(config.fireAura.intensity * 100)}%</span>
+                      <span className="text-neutral-300">Intensidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.fireAura.intensity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1569,8 +1569,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Densidad</span>
-                      <span className="font-mono text-amber-400">{config.fireAura.density}</span>
+                      <span className="text-neutral-300">Densidad</span>
+                      <span className="font-mono text-neutral-300">{config.fireAura.density}</span>
                     </div>
                     <input
                       type="range"
@@ -1594,7 +1594,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 overflow-x-auto">
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Borde
                       <input
                         type="color"
@@ -1605,10 +1605,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             kaiokenAura: { ...config.kaiokenAura, enabled: true, outerColor: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Centro
                       <input
                         type="color"
@@ -1619,7 +1619,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             kaiokenAura: { ...config.kaiokenAura, enabled: true, innerColor: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
                   </div>
@@ -1634,7 +1634,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-rose-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Variar
                   </button>
@@ -1642,8 +1642,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Amplitud</span>
-                      <span className="font-mono text-rose-400">{config.kaiokenAura.spread}px</span>
+                      <span className="text-neutral-300">Amplitud</span>
+                      <span className="font-mono text-neutral-300">{config.kaiokenAura.spread}px</span>
                     </div>
                     <input
                       type="range"
@@ -1661,8 +1661,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Turbulencia</span>
-                      <span className="font-mono text-rose-400">{Math.round(config.kaiokenAura.turbulence * 100)}%</span>
+                      <span className="text-neutral-300">Turbulencia</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.kaiokenAura.turbulence * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1681,8 +1681,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad</span>
-                      <span className="font-mono text-rose-400">{Math.round(config.kaiokenAura.intensity * 100)}%</span>
+                      <span className="text-neutral-300">Intensidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.kaiokenAura.intensity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1701,8 +1701,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Partículas</span>
-                      <span className="font-mono text-rose-400">{config.kaiokenAura.particles}</span>
+                      <span className="text-neutral-300">Partículas</span>
+                      <span className="font-mono text-neutral-300">{config.kaiokenAura.particles}</span>
                     </div>
                     <input
                       type="range"
@@ -1737,11 +1737,11 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         }
                         style={{ backgroundColor: hex }}
                         className={`w-6 h-6 rounded-full border-2 shrink-0 ${
-                          config.roseFlameAura.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-slate-700'
+                          config.roseFlameAura.color.toLowerCase() === hex ? 'border-white scale-110' : 'border-neutral-700'
                         }`}
                       />
                     ))}
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Llama
                       <input
                         type="color"
@@ -1752,10 +1752,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             roseFlameAura: { ...config.roseFlameAura, enabled: true, color: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Humo
                       <input
                         type="color"
@@ -1766,7 +1766,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             roseFlameAura: { ...config.roseFlameAura, enabled: true, haloColor: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
                   </div>
@@ -1781,7 +1781,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-fuchsia-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[30px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Forma
                   </button>
@@ -1789,8 +1789,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Altura Llama</span>
-                      <span className="font-mono text-fuchsia-400">{config.roseFlameAura.height}px</span>
+                      <span className="text-neutral-300">Altura Llama</span>
+                      <span className="font-mono text-neutral-300">{config.roseFlameAura.height}px</span>
                     </div>
                     <input
                       type="range"
@@ -1808,8 +1808,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Vetas / Lenguas</span>
-                      <span className="font-mono text-fuchsia-400">{Math.round(config.roseFlameAura.detail * 100)}%</span>
+                      <span className="text-neutral-300">Vetas / Lenguas</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.roseFlameAura.detail * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1828,8 +1828,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad</span>
-                      <span className="font-mono text-fuchsia-400">{Math.round(config.roseFlameAura.intensity * 100)}%</span>
+                      <span className="text-neutral-300">Intensidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.roseFlameAura.intensity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1854,7 +1854,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 overflow-x-auto">
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Núcleo
                       <input
                         type="color"
@@ -1865,10 +1865,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, coreColor: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Plasma
                       <input
                         type="color"
@@ -1879,10 +1879,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, energyColor: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
-                    <label className="text-[10px] text-slate-400 flex items-center gap-1 shrink-0">
+                    <label className="text-[10px] text-neutral-400 flex items-center gap-1 shrink-0">
                       Nebulosa
                       <input
                         type="color"
@@ -1893,7 +1893,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                             ultraInstinctAura: { ...config.ultraInstinctAura, enabled: true, outerColor: e.target.value },
                           })
                         }
-                        className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                        className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                       />
                     </label>
                   </div>
@@ -1911,8 +1911,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       }
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[30px] border ${
                         config.ultraInstinctAura.darkSparks
-                          ? 'bg-slate-800 border-indigo-500/60 text-indigo-200'
-                          : 'bg-slate-900 border-slate-700 text-slate-400'
+                          ? 'bg-neutral-800 border-neutral-500/60 text-neutral-200'
+                          : 'bg-neutral-900 border-neutral-700 text-neutral-400'
                       }`}
                     >
                       Rayos Oscuros {config.ultraInstinctAura.darkSparks ? 'ON' : 'OFF'}
@@ -1928,7 +1928,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                           },
                         })
                       }
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 text-[11px] font-semibold flex items-center gap-1 min-h-[30px]"
+                      className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[30px]"
                     >
                       <RefreshCw className="w-3 h-3" /> Cosmos
                     </button>
@@ -1937,8 +1937,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Expansión</span>
-                      <span className="font-mono text-sky-400">{config.ultraInstinctAura.spread}px</span>
+                      <span className="text-neutral-300">Expansión</span>
+                      <span className="font-mono text-neutral-300">{config.ultraInstinctAura.spread}px</span>
                     </div>
                     <input
                       type="range"
@@ -1956,8 +1956,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad</span>
-                      <span className="font-mono text-sky-400">{Math.round(config.ultraInstinctAura.intensity * 100)}%</span>
+                      <span className="text-neutral-300">Intensidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.ultraInstinctAura.intensity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -1976,8 +1976,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Estrellas</span>
-                      <span className="font-mono text-sky-400">{config.ultraInstinctAura.particles}</span>
+                      <span className="text-neutral-300">Estrellas</span>
+                      <span className="font-mono text-neutral-300">{config.ultraInstinctAura.particles}</span>
                     </div>
                     <input
                       type="range"
@@ -2000,7 +2000,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'halftone' && (
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-300">Tinta puntos:</span>
+                  <span className="text-[11px] text-neutral-300">Tinta puntos:</span>
                   {['#0f172a', '#1e3a8a', '#be123c', '#047857', '#ffffff'].map((hex) => (
                     <button
                       key={hex}
@@ -2012,7 +2012,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       }
                       style={{ backgroundColor: hex }}
                       className={`w-6 h-6 rounded-full border-2 ${
-                        config.halftone.color.toLowerCase() === hex ? 'border-blue-400 scale-110' : 'border-slate-700'
+                        config.halftone.color.toLowerCase() === hex ? 'border-neutral-400 scale-110' : 'border-neutral-700'
                       }`}
                     />
                   ))}
@@ -2025,14 +2025,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         halftone: { ...config.halftone, enabled: true, color: e.target.value },
                       })
                     }
-                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                    className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                   />
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Punto</span>
-                      <span className="font-mono text-blue-400">{config.halftone.dotSize}px</span>
+                      <span className="text-neutral-300">Punto</span>
+                      <span className="font-mono text-neutral-300">{config.halftone.dotSize}px</span>
                     </div>
                     <input
                       type="range"
@@ -2050,8 +2050,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Ángulo</span>
-                      <span className="font-mono text-blue-400">{config.halftone.angle}°</span>
+                      <span className="text-neutral-300">Ángulo</span>
+                      <span className="font-mono text-neutral-300">{config.halftone.angle}°</span>
                     </div>
                     <input
                       type="range"
@@ -2069,8 +2069,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Contraste</span>
-                      <span className="font-mono text-blue-400">{config.halftone.contrast.toFixed(1)}</span>
+                      <span className="text-neutral-300">Contraste</span>
+                      <span className="font-mono text-neutral-300">{config.halftone.contrast.toFixed(1)}</span>
                     </div>
                     <input
                       type="range"
@@ -2089,8 +2089,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Mezcla</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.halftone.mix * 100)}%</span>
+                      <span className="text-neutral-300">Mezcla</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.halftone.mix * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2115,8 +2115,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Niveles</span>
-                    <span className="font-mono text-blue-400">{config.posterize.levels}</span>
+                    <span className="text-neutral-300">Niveles</span>
+                    <span className="font-mono text-neutral-300">{config.posterize.levels}</span>
                   </div>
                   <input
                     type="range"
@@ -2134,8 +2134,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Saturación</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.posterize.saturation * 100)}%</span>
+                    <span className="text-neutral-300">Saturación</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.posterize.saturation * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2154,8 +2154,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Contraste</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.posterize.contrast * 100)}%</span>
+                    <span className="text-neutral-300">Contraste</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.posterize.contrast * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2177,7 +2177,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
             {activeTab === 'duotone' && (
               <div className="flex flex-wrap items-center gap-3">
-                <label className="text-[11px] text-slate-300 flex items-center gap-1.5">
+                <label className="text-[11px] text-neutral-300 flex items-center gap-1.5">
                   Sombra
                   <input
                     type="color"
@@ -2188,10 +2188,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         duotone: { ...config.duotone, enabled: true, shadowColor: e.target.value },
                       })
                     }
-                    className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer"
+                    className="w-7 h-7 rounded bg-transparent border border-neutral-700 cursor-pointer"
                   />
                 </label>
-                <label className="text-[11px] text-slate-300 flex items-center gap-1.5">
+                <label className="text-[11px] text-neutral-300 flex items-center gap-1.5">
                   Luz
                   <input
                     type="color"
@@ -2202,13 +2202,13 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         duotone: { ...config.duotone, enabled: true, highlightColor: e.target.value },
                       })
                     }
-                    className="w-7 h-7 rounded bg-transparent border border-slate-700 cursor-pointer"
+                    className="w-7 h-7 rounded bg-transparent border border-neutral-700 cursor-pointer"
                   />
                 </label>
                 <div className="flex-1 min-w-[140px]">
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Intensidad</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.duotone.intensity * 100)}%</span>
+                    <span className="text-neutral-300">Intensidad</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.duotone.intensity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2238,7 +2238,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         glitchScan: { ...config.glitchScan, enabled: true, seed: Math.floor(Math.random() * 999) + 1 },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Nuevo Glitch
                   </button>
@@ -2246,8 +2246,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Fuerza</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.glitchScan.intensity * 100)}%</span>
+                      <span className="text-neutral-300">Fuerza</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.glitchScan.intensity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2266,8 +2266,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Cortes</span>
-                      <span className="font-mono text-blue-400">{config.glitchScan.sliceHeight}px</span>
+                      <span className="text-neutral-300">Cortes</span>
+                      <span className="font-mono text-neutral-300">{config.glitchScan.sliceHeight}px</span>
                     </div>
                     <input
                       type="range"
@@ -2285,8 +2285,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">RGB</span>
-                      <span className="font-mono text-blue-400">{config.glitchScan.rgbSplit}px</span>
+                      <span className="text-neutral-300">RGB</span>
+                      <span className="font-mono text-neutral-300">{config.glitchScan.rgbSplit}px</span>
                     </div>
                     <input
                       type="range"
@@ -2304,8 +2304,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Líneas</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.glitchScan.scanlines * 100)}%</span>
+                      <span className="text-neutral-300">Líneas</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.glitchScan.scanlines * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2330,8 +2330,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Ángulo</span>
-                    <span className="font-mono text-blue-400">{config.motionBlur.angle}°</span>
+                    <span className="text-neutral-300">Ángulo</span>
+                    <span className="font-mono text-neutral-300">{config.motionBlur.angle}°</span>
                   </div>
                   <input
                     type="range"
@@ -2349,8 +2349,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Distancia</span>
-                    <span className="font-mono text-blue-400">{config.motionBlur.distance}px</span>
+                    <span className="text-neutral-300">Distancia</span>
+                    <span className="font-mono text-neutral-300">{config.motionBlur.distance}px</span>
                   </div>
                   <input
                     type="range"
@@ -2368,8 +2368,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Muestras</span>
-                    <span className="font-mono text-blue-400">{config.motionBlur.samples}</span>
+                    <span className="text-neutral-300">Muestras</span>
+                    <span className="font-mono text-neutral-300">{config.motionBlur.samples}</span>
                   </div>
                   <input
                     type="range"
@@ -2392,8 +2392,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Intensidad</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.radialSpeed.intensity * 100)}%</span>
+                    <span className="text-neutral-300">Intensidad</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.radialSpeed.intensity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2412,8 +2412,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Alcance</span>
-                    <span className="font-mono text-blue-400">{config.radialSpeed.radius}px</span>
+                    <span className="text-neutral-300">Alcance</span>
+                    <span className="font-mono text-neutral-300">{config.radialSpeed.radius}px</span>
                   </div>
                   <input
                     type="range"
@@ -2431,8 +2431,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Centro X</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.radialSpeed.centerX * 100)}%</span>
+                    <span className="text-neutral-300">Centro X</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.radialSpeed.centerX * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2451,8 +2451,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Centro Y</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.radialSpeed.centerY * 100)}%</span>
+                    <span className="text-neutral-300">Centro Y</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.radialSpeed.centerY * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2476,8 +2476,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Profundidad</span>
-                    <span className="font-mono text-blue-400">{config.bevelEmboss.depth}px</span>
+                    <span className="text-neutral-300">Profundidad</span>
+                    <span className="font-mono text-neutral-300">{config.bevelEmboss.depth}px</span>
                   </div>
                   <input
                     type="range"
@@ -2495,8 +2495,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Ángulo Luz</span>
-                    <span className="font-mono text-blue-400">{config.bevelEmboss.angle}°</span>
+                    <span className="text-neutral-300">Ángulo Luz</span>
+                    <span className="font-mono text-neutral-300">{config.bevelEmboss.angle}°</span>
                   </div>
                   <input
                     type="range"
@@ -2514,8 +2514,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Brillo</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.bevelEmboss.highlightOpacity * 100)}%</span>
+                    <span className="text-neutral-300">Brillo</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.bevelEmboss.highlightOpacity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2534,8 +2534,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Sombra</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.bevelEmboss.shadowOpacity * 100)}%</span>
+                    <span className="text-neutral-300">Sombra</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.bevelEmboss.shadowOpacity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2558,7 +2558,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'sketchContour' && (
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-300">Tinta:</span>
+                  <span className="text-[11px] text-neutral-300">Tinta:</span>
                   {['#0f172a', '#1e293b', '#1e3a8a', '#7c2d12', '#ffffff'].map((hex) => (
                     <button
                       key={hex}
@@ -2570,7 +2570,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       }
                       style={{ backgroundColor: hex }}
                       className={`w-6 h-6 rounded-full border-2 ${
-                        config.sketchContour.inkColor.toLowerCase() === hex ? 'border-blue-400 scale-110' : 'border-slate-700'
+                        config.sketchContour.inkColor.toLowerCase() === hex ? 'border-neutral-400 scale-110' : 'border-neutral-700'
                       }`}
                     />
                   ))}
@@ -2583,14 +2583,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         sketchContour: { ...config.sketchContour, enabled: true, inkColor: e.target.value },
                       })
                     }
-                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                    className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                   />
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Umbral</span>
-                      <span className="font-mono text-blue-400">{config.sketchContour.threshold}</span>
+                      <span className="text-neutral-300">Umbral</span>
+                      <span className="font-mono text-neutral-300">{config.sketchContour.threshold}</span>
                     </div>
                     <input
                       type="range"
@@ -2608,8 +2608,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Fuerza Tinta</span>
-                      <span className="font-mono text-blue-400">{config.sketchContour.edgeStrength.toFixed(1)}</span>
+                      <span className="text-neutral-300">Fuerza Tinta</span>
+                      <span className="font-mono text-neutral-300">{config.sketchContour.edgeStrength.toFixed(1)}</span>
                     </div>
                     <input
                       type="range"
@@ -2628,8 +2628,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Papel</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.sketchContour.paperBlend * 100)}%</span>
+                      <span className="text-neutral-300">Papel</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.sketchContour.paperBlend * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2660,7 +2660,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         crtRetro: { ...config.crtRetro, enabled: true, seed: Math.floor(Math.random() * 999) + 1 },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Estática VHS
                   </button>
@@ -2668,8 +2668,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Scanlines</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.crtRetro.scanlineOpacity * 100)}%</span>
+                      <span className="text-neutral-300">Scanlines</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.crtRetro.scanlineOpacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2688,8 +2688,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Fósforo</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.crtRetro.phosphorGlow * 100)}%</span>
+                      <span className="text-neutral-300">Fósforo</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.crtRetro.phosphorGlow * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2708,8 +2708,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Ruido VHS</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.crtRetro.vhsNoise * 100)}%</span>
+                      <span className="text-neutral-300">Ruido VHS</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.crtRetro.vhsNoise * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2745,7 +2745,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         }
                         style={{ backgroundColor: hex }}
                         className={`w-6 h-6 rounded-full border-2 shrink-0 ${
-                          config.starSparkle.color.toLowerCase() === hex ? 'border-blue-400 scale-110' : 'border-slate-700'
+                          config.starSparkle.color.toLowerCase() === hex ? 'border-neutral-400 scale-110' : 'border-neutral-700'
                         }`}
                       />
                     ))}
@@ -2758,7 +2758,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                           starSparkle: { ...config.starSparkle, enabled: true, color: e.target.value },
                         })
                       }
-                      className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                      className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                     />
                   </div>
                   <button
@@ -2768,7 +2768,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         starSparkle: { ...config.starSparkle, enabled: true, seed: Math.floor(Math.random() * 999) + 1 },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-yellow-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold flex items-center gap-1 shrink-0 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Mover
                   </button>
@@ -2776,8 +2776,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Cantidad</span>
-                      <span className="font-mono text-yellow-300">{config.starSparkle.count}</span>
+                      <span className="text-neutral-300">Cantidad</span>
+                      <span className="font-mono text-neutral-300">{config.starSparkle.count}</span>
                     </div>
                     <input
                       type="range"
@@ -2795,8 +2795,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Tamaño</span>
-                      <span className="font-mono text-yellow-300">{config.starSparkle.size}px</span>
+                      <span className="text-neutral-300">Tamaño</span>
+                      <span className="font-mono text-neutral-300">{config.starSparkle.size}px</span>
                     </div>
                     <input
                       type="range"
@@ -2814,8 +2814,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Brillo</span>
-                      <span className="font-mono text-yellow-300">{Math.round(config.starSparkle.brightness * 100)}%</span>
+                      <span className="text-neutral-300">Brillo</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.starSparkle.brightness * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -2840,8 +2840,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Giro</span>
-                    <span className="font-mono text-blue-400">{config.vortexSwirl.angle}°</span>
+                    <span className="text-neutral-300">Giro</span>
+                    <span className="font-mono text-neutral-300">{config.vortexSwirl.angle}°</span>
                   </div>
                   <input
                     type="range"
@@ -2860,8 +2860,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Radio</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.vortexSwirl.radius * 100)}%</span>
+                    <span className="text-neutral-300">Radio</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.vortexSwirl.radius * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2880,8 +2880,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Centro X</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.vortexSwirl.centerX * 100)}%</span>
+                    <span className="text-neutral-300">Centro X</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.vortexSwirl.centerX * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2900,8 +2900,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Centro Y</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.vortexSwirl.centerY * 100)}%</span>
+                    <span className="text-neutral-300">Centro Y</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.vortexSwirl.centerY * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -2935,8 +2935,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       }
                       className={`flex-1 py-1.5 rounded-lg text-[11px] font-semibold min-h-[30px] ${
                         config.waveDistort.axis === ax
-                          ? 'bg-blue-600 text-white'
-                          : 'bg-slate-800 text-slate-300'
+                          ? 'bg-neutral-700 text-white'
+                          : 'bg-neutral-800 text-neutral-300'
                       }`}
                     >
                       {ax === 'horizontal' ? 'Horizontal' : ax === 'vertical' ? 'Vertical' : 'Ambos'}
@@ -2946,8 +2946,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Amplitud</span>
-                      <span className="font-mono text-blue-400">{config.waveDistort.amplitude}px</span>
+                      <span className="text-neutral-300">Amplitud</span>
+                      <span className="font-mono text-neutral-300">{config.waveDistort.amplitude}px</span>
                     </div>
                     <input
                       type="range"
@@ -2965,8 +2965,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Frecuencia</span>
-                      <span className="font-mono text-blue-400">{config.waveDistort.frequency}</span>
+                      <span className="text-neutral-300">Frecuencia</span>
+                      <span className="font-mono text-neutral-300">{config.waveDistort.frequency}</span>
                     </div>
                     <input
                       type="range"
@@ -2985,8 +2985,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Fase</span>
-                      <span className="font-mono text-blue-400">{config.waveDistort.phase}°</span>
+                      <span className="text-neutral-300">Fase</span>
+                      <span className="font-mono text-neutral-300">{config.waveDistort.phase}°</span>
                     </div>
                     <input
                       type="range"
@@ -3017,7 +3017,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         heatWave: { ...config.heatWave, enabled: true, seed: Math.floor(Math.random() * 999) + 1 },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-orange-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Variar Fuego
                   </button>
@@ -3025,8 +3025,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad Onda</span>
-                      <span className="font-mono text-blue-400">{config.heatWave.intensity}px</span>
+                      <span className="text-neutral-300">Intensidad Onda</span>
+                      <span className="font-mono text-neutral-300">{config.heatWave.intensity}px</span>
                     </div>
                     <input
                       type="range"
@@ -3044,8 +3044,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Frecuencia</span>
-                      <span className="font-mono text-blue-400">{config.heatWave.frequency}</span>
+                      <span className="text-neutral-300">Frecuencia</span>
+                      <span className="font-mono text-neutral-300">{config.heatWave.frequency}</span>
                     </div>
                     <input
                       type="range"
@@ -3065,8 +3065,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Turbulencia (Efecto Fuego / Haze)</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.heatWave.turbulence * 100)}%</span>
+                    <span className="text-neutral-300">Turbulencia (Efecto Fuego / Haze)</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.heatWave.turbulence * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -3096,7 +3096,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         frostedGlass: { ...config.frostedGlass, enabled: true, seed: Math.floor(Math.random() * 999) + 1 },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Grano
                   </button>
@@ -3104,8 +3104,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Dispersión</span>
-                      <span className="font-mono text-blue-400">{config.frostedGlass.amount}px</span>
+                      <span className="text-neutral-300">Dispersión</span>
+                      <span className="font-mono text-neutral-300">{config.frostedGlass.amount}px</span>
                     </div>
                     <input
                       type="range"
@@ -3123,8 +3123,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Tamaño Cristal</span>
-                      <span className="font-mono text-blue-400">{config.frostedGlass.scale}px</span>
+                      <span className="text-neutral-300">Tamaño Cristal</span>
+                      <span className="font-mono text-neutral-300">{config.frostedGlass.scale}px</span>
                     </div>
                     <input
                       type="range"
@@ -3147,7 +3147,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'gradientOverlay' && (
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-[11px] text-slate-300 flex items-center gap-1">
+                  <label className="text-[11px] text-neutral-300 flex items-center gap-1">
                     Color A
                     <input
                       type="color"
@@ -3158,10 +3158,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                           gradientOverlay: { ...config.gradientOverlay, enabled: true, startColor: e.target.value },
                         })
                       }
-                      className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                     />
                   </label>
-                  <label className="text-[11px] text-slate-300 flex items-center gap-1">
+                  <label className="text-[11px] text-neutral-300 flex items-center gap-1">
                     Color B
                     <input
                       type="color"
@@ -3172,7 +3172,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                           gradientOverlay: { ...config.gradientOverlay, enabled: true, endColor: e.target.value },
                         })
                       }
-                      className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                     />
                   </label>
                   <div className="flex items-center gap-1 ml-auto">
@@ -3187,8 +3187,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         }
                         className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${
                           config.gradientOverlay.blendMode === bm
-                            ? 'bg-blue-600 text-white'
-                            : 'bg-slate-800 text-slate-300'
+                            ? 'bg-neutral-700 text-white'
+                            : 'bg-neutral-800 text-neutral-300'
                         }`}
                       >
                         {bm === 'source-atop' ? 'Normal' : bm === 'multiply' ? 'Mult.' : bm === 'screen' ? 'Trama' : 'Superp.'}
@@ -3199,8 +3199,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Ángulo</span>
-                      <span className="font-mono text-blue-400">{config.gradientOverlay.angle}°</span>
+                      <span className="text-neutral-300">Ángulo</span>
+                      <span className="font-mono text-neutral-300">{config.gradientOverlay.angle}°</span>
                     </div>
                     <input
                       type="range"
@@ -3219,8 +3219,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Opacidad</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.gradientOverlay.opacity * 100)}%</span>
+                      <span className="text-neutral-300">Opacidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.gradientOverlay.opacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3255,7 +3255,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Semilla Glitch
                   </button>
@@ -3263,8 +3263,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Intensidad</span>
-                      <span className="font-mono text-blue-400">
+                      <span className="text-neutral-300">Intensidad</span>
+                      <span className="font-mono text-neutral-300">
                         {Math.round(config.glitchRgbBlocks.intensity * 100)}%
                       </span>
                     </div>
@@ -3285,8 +3285,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Tamaño Bloque</span>
-                      <span className="font-mono text-blue-400">{config.glitchRgbBlocks.blockSize}px</span>
+                      <span className="text-neutral-300">Tamaño Bloque</span>
+                      <span className="font-mono text-neutral-300">{config.glitchRgbBlocks.blockSize}px</span>
                     </div>
                     <input
                       type="range"
@@ -3310,8 +3310,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Separación</span>
-                    <span className="font-mono text-blue-400">{config.prismRefraction.spread}px</span>
+                    <span className="text-neutral-300">Separación</span>
+                    <span className="font-mono text-neutral-300">{config.prismRefraction.spread}px</span>
                   </div>
                   <input
                     type="range"
@@ -3329,8 +3329,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Ángulo</span>
-                    <span className="font-mono text-blue-400">{config.prismRefraction.angle}°</span>
+                    <span className="text-neutral-300">Ángulo</span>
+                    <span className="font-mono text-neutral-300">{config.prismRefraction.angle}°</span>
                   </div>
                   <input
                     type="range"
@@ -3349,8 +3349,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Opacidad</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.prismRefraction.opacity * 100)}%</span>
+                    <span className="text-neutral-300">Opacidad</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.prismRefraction.opacity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -3384,7 +3384,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       }
                       style={{ backgroundColor: hex }}
                       className={`w-6 h-6 rounded-full border-2 shrink-0 ${
-                        config.mirrorEcho.tintColor.toLowerCase() === hex ? 'border-blue-400 scale-110' : 'border-slate-700'
+                        config.mirrorEcho.tintColor.toLowerCase() === hex ? 'border-neutral-400 scale-110' : 'border-neutral-700'
                       }`}
                     />
                   ))}
@@ -3397,14 +3397,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         mirrorEcho: { ...config.mirrorEcho, enabled: true, tintColor: e.target.value },
                       })
                     }
-                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                    className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                   />
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Copias</span>
-                      <span className="font-mono text-blue-400">{config.mirrorEcho.copies}</span>
+                      <span className="text-neutral-300">Copias</span>
+                      <span className="font-mono text-neutral-300">{config.mirrorEcho.copies}</span>
                     </div>
                     <input
                       type="range"
@@ -3422,8 +3422,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Desplaz. X</span>
-                      <span className="font-mono text-blue-400">{config.mirrorEcho.offsetX}px</span>
+                      <span className="text-neutral-300">Desplaz. X</span>
+                      <span className="font-mono text-neutral-300">{config.mirrorEcho.offsetX}px</span>
                     </div>
                     <input
                       type="range"
@@ -3441,8 +3441,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Desplaz. Y</span>
-                      <span className="font-mono text-blue-400">{config.mirrorEcho.offsetY}px</span>
+                      <span className="text-neutral-300">Desplaz. Y</span>
+                      <span className="font-mono text-neutral-300">{config.mirrorEcho.offsetY}px</span>
                     </div>
                     <input
                       type="range"
@@ -3460,8 +3460,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Opacidad</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.mirrorEcho.opacity * 100)}%</span>
+                      <span className="text-neutral-300">Opacidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.mirrorEcho.opacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3496,7 +3496,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       }
                       style={{ backgroundColor: hex }}
                       className={`w-6 h-6 rounded-full border-2 shrink-0 ${
-                        config.neonEdgeTrace.color.toLowerCase() === hex ? 'border-blue-400 scale-110' : 'border-slate-700'
+                        config.neonEdgeTrace.color.toLowerCase() === hex ? 'border-neutral-400 scale-110' : 'border-neutral-700'
                       }`}
                     />
                   ))}
@@ -3509,14 +3509,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         neonEdgeTrace: { ...config.neonEdgeTrace, enabled: true, color: e.target.value },
                       })
                     }
-                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer shrink-0"
+                    className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer shrink-0"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Grosor Borde</span>
-                      <span className="font-mono text-blue-400">{config.neonEdgeTrace.thickness}px</span>
+                      <span className="text-neutral-300">Grosor Borde</span>
+                      <span className="font-mono text-neutral-300">{config.neonEdgeTrace.thickness}px</span>
                     </div>
                     <input
                       type="range"
@@ -3534,8 +3534,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Brillo Neón</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.neonEdgeTrace.glow * 100)}%</span>
+                      <span className="text-neutral-300">Brillo Neón</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.neonEdgeTrace.glow * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3559,7 +3559,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'vignetteDramatic' && (
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-300">Tinte:</span>
+                  <span className="text-[11px] text-neutral-300">Tinte:</span>
                   <input
                     type="color"
                     value={config.vignetteDramatic.color}
@@ -3569,14 +3569,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         vignetteDramatic: { ...config.vignetteDramatic, enabled: true, color: e.target.value },
                       })
                     }
-                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                    className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Oscuridad</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.vignetteDramatic.intensity * 100)}%</span>
+                      <span className="text-neutral-300">Oscuridad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.vignetteDramatic.intensity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3595,8 +3595,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Apertura</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.vignetteDramatic.radius * 100)}%</span>
+                      <span className="text-neutral-300">Apertura</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.vignetteDramatic.radius * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3631,7 +3631,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Nuevo Grano
                   </button>
@@ -3639,8 +3639,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Cantidad Grano</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.filmGrainCinema.amount * 100)}%</span>
+                      <span className="text-neutral-300">Cantidad Grano</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.filmGrainCinema.amount * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3659,8 +3659,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Calidez 35mm</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.filmGrainCinema.warmth * 100)}%</span>
+                      <span className="text-neutral-300">Calidez 35mm</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.filmGrainCinema.warmth * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3685,8 +3685,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Sepia</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.sepiaVintage.intensity * 100)}%</span>
+                    <span className="text-neutral-300">Sepia</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.sepiaVintage.intensity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -3705,8 +3705,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Deslavado Retro</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.sepiaVintage.fade * 100)}%</span>
+                    <span className="text-neutral-300">Deslavado Retro</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.sepiaVintage.fade * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -3730,8 +3730,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Intensidad</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.thermalVision.intensity * 100)}%</span>
+                    <span className="text-neutral-300">Intensidad</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.thermalVision.intensity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -3750,8 +3750,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Desfase Espectro</span>
-                    <span className="font-mono text-blue-400">{config.thermalVision.shift}°</span>
+                    <span className="text-neutral-300">Desfase Espectro</span>
+                    <span className="font-mono text-neutral-300">{config.thermalVision.shift}°</span>
                   </div>
                   <input
                     type="range"
@@ -3775,8 +3775,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Inversión</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.negativeInvert.intensity * 100)}%</span>
+                    <span className="text-neutral-300">Inversión</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.negativeInvert.intensity * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -3795,8 +3795,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Solarización</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.negativeInvert.solarize * 100)}%</span>
+                    <span className="text-neutral-300">Solarización</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.negativeInvert.solarize * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -3820,7 +3820,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-slate-300">Color:</span>
+                    <span className="text-[11px] text-neutral-300">Color:</span>
                     <input
                       type="color"
                       value={config.rainStreaks.color}
@@ -3830,7 +3830,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                           rainStreaks: { ...config.rainStreaks, enabled: true, color: e.target.value },
                         })
                       }
-                      className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                      className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                     />
                   </div>
                   <button
@@ -3844,7 +3844,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Variar Gotas
                   </button>
@@ -3852,8 +3852,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Gotas</span>
-                      <span className="font-mono text-blue-400">{config.rainStreaks.count}</span>
+                      <span className="text-neutral-300">Gotas</span>
+                      <span className="font-mono text-neutral-300">{config.rainStreaks.count}</span>
                     </div>
                     <input
                       type="range"
@@ -3871,8 +3871,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Viento</span>
-                      <span className="font-mono text-blue-400">{config.rainStreaks.angle}°</span>
+                      <span className="text-neutral-300">Viento</span>
+                      <span className="font-mono text-neutral-300">{config.rainStreaks.angle}°</span>
                     </div>
                     <input
                       type="range"
@@ -3890,8 +3890,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Opacidad</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.rainStreaks.opacity * 100)}%</span>
+                      <span className="text-neutral-300">Opacidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.rainStreaks.opacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3926,7 +3926,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Variar Copos
                   </button>
@@ -3934,8 +3934,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Copos</span>
-                      <span className="font-mono text-blue-400">{config.snowfallSoft.count}</span>
+                      <span className="text-neutral-300">Copos</span>
+                      <span className="font-mono text-neutral-300">{config.snowfallSoft.count}</span>
                     </div>
                     <input
                       type="range"
@@ -3953,8 +3953,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Tamaño</span>
-                      <span className="font-mono text-blue-400">{config.snowfallSoft.size}px</span>
+                      <span className="text-neutral-300">Tamaño</span>
+                      <span className="font-mono text-neutral-300">{config.snowfallSoft.size}px</span>
                     </div>
                     <input
                       type="range"
@@ -3972,8 +3972,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Opacidad</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.snowfallSoft.opacity * 100)}%</span>
+                      <span className="text-neutral-300">Opacidad</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.snowfallSoft.opacity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -3997,7 +3997,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             {activeTab === 'godRays' && (
               <div className="space-y-2.5">
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-300">Color Luz:</span>
+                  <span className="text-[11px] text-neutral-300">Color Luz:</span>
                   <input
                     type="color"
                     value={config.godRays.color}
@@ -4007,14 +4007,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         godRays: { ...config.godRays, enabled: true, color: e.target.value },
                       })
                     }
-                    className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                    className="w-6 h-6 rounded bg-transparent border border-neutral-700 cursor-pointer"
                   />
                 </div>
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Brillo</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.godRays.intensity * 100)}%</span>
+                      <span className="text-neutral-300">Brillo</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.godRays.intensity * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -4033,8 +4033,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Ángulo</span>
-                      <span className="font-mono text-blue-400">{config.godRays.angle}°</span>
+                      <span className="text-neutral-300">Ángulo</span>
+                      <span className="font-mono text-neutral-300">{config.godRays.angle}°</span>
                     </div>
                     <input
                       type="range"
@@ -4053,8 +4053,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Amplitud</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.godRays.spread * 100)}%</span>
+                      <span className="text-neutral-300">Amplitud</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.godRays.spread * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -4089,7 +4089,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         },
                       })
                     }
-                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1 min-h-[28px]"
                   >
                     <RefreshCw className="w-3 h-3" /> Variar Mancha
                   </button>
@@ -4097,8 +4097,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Sangrado</span>
-                      <span className="font-mono text-blue-400">{config.watercolorEdge.bleed}px</span>
+                      <span className="text-neutral-300">Sangrado</span>
+                      <span className="font-mono text-neutral-300">{config.watercolorEdge.bleed}px</span>
                     </div>
                     <input
                       type="range"
@@ -4116,8 +4116,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] mb-1">
-                      <span className="text-slate-300">Pigmento Borde</span>
-                      <span className="font-mono text-blue-400">{Math.round(config.watercolorEdge.darkness * 100)}%</span>
+                      <span className="text-neutral-300">Pigmento Borde</span>
+                      <span className="font-mono text-neutral-300">{Math.round(config.watercolorEdge.darkness * 100)}%</span>
                     </div>
                     <input
                       type="range"
@@ -4142,8 +4142,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Brillo Metal</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.goldFoil.shine * 100)}%</span>
+                    <span className="text-neutral-300">Brillo Metal</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.goldFoil.shine * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -4162,8 +4162,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Contraste</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.goldFoil.contrast * 100)}%</span>
+                    <span className="text-neutral-300">Contraste</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.goldFoil.contrast * 100)}%</span>
                   </div>
                   <input
                     type="range"
@@ -4182,8 +4182,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Tono Metal</span>
-                    <span className="font-mono text-blue-400">{config.goldFoil.hue}°</span>
+                    <span className="text-neutral-300">Tono Metal</span>
+                    <span className="font-mono text-neutral-300">{config.goldFoil.hue}°</span>
                   </div>
                   <input
                     type="range"
@@ -4207,8 +4207,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Facetas</span>
-                    <span className="font-mono text-blue-400">{config.kaleidoMirror.segments}</span>
+                    <span className="text-neutral-300">Facetas</span>
+                    <span className="font-mono text-neutral-300">{config.kaleidoMirror.segments}</span>
                   </div>
                   <input
                     type="range"
@@ -4227,8 +4227,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Rotación</span>
-                    <span className="font-mono text-blue-400">{config.kaleidoMirror.rotation}°</span>
+                    <span className="text-neutral-300">Rotación</span>
+                    <span className="font-mono text-neutral-300">{config.kaleidoMirror.rotation}°</span>
                   </div>
                   <input
                     type="range"
@@ -4247,8 +4247,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-300">Mezcla</span>
-                    <span className="font-mono text-blue-400">{Math.round(config.kaleidoMirror.mix * 100)}%</span>
+                    <span className="text-neutral-300">Mezcla</span>
+                    <span className="font-mono text-neutral-300">{Math.round(config.kaleidoMirror.mix * 100)}%</span>
                   </div>
                   <input
                     type="range"

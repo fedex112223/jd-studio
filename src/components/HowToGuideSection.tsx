@@ -104,19 +104,19 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
   return (
     <section id="como-usar-guia" className="space-y-6">
       {/* Section Heading with Gear Symbol */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-slate-800/80 pb-5">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-neutral-800/80 pb-5">
         <div className="flex items-start gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-blue-600/15 border border-blue-500/35 text-blue-400 flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-neutral-800/15 border border-neutral-500/35 text-neutral-300 flex items-center justify-center shrink-0">
             <Settings className="w-6 h-6 animate-[spin_14s_linear_infinite]" aria-hidden="true" />
           </div>
           <div className="space-y-1">
-            <div className="text-xs font-medium text-blue-400">
+            <div className="text-xs font-medium text-neutral-300">
               Guía interactiva del estudio · {toolsCount} herramientas · {effectsCount} efectos en vivo
             </div>
             <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight text-balance">
               Cómo usar herramientas y efectos
             </h2>
-            <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
+            <p className="text-sm text-neutral-400 max-w-2xl leading-relaxed">
               Explora cada bloque visual para entender cómo dibujar, articular personajes, animar fotogramas y activar efectos en bucle en tiempo real.
             </p>
           </div>
@@ -125,10 +125,10 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
         <button
           type="button"
           onClick={onOpenCreator}
-          className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap shrink-0"
+          className="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap shrink-0"
         >
           Probar en nuevo lienzo
-          <ArrowRight className="w-4 h-4 text-blue-400" />
+          <ArrowRight className="w-4 h-4 text-neutral-300" />
         </button>
       </div>
 
@@ -144,11 +144,11 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
               key={block.id}
               type="button"
               onClick={() => handleSelectSpotlightCategory(block.filterCategory)}
-              className={`group text-left bg-slate-900 border border-slate-800 hover:border-blue-500/60 rounded-2xl overflow-hidden transition-all flex flex-col justify-between ${
+              className={`group text-left bg-neutral-900 border border-neutral-800 hover:border-neutral-500/60 rounded-2xl overflow-hidden transition-all flex flex-col justify-between ${
                 isWide ? 'lg:col-span-2' : 'lg:col-span-1'
               }`}
             >
-              <div className="relative h-48 sm:h-52 w-full bg-slate-950 overflow-hidden">
+              <div className="relative h-48 sm:h-52 w-full bg-neutral-950 overflow-hidden">
                 {!imgFailed ? (
                   <img
                     src={imgSrc}
@@ -163,17 +163,17 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
                   />
                 ) : (
-                  <div className="w-full h-full bg-gradient-to-br from-slate-900 via-blue-950/40 to-slate-950 flex flex-col items-center justify-center gap-2 p-4">
-                    <Settings className="w-8 h-8 text-blue-400" />
-                    <span className="text-xs font-medium text-slate-300">{block.title}</span>
+                  <div className="w-full h-full bg-gradient-to-br from-neutral-900 via-neutral-800/40 to-neutral-950 flex flex-col items-center justify-center gap-2 p-4">
+                    <Settings className="w-8 h-8 text-neutral-300" />
+                    <span className="text-xs font-medium text-neutral-300">{block.title}</span>
                   </div>
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/20 to-transparent pointer-events-none" />
+                <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-neutral-950/20 to-transparent pointer-events-none" />
                 <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-blue-300">
+                  <span className="text-xs font-semibold text-neutral-300">
                     {block.indexLabel}
                   </span>
-                  <span className="text-xs font-medium text-slate-200 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
+                  <span className="text-xs font-medium text-neutral-200 flex items-center gap-1 group-hover:translate-x-0.5 transition-transform whitespace-nowrap">
                     Ver guía
                     <ArrowRight className="w-3.5 h-3.5" />
                   </span>
@@ -182,18 +182,18 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
 
               <div className="p-5 space-y-2.5 flex-1 flex flex-col justify-between">
                 <div className="space-y-1.5">
-                  <div className="text-xs text-slate-400">{block.subtitle}</div>
+                  <div className="text-xs text-neutral-400">{block.subtitle}</div>
                   <h3 className="text-base font-bold text-white leading-snug">{block.title}</h3>
-                  <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-neutral-400 leading-relaxed">
                     {block.description}
                   </p>
                 </div>
 
-                <div className="pt-2 border-t border-slate-800/80 text-xs text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <div className="pt-2 border-t border-neutral-800/80 text-xs text-neutral-300 flex flex-wrap items-center gap-x-2 gap-y-1">
                   {block.highlights.map((h, i) => (
                     <React.Fragment key={h}>
                       {i > 0 && (
-                        <span className="text-slate-600" aria-hidden="true">
+                        <span className="text-neutral-600" aria-hidden="true">
                           ·
                         </span>
                       )}
@@ -210,7 +210,7 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
       {/* Interactive Encyclopedia Toolbar */}
       <div
         id="guide-catalog-grid"
-        className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4"
+        className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 sm:p-5 space-y-4"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
@@ -223,8 +223,8 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
                   onClick={() => setSelectedCategory(tab.id)}
                   className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[40px] ${
                     active
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-950 border border-slate-800 text-slate-400 hover:text-white'
+                      ? 'bg-neutral-700 text-white'
+                      : 'bg-neutral-950 border border-neutral-800 text-neutral-400 hover:text-white'
                   }`}
                 >
                   {tab.label}
@@ -234,19 +234,19 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
           </div>
 
           <div className="relative w-full lg:w-72 shrink-0">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar herramienta o efecto..."
-              className="w-full pl-10 pr-9 py-2.5 bg-slate-950 border border-slate-800 focus:border-blue-500 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 outline-none min-h-[42px]"
+              className="w-full pl-10 pr-9 py-2.5 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 outline-none min-h-[42px]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-1"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
                 aria-label="Limpiar búsqueda"
               >
                 <X className="w-4 h-4" />
@@ -257,8 +257,8 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
 
         {/* Explanatory Cards Grid */}
         {visibleItems.length === 0 ? (
-          <div className="py-10 text-center space-y-2 bg-slate-950 border border-slate-800 rounded-2xl">
-            <p className="text-sm text-slate-300">
+          <div className="py-10 text-center space-y-2 bg-neutral-950 border border-neutral-800 rounded-2xl">
+            <p className="text-sm text-neutral-300">
               No encontramos ninguna herramienta o efecto con "{searchQuery}".
             </p>
             <button
@@ -267,7 +267,7 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
                 setSearchQuery('');
                 setSelectedCategory('all');
               }}
-              className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold rounded-xl min-h-[40px]"
+              className="px-4 py-2 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl min-h-[40px]"
             >
               Mostrar todo el catálogo
             </button>
@@ -279,40 +279,40 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
                 key={`${item.kind}-${item.id}`}
                 type="button"
                 onClick={() => setSelectedItem(item)}
-                className="group text-left bg-slate-950 border border-slate-800 hover:border-blue-500/60 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-all"
+                className="group text-left bg-neutral-950 border border-neutral-800 hover:border-neutral-500/60 rounded-2xl p-4 flex flex-col justify-between gap-3 transition-all"
               >
                 <div className="space-y-3">
                   <GuideVisualPreview id={item.id} kind={item.kind} name={item.name} />
 
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                    <div className="flex items-center justify-between gap-2 text-xs text-neutral-400">
                       <span>
                         {item.kind === 'tool' ? 'Herramienta' : 'Efecto'} · {item.categoryLabel}
                       </span>
                       {item.loopSupport && (
-                        <span className="text-amber-400 flex items-center gap-1 shrink-0">
+                        <span className="text-neutral-300 flex items-center gap-1 shrink-0">
                           <InfinityIcon className="w-3.5 h-3.5" aria-hidden="true" />
                           Bucle
                         </span>
                       )}
                     </div>
 
-                    <h3 className="text-sm sm:text-base font-bold text-white group-hover:text-blue-300 transition-colors">
+                    <h3 className="text-sm sm:text-base font-bold text-white group-hover:text-neutral-300 transition-colors">
                       {item.name}
                     </h3>
 
-                    <p className="text-xs text-slate-300 leading-relaxed">{item.summary}</p>
+                    <p className="text-xs text-neutral-300 leading-relaxed">{item.summary}</p>
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-slate-800/80 space-y-1.5">
-                  <div className="text-xs text-slate-400 leading-relaxed">
-                    <span className="font-semibold text-slate-200">Cómo funciona: </span>
+                <div className="pt-3 border-t border-neutral-800/80 space-y-1.5">
+                  <div className="text-xs text-neutral-400 leading-relaxed">
+                    <span className="font-semibold text-neutral-200">Cómo funciona: </span>
                     {item.howToUse}
                   </div>
-                  <div className="text-[11px] text-blue-400 font-medium flex items-center justify-between pt-1">
+                  <div className="text-[11px] text-neutral-300 font-medium flex items-center justify-between pt-1">
                     <span className="truncate pr-2">Tip: {item.tip}</span>
-                    <span className="shrink-0 text-slate-400 group-hover:text-white">Ver más</span>
+                    <span className="shrink-0 text-neutral-400 group-hover:text-white">Ver más</span>
                   </div>
                 </div>
               </button>
@@ -322,14 +322,14 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
 
         {/* Expand / Collapse all items when browsing 'Todo' without search */}
         {selectedCategory === 'all' && !searchQuery.trim() && filteredItems.length > 12 && (
-          <div className="flex items-center justify-between pt-2 border-t border-slate-800/80">
-            <span className="text-xs text-slate-400 tabular-nums">
+          <div className="flex items-center justify-between pt-2 border-t border-neutral-800/80">
+            <span className="text-xs text-neutral-400 tabular-nums">
               Mostrando {visibleItems.length} de {filteredItems.length} herramientas y efectos
             </span>
             <button
               type="button"
               onClick={() => setShowAllItems((prev) => !prev)}
-              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-xl transition-colors min-h-[42px] whitespace-nowrap"
+              className="px-4 py-2.5 bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl transition-colors min-h-[42px] whitespace-nowrap"
             >
               {showAllItems
                 ? 'Mostrar vista resumida (12)'
@@ -346,12 +346,12 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
           onClick={() => setSelectedItem(null)}
         >
           <div
-            className="bg-slate-900 border border-slate-800 rounded-t-3xl md:rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            className="bg-neutral-900 border border-neutral-800 rounded-t-3xl md:rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 shrink-0">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-neutral-800 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-blue-600/20 text-blue-400 flex items-center justify-center shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-neutral-800/20 text-neutral-300 flex items-center justify-center shrink-0">
                   {selectedItem.kind === 'tool' ? (
                     <Wrench className="w-4 h-4" />
                   ) : (
@@ -359,7 +359,7 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs text-slate-400 truncate">
+                  <div className="text-xs text-neutral-400 truncate">
                     {selectedItem.kind === 'tool' ? 'Herramienta del engranaje' : 'Efecto de capa'} ·{' '}
                     {selectedItem.categoryLabel}
                   </div>
@@ -369,7 +369,7 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
               <button
                 type="button"
                 onClick={() => setSelectedItem(null)}
-                className="w-10 h-10 rounded-full bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-300 shrink-0"
+                className="w-10 h-10 rounded-full bg-neutral-800 hover:bg-neutral-700 flex items-center justify-center text-neutral-300 shrink-0"
                 aria-label="Cerrar ficha"
               >
                 <X className="w-5 h-5" />
@@ -386,37 +386,37 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
 
               <div className="space-y-3">
                 <div>
-                  <h4 className="text-xs font-semibold text-slate-400 mb-1">Qué hace</h4>
-                  <p className="text-sm text-slate-200 leading-relaxed">{selectedItem.summary}</p>
+                  <h4 className="text-xs font-semibold text-neutral-400 mb-1">Qué hace</h4>
+                  <p className="text-sm text-neutral-200 leading-relaxed">{selectedItem.summary}</p>
                 </div>
 
-                <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2">
-                  <div className="text-xs font-semibold text-blue-300 flex items-center gap-1.5">
+                <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2">
+                  <div className="text-xs font-semibold text-neutral-300 flex items-center gap-1.5">
                     <Settings className="w-3.5 h-3.5" />
                     Cómo usarlo paso a paso
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
                     {selectedItem.howToUse}
                   </p>
                 </div>
 
-                <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-1.5">
-                  <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-1.5">
+                  <div className="text-xs font-semibold text-neutral-300 flex items-center gap-1.5">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Consejo de estudio
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
                     {selectedItem.tip}
                   </p>
                 </div>
 
                 {selectedItem.loopSupport && (
-                  <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-1">
-                    <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
+                  <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-1">
+                    <div className="text-xs font-semibold text-neutral-300 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5" />
                       Modo Bucle en Vivo compatible
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed">
+                    <p className="text-xs text-neutral-300 leading-relaxed">
                       Colócalo en una capa propia, activa el botón Bucle y usa Mover Objeto para desplazarlo detrás de cualquier personaje sin perder fluidez.
                     </p>
                   </div>
@@ -424,14 +424,14 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-800 bg-slate-900 flex items-center gap-2.5 shrink-0">
+            <div className="p-4 border-t border-neutral-800 bg-neutral-900 flex items-center gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setSelectedItem(null);
                   onOpenCreator();
                 }}
-                className="flex-1 py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 min-h-[44px]"
+                className="flex-1 py-3 px-4 bg-neutral-700 hover:bg-neutral-700 text-white text-xs sm:text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 min-h-[44px]"
               >
                 Abrir estudio y probar
                 <ArrowRight className="w-4 h-4" />
