@@ -1862,3 +1862,658 @@ export function flipLayerInverse(
 
   return makeBitmapElement(layerId, 'flipinv', out);
 }
+
+function getLayerBBox(elements: CanvasElement[], width: number, height: number, layerId: string) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const pushPt = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  };
+
+  for (const el of elements) {
+    if (el.layerId !== layerId) continue;
+    if (el.type === 'circle' || el.type === 'star') {
+      const r = Math.max(4, el.radius || 20);
+      pushPt(el.x - r, el.y - r);
+      pushPt(el.x + r, el.y + r);
+    } else if (el.type === 'rect' || el.type === 'bitmap' || el.type === 'fill') {
+      const ew = el.width ?? width;
+      const eh = el.height ?? height;
+      pushPt(el.x, el.y);
+      pushPt(el.x + ew, el.y + eh);
+    } else if (el.type === 'line') {
+      pushPt(el.x, el.y);
+      pushPt(el.endX ?? el.x, el.endY ?? el.y);
+    } else if (Array.isArray(el.points) && el.points.length > 0) {
+      for (const p of el.points) pushPt(p.x, p.y);
+    } else {
+      pushPt(el.x, el.y);
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
+    return null;
+  }
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    cx: (minX + maxX) / 2,
+    cy: (minY + maxY) / 2,
+    w: Math.max(1, maxX - minX),
+    h: Math.max(1, maxY - minY),
+  };
+}
+
+function transformElementPoints(
+  el: CanvasElement,
+  fn: (x: number, y: number) => { x: number; y: number },
+  scaleMagnitude = 1
+): CanvasElement {
+  const next: CanvasElement = { ...el };
+  const p = fn(el.x, el.y);
+  next.x = p.x;
+  next.y = p.y;
+
+  if (el.type === 'line' && el.endX !== undefined && el.endY !== undefined) {
+    const ep = fn(el.endX, el.endY);
+    next.endX = ep.x;
+    next.endY = ep.y;
+  }
+  if (el.type === 'rect' && el.width !== undefined && el.height !== undefined) {
+    const p2 = fn(el.x + el.width, el.y + el.height);
+    next.x = Math.min(p.x, p2.x);
+    next.y = Math.min(p.y, p2.y);
+    next.width = Math.max(2, Math.abs(p2.x - p.x));
+    next.height = Math.max(2, Math.abs(p2.y - p.y));
+  }
+  if ((el.type === 'circle' || el.type === 'star') && el.radius !== undefined) {
+    next.radius = Math.max(2, el.radius * scaleMagnitude);
+  }
+  if (Array.isArray(el.points)) {
+    next.points = el.points.map((pt) => fn(pt.x, pt.y));
+  }
+  return next;
+}
+
+export function flipLayerAroundBBox(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[],
+  axis: 'horizontal' | 'vertical'
+): CanvasElement[] {
+  const layerEls = elements.filter((e) => e.layerId === layerId);
+  if (layerEls.length === 0) return elements;
+  const hasBitmap = layerEls.some((e) => e.type === 'bitmap' || e.type === 'fill' || e.type === 'erase-mask');
+  if (hasBitmap) {
+    const flippedBitmap = flipLayerInverse(width, height, layerId, elements, axis);
+    return [...elements.filter((e) => e.layerId !== layerId), flippedBitmap];
+  }
+  const bbox = getLayerBBox(elements, width, height, layerId);
+  if (!bbox) return elements;
+  return elements.map((el) => {
+    if (el.layerId !== layerId) return el;
+    return transformElementPoints(el, (x, y) => ({
+      x: axis === 'horizontal' ? bbox.cx * 2 - x : x,
+      y: axis === 'vertical' ? bbox.cy * 2 - y : y,
+    }));
+  });
+}
+
+export function centerLayerArtOnCanvas(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  const layerEls = elements.filter((e) => e.layerId === layerId);
+  if (layerEls.length === 0) return elements;
+  const hasBitmap = layerEls.some((e) => e.type === 'bitmap' || e.type === 'fill' || e.type === 'erase-mask');
+  if (hasBitmap) {
+    const src = renderLayerToCanvas(width, height, layerId, elements);
+    const ctxSrc = src.getContext('2d');
+    if (!ctxSrc) return elements;
+    const img = ctxSrc.getImageData(0, 0, width, height);
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (img.data[(y * width + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX) return elements;
+    const dx = Math.round(width / 2 - (minX + maxX) / 2);
+    const dy = Math.round(height / 2 - (minY + maxY) / 2);
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const oCtx = out.getContext('2d');
+    if (!oCtx) return elements;
+    oCtx.drawImage(src, dx, dy);
+    return [...elements.filter((e) => e.layerId !== layerId), makeBitmapElement(layerId, 'center', out)];
+  }
+  const bbox = getLayerBBox(elements, width, height, layerId);
+  if (!bbox) return elements;
+  const dx = width / 2 - bbox.cx;
+  const dy = height / 2 - bbox.cy;
+  return elements.map((el) =>
+    el.layerId !== layerId ? el : transformElementPoints(el, (x, y) => ({ x: x + dx, y: y + dy }))
+  );
+}
+
+export function fitLayerArtToCanvas(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  const layerEls = elements.filter((e) => e.layerId === layerId);
+  if (layerEls.length === 0) return elements;
+  const hasBitmap = layerEls.some((e) => e.type === 'bitmap' || e.type === 'fill' || e.type === 'erase-mask');
+  if (hasBitmap) {
+    const src = renderLayerToCanvas(width, height, layerId, elements);
+    const ctxSrc = src.getContext('2d');
+    if (!ctxSrc) return elements;
+    const img = ctxSrc.getImageData(0, 0, width, height);
+    let minX = width, minY = height, maxX = -1, maxY = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (img.data[(y * width + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX <= minX || maxY <= minY) return elements;
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+    const scale = Math.min((width * 0.82) / bw, (height * 0.82) / bh);
+    const dw = bw * scale;
+    const dh = bh * scale;
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const oCtx = out.getContext('2d');
+    if (!oCtx) return elements;
+    oCtx.drawImage(src, minX, minY, bw, bh, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    return [...elements.filter((e) => e.layerId !== layerId), makeBitmapElement(layerId, 'fit', out)];
+  }
+  const bbox = getLayerBBox(elements, width, height, layerId);
+  if (!bbox) return elements;
+  const scale = Math.min((width * 0.82) / bbox.w, (height * 0.82) / bbox.h);
+  return elements.map((el) =>
+    el.layerId !== layerId
+      ? el
+      : transformElementPoints(
+          el,
+          (x, y) => ({
+            x: width / 2 + (x - bbox.cx) * scale,
+            y: height / 2 + (y - bbox.cy) * scale,
+          }),
+          scale
+        )
+  );
+}
+
+export function scaleLayerStrokeWidth(
+  layerId: string,
+  elements: CanvasElement[],
+  factor: number
+): CanvasElement[] {
+  return elements.map((el) => {
+    if (el.layerId !== layerId) return el;
+    if (el.type === 'bitmap' || el.type === 'fill' || el.type === 'erase-mask') return el;
+    const baseW = el.strokeWidth && el.strokeWidth > 0 ? el.strokeWidth : 4;
+    return {
+      ...el,
+      strokeWidth: Math.max(1, Math.min(64, Math.round(baseW * factor * 10) / 10)),
+    };
+  });
+}
+
+export function smoothAllLayerVectorStrokes(
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  return elements.map((el) => {
+    if (el.layerId !== layerId || !Array.isArray(el.points) || el.points.length < 3) return el;
+    const pts = el.points;
+    const next: { x: number; y: number }[] = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      next.push({ x: p0.x * 0.75 + p1.x * 0.25, y: p0.y * 0.75 + p1.y * 0.25 });
+      next.push({ x: p0.x * 0.25 + p1.x * 0.75, y: p0.y * 0.25 + p1.y * 0.75 });
+    }
+    next.push(pts[pts.length - 1]);
+    return { ...el, points: next };
+  });
+}
+
+export function moveLayerElementsSubLayer(
+  layerId: string,
+  elements: CanvasElement[],
+  targetSubLayer: 'line-art' | 'color-art'
+): CanvasElement[] {
+  return elements.map((el) =>
+    el.layerId === layerId ? { ...el, subLayer: targetSubLayer } : el
+  );
+}
+
+export function createLayerSilhouetteElements(
+  width: number,
+  height: number,
+  srcLayerId: string,
+  targetLayerId: string,
+  elements: CanvasElement[],
+  silhouetteColor = '#0f172a'
+): CanvasElement[] {
+  const srcEls = elements.filter((e) => e.layerId === srcLayerId);
+  if (srcEls.length === 0) return [];
+  const hasBitmap = srcEls.some((e) => e.type === 'bitmap' || e.type === 'fill' || e.type === 'erase-mask');
+  if (hasBitmap) {
+    const srcCanvas = renderLayerToCanvas(width, height, srcLayerId, elements);
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return [];
+    ctx.drawImage(srcCanvas, 0, 0);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = silhouetteColor;
+    ctx.fillRect(0, 0, width, height);
+    return [makeBitmapElement(targetLayerId, 'silh', out)];
+  }
+  const now = Date.now();
+  return srcEls.map((el, idx) => ({
+    ...el,
+    id: `silh-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+    layerId: targetLayerId,
+    fill: el.fill && el.fill !== 'transparent' ? silhouetteColor : 'transparent',
+    stroke: el.stroke && el.stroke !== 'transparent' ? silhouetteColor : 'transparent',
+  }));
+}
+
+export function cycleLayerPaletteHues(
+  layerId: string,
+  elements: CanvasElement[],
+  palette?: string[]
+): CanvasElement[] {
+  const defaultCycle = ['#2563eb', '#ec4899', '#f97316', '#22c55e', '#8b5cf6', '#eab308', '#06b6d4', '#ef4444'];
+  const colors = palette && palette.length >= 3 ? palette : defaultCycle;
+  const seen = new Map<string, string>();
+  let idxCounter = 0;
+
+  const mapColor = (c?: string) => {
+    if (!c || c === 'transparent') return c;
+    const key = c.toLowerCase();
+    if (seen.has(key)) return seen.get(key)!;
+    const pos = colors.findIndex((p) => p.toLowerCase() === key);
+    const nextColor =
+      pos >= 0 ? colors[(pos + 1) % colors.length] : colors[idxCounter++ % colors.length];
+    seen.set(key, nextColor);
+    return nextColor;
+  };
+
+  return elements.map((el) => {
+    if (el.layerId !== layerId) return el;
+    return {
+      ...el,
+      fill: mapColor(el.fill) ?? el.fill,
+      stroke: mapColor(el.stroke) ?? el.stroke,
+    };
+  });
+}
+
+function perpendicularDistance(pt: Point, lineStart: Point, lineEnd: Point): number {
+  const dx = lineEnd.x - lineStart.x;
+  const dy = lineEnd.y - lineStart.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(pt.x - lineStart.x, pt.y - lineStart.y);
+  const t = Math.max(0, Math.min(1, ((pt.x - lineStart.x) * dx + (pt.y - lineStart.y) * dy) / lenSq));
+  return Math.hypot(pt.x - (lineStart.x + t * dx), pt.y - (lineStart.y + t * dy));
+}
+
+function rdpSimplifyPoints(points: Point[], epsilon: number): Point[] {
+  if (points.length <= 2) return points;
+  let maxDist = 0;
+  let index = 0;
+  const first = points[0];
+  const last = points[points.length - 1];
+  for (let i = 1; i < points.length - 1; i++) {
+    const d = perpendicularDistance(points[i], first, last);
+    if (d > maxDist) {
+      maxDist = d;
+      index = i;
+    }
+  }
+  if (maxDist > epsilon) {
+    const left = rdpSimplifyPoints(points.slice(0, index + 1), epsilon);
+    const right = rdpSimplifyPoints(points.slice(index), epsilon);
+    return [...left.slice(0, -1), ...right];
+  }
+  return [first, last];
+}
+
+export function simplifyLayerVectorStrokes(
+  layerId: string,
+  elements: CanvasElement[],
+  epsilon = 2.6
+): CanvasElement[] {
+  return elements.map((el) => {
+    if (el.layerId !== layerId || !Array.isArray(el.points) || el.points.length < 4) return el;
+    const simplified = rdpSimplifyPoints(el.points, epsilon);
+    if (simplified.length >= el.points.length) return el;
+    return {
+      ...el,
+      points: simplified,
+      pointWidths: undefined,
+    };
+  });
+}
+
+export function convertLayerStrokesToDashed(
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  const out: CanvasElement[] = [];
+  const now = Date.now();
+  let seq = 0;
+  for (const el of elements) {
+    if (el.layerId !== layerId || !Array.isArray(el.points) || el.points.length < 4 || el.isEraser) {
+      out.push(el);
+      continue;
+    }
+    const pts = el.points;
+    const chunk = 3;
+    const gap = 2;
+    for (let i = 0; i < pts.length - 1; i += chunk + gap) {
+      const seg = pts.slice(i, Math.min(pts.length, i + chunk));
+      if (seg.length < 2) continue;
+      out.push({
+        ...el,
+        id: `dash-${now}-${seq++}`,
+        points: seg,
+        pointWidths: undefined,
+      });
+    }
+  }
+  return out;
+}
+
+export function duplicateLayerDoubleOutline(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  const layerEls = elements.filter((e) => e.layerId === layerId && !e.isEraser);
+  if (layerEls.length === 0) return elements;
+  const hasBitmap = layerEls.some((e) => e.type === 'bitmap' || e.type === 'fill' || e.type === 'erase-mask');
+  if (hasBitmap) {
+    const src = renderLayerToCanvas(width, height, layerId, elements);
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return elements;
+    ctx.drawImage(src, -3, -3);
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(src, 4, 4);
+    return [...elements.filter((e) => e.layerId !== layerId), makeBitmapElement(layerId, 'dbl', out)];
+  }
+  const now = Date.now();
+  const extra: CanvasElement[] = layerEls.map((el, idx) => {
+    const shifted = transformElementPoints(el, (x, y) => ({ x: x + 4, y: y + 4 }));
+    return {
+      ...shifted,
+      id: `dbl-${now}-${idx}`,
+      strokeWidth: Math.max(1, (el.strokeWidth || 4) * 0.55),
+      opacity: Math.max(0.35, (el.opacity ?? 1) * 0.7),
+      fill: 'transparent',
+    };
+  });
+  return [...elements, ...extra];
+}
+
+export function closeOpenVectorPathsOnLayer(
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  return elements.map((el) => {
+    if (el.layerId !== layerId || !Array.isArray(el.points) || el.points.length < 3 || el.isEraser) {
+      return el;
+    }
+    const first = el.points[0];
+    const last = el.points[el.points.length - 1];
+    if (Math.hypot(last.x - first.x, last.y - first.y) <= 1.5) return el;
+    return {
+      ...el,
+      points: [...el.points, { x: first.x, y: first.y }],
+      pointWidths: el.pointWidths ? [...el.pointWidths, el.pointWidths[0] ?? el.strokeWidth ?? 4] : undefined,
+    };
+  });
+}
+
+function shiftHexColor(hex: string, fn: (r: number, g: number, b: number) => [number, number, number]): string {
+  if (!hex || hex === 'transparent') return hex;
+  const [r, g, b] = parseHexRgb(hex);
+  const [nr, ng, nb] = fn(r, g, b);
+  return rgbToHex(nr, ng, nb);
+}
+
+export function shiftLayerColorTemperature(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[],
+  mode: 'warm' | 'cool'
+): CanvasElement[] {
+  const layerEls = elements.filter((e) => e.layerId === layerId && !e.isEraser);
+  const hasBitmap = layerEls.some((e) => e.type === 'bitmap' || e.type === 'fill');
+  const mapRgb = (r: number, g: number, b: number): [number, number, number] =>
+    mode === 'warm'
+      ? [Math.min(255, r + 26), Math.min(255, g + 10), Math.max(0, b - 24)]
+      : [Math.max(0, r - 24), Math.min(255, g + 8), Math.min(255, b + 28)];
+
+  if (hasBitmap) {
+    const src = renderLayerToCanvas(width, height, layerId, elements);
+    const ctx = src.getContext('2d');
+    if (ctx) {
+      const img = ctx.getImageData(0, 0, width, height);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 4) continue;
+        const [nr, ng, nb] = mapRgb(d[i], d[i + 1], d[i + 2]);
+        d[i] = nr;
+        d[i + 1] = ng;
+        d[i + 2] = nb;
+      }
+      ctx.putImageData(img, 0, 0);
+      return [...elements.filter((e) => e.layerId !== layerId), makeBitmapElement(layerId, mode, src)];
+    }
+  }
+  return elements.map((el) => {
+    if (el.layerId !== layerId || el.isEraser) return el;
+    return {
+      ...el,
+      stroke: shiftHexColor(el.stroke, mapRgb),
+      fill: shiftHexColor(el.fill, mapRgb),
+    };
+  });
+}
+
+export function adjustLayerColorVibrance(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[],
+  mode: 'saturate' | 'pastel'
+): CanvasElement[] {
+  const mapHex = (hex: string) => {
+    if (!hex || hex === 'transparent') return hex;
+    const [r, g, b] = parseHexRgb(hex);
+    const [h, s, l] = rgbToHsl(r, g, b);
+    if (mode === 'saturate') {
+      return hslToHex(h, Math.min(100, s + 24), Math.max(12, Math.min(82, l)));
+    }
+    return hslToHex(h, Math.max(20, s * 0.65), Math.min(90, l + (90 - l) * 0.42));
+  };
+
+  const layerEls = elements.filter((e) => e.layerId === layerId && !e.isEraser);
+  const hasBitmap = layerEls.some((e) => e.type === 'bitmap' || e.type === 'fill');
+  if (hasBitmap) {
+    const src = renderLayerToCanvas(width, height, layerId, elements);
+    const ctx = src.getContext('2d');
+    if (ctx) {
+      const img = ctx.getImageData(0, 0, width, height);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 4) continue;
+        const [h, s, l] = rgbToHsl(d[i], d[i + 1], d[i + 2]);
+        const nextHex =
+          mode === 'saturate'
+            ? hslToHex(h, Math.min(100, s + 24), Math.max(10, Math.min(85, l)))
+            : hslToHex(h, Math.max(18, s * 0.65), Math.min(92, l + (92 - l) * 0.42));
+        const [nr, ng, nb] = parseHexRgb(nextHex);
+        d[i] = nr;
+        d[i + 1] = ng;
+        d[i + 2] = nb;
+      }
+      ctx.putImageData(img, 0, 0);
+      return [...elements.filter((e) => e.layerId !== layerId), makeBitmapElement(layerId, mode, src)];
+    }
+  }
+  return elements.map((el) => {
+    if (el.layerId !== layerId || el.isEraser) return el;
+    return {
+      ...el,
+      stroke: mapHex(el.stroke),
+      fill: mapHex(el.fill),
+    };
+  });
+}
+
+export function rotateLayerArt90(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[],
+  direction: 'cw' | 'ccw'
+): CanvasElement[] {
+  const layerEls = elements.filter((e) => e.layerId === layerId);
+  if (layerEls.length === 0) return elements;
+  const hasBitmap = layerEls.some((e) => e.type === 'bitmap' || e.type === 'fill' || e.type === 'erase-mask');
+  const bbox = getLayerBBox(elements, width, height, layerId);
+  const cx = bbox ? bbox.cx : width / 2;
+  const cy = bbox ? bbox.cy : height / 2;
+  const sign = direction === 'cw' ? 1 : -1;
+
+  if (hasBitmap) {
+    const src = renderLayerToCanvas(width, height, layerId, elements);
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const ctx = out.getContext('2d');
+    if (!ctx) return elements;
+    ctx.translate(cx, cy);
+    ctx.rotate((sign * Math.PI) / 2);
+    ctx.translate(-cx, -cy);
+    ctx.drawImage(src, 0, 0);
+    return [...elements.filter((e) => e.layerId !== layerId), makeBitmapElement(layerId, 'rot90', out)];
+  }
+
+  return elements.map((el) => {
+    if (el.layerId !== layerId) return el;
+    if (el.type === 'rect' && el.width !== undefined && el.height !== undefined) {
+      const rcx = el.x + el.width / 2;
+      const rcy = el.y + el.height / 2;
+      const nx = cx - sign * (rcy - cy);
+      const ny = cy + sign * (rcx - cx);
+      return {
+        ...el,
+        x: nx - el.height / 2,
+        y: ny - el.width / 2,
+        width: el.height,
+        height: el.width,
+      };
+    }
+    return transformElementPoints(el, (x, y) => ({
+      x: cx - sign * (y - cy),
+      y: cy + sign * (x - cx),
+    }));
+  });
+}
+
+export function autoSplitLineAndColorSubLayers(
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  return elements.map((el) => {
+    if (el.layerId !== layerId) return el;
+    if (el.type === 'fill' || el.type === 'lasso-fill' || el.type === 'bitmap') {
+      return { ...el, subLayer: 'color-art' };
+    }
+    if (el.fill && el.fill !== 'transparent' && (!el.stroke || el.stroke === 'transparent')) {
+      return { ...el, subLayer: 'color-art' };
+    }
+    const [r, g, b] = parseHexRgb(el.stroke || '#0f172a');
+    const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const isLine = lum < 0.48 || (el.strokeWidth || 4) <= 10;
+    return { ...el, subLayer: isLine ? 'line-art' : 'color-art' };
+  });
+}
+
+export function rasterizeLayerToBitmap(
+  width: number,
+  height: number,
+  layerId: string,
+  elements: CanvasElement[]
+): CanvasElement[] {
+  const layerEls = elements.filter((e) => e.layerId === layerId);
+  if (layerEls.length === 0) return elements;
+  const rendered = renderLayerToCanvas(width, height, layerId, elements);
+  return [...elements.filter((e) => e.layerId !== layerId), makeBitmapElement(layerId, 'rast', rendered)];
+}
+
+export function applyMicroJitterToLayer(
+  layerId: string,
+  elements: CanvasElement[],
+  amplitude = 2.4
+): CanvasElement[] {
+  let seed = Date.now() % 10000;
+  return elements.map((el, eIdx) => {
+    if (el.layerId !== layerId || el.isEraser) return el;
+    if (!Array.isArray(el.points) || el.points.length < 2) {
+      return transformElementPoints(el, (x, y) => {
+        seed = (seed * 16807) % 2147483647;
+        const jx = ((seed % 100) / 50 - 1) * amplitude;
+        const jy = (((seed >> 4) % 100) / 50 - 1) * amplitude;
+        return { x: x + jx, y: y + jy };
+      });
+    }
+    return {
+      ...el,
+      points: el.points.map((pt, pIdx) => ({
+        x: pt.x + Math.sin(seed + eIdx * 7 + pIdx * 1.9) * amplitude,
+        y: pt.y + Math.cos(seed + eIdx * 11 + pIdx * 2.3) * amplitude,
+      })),
+    };
+  });
+}
+

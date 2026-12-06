@@ -242,6 +242,24 @@ import {
   SkyBgSession,
   SplitWipeSession,
   transformLayerElements,
+  flipLayerAroundBBox,
+  centerLayerArtOnCanvas,
+  fitLayerArtToCanvas,
+  scaleLayerStrokeWidth,
+  smoothAllLayerVectorStrokes,
+  moveLayerElementsSubLayer,
+  createLayerSilhouetteElements,
+  cycleLayerPaletteHues,
+  simplifyLayerVectorStrokes,
+  convertLayerStrokesToDashed,
+  duplicateLayerDoubleOutline,
+  closeOpenVectorPathsOnLayer,
+  shiftLayerColorTemperature,
+  adjustLayerColorVibrance,
+  rotateLayerArt90,
+  autoSplitLineAndColorSubLayers,
+  rasterizeLayerToBitmap,
+  applyMicroJitterToLayer,
 } from '../utils/superProTools';
 import {
   bakeRotate3D2DSession,
@@ -256,12 +274,14 @@ import {
   PuppetMeshData,
 } from '../utils/bonePuppet';
 import {
+  clearAllBitmapCaches,
   computeLayerElementsBounds,
   copyFromActiveLayer,
   createEraseMaskElement,
   evaluateLayerLiveTransform,
   exportAnimationWebM,
   exportFramePng,
+  exportFrameSvg,
   exportSpriteSheetPng,
   hydrateBitmaps,
   performFloodFill,
@@ -359,13 +379,27 @@ import { GearMenuModal } from './GearMenuModal';
 import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
 import { NodeViewOverlay } from './NodeViewOverlay';
+import { NovelMechanicsModal } from './NovelMechanicsModal';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
+import {
+  applyNovelMechanic,
+  NovelMechanicId,
+  NovelMechanicParams,
+} from '../utils/novelMechanics';
 import {
   applyGyxDirectionToProject,
   GYX_AI_ICON_SRC,
   GyxDirectionPlan,
+  GyxDirectorSettings,
 } from '../utils/gyxDirector';
-import { UI_GLASS_MODES, useUiGlassMode } from '../utils/uiGlassTheme';
+import {
+  DEFAULT_UI_GLASS_COLOR,
+  UI_GLASS_COLOR_PRESETS,
+  UI_GLASS_MODES,
+  useUiGlassBlur,
+  useUiGlassColor,
+  useUiGlassMode,
+} from '../utils/uiGlassTheme';
 
 interface HistorySnapshot {
   frames: Frame[];
@@ -453,9 +487,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [currentFrameIndex, setCurrentFrameIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 1.5 | 2>(1);
   const [isLooping, setIsLooping] = useState<boolean>(true);
   const [onionSkin, setOnionSkin] = useState<boolean>(true);
   const [timelineVisible, setTimelineVisible] = useState<boolean>(true);
+  const [valueCheckGrayscale, setValueCheckGrayscale] = useState<boolean>(false);
+  const soloRestoreVisibilityRef = useRef<Record<string, boolean> | null>(null);
 
   const [activeLayerId, setActiveLayerId] = useState<string>(
     project.layers[project.layers.length - 1]?.id || project.layers[0]?.id || 'layer-1'
@@ -507,6 +544,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'brush' | 'view' | 'layers'>('none');
   const [glassMode, setGlassMode] = useUiGlassMode();
+  const [glassColor, setGlassColor] = useUiGlassColor();
+  const [glassBlur, setGlassBlur] = useUiGlassBlur();
   const [toolDockOffset, setToolDockOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [toolDockHidden, setToolDockHidden] = useState<boolean>(false);
   const [popoverOffset, setPopoverOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -612,6 +651,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [gearOpen, setGearOpen] = useState<boolean>(false);
   const [materialsOpen, setMaterialsOpen] = useState<boolean>(false);
   const [studio3DOpen, setStudio3DOpen] = useState<boolean>(false);
+  const [novelMechanicsOpen, setNovelMechanicsOpen] = useState<boolean>(false);
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [toast, setToast] = useState<string>('');
   const [bitmapTick, setBitmapTick] = useState<number>(0);
@@ -1494,28 +1534,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     const audio = project.audio;
     const audioEl = audioElRef.current;
+    const effectiveFps = Math.max(1, project.fps * playbackSpeed);
 
     if (audio?.dataUrl && audio.syncToAudio && audioEl) {
-      const fps = Math.max(1, project.fps);
       const offset = Math.max(0, audio.offsetSeconds || 0);
       const totalFrames = Math.max(1, project.frames.length);
       const startFrame = currentFrameIndex >= totalFrames - 1 ? 0 : currentFrameIndex;
       try {
-        audioEl.currentTime = offset + startFrame / fps;
+        audioEl.playbackRate = playbackSpeed;
+        audioEl.currentTime = offset + startFrame / effectiveFps;
         audioEl.play().catch(() => {});
       } catch {
         // ignore seek error
       }
 
       let rafId = 0;
-      let fallbackStart = performance.now() - (startFrame / fps) * 1000;
+      let fallbackStart = performance.now() - (startFrame / effectiveFps) * 1000;
 
       const tick = () => {
         const elapsed =
           !audioEl.paused && Number.isFinite(audioEl.currentTime)
             ? Math.max(0, audioEl.currentTime - offset)
             : Math.max(0, (performance.now() - fallbackStart) / 1000);
-        const target = Math.floor(elapsed * fps);
+        const target = Math.floor(elapsed * effectiveFps);
         if (target >= totalFrames) {
           if (isLooping) {
             try {
@@ -1554,12 +1595,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         }
         return prev + 1;
       });
-    }, 1000 / Math.max(1, project.fps));
+    }, 1000 / effectiveFps);
     return () => clearInterval(timer);
   }, [
     isPlaying,
     isDrawingOnly,
     project.fps,
+    playbackSpeed,
     project.frames.length,
     project.audio?.dataUrl,
     project.audio?.syncToAudio,
@@ -2411,6 +2453,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setFlipX(false);
   };
 
+  const handleFitCanvasToScreen = () => {
+    handleResetView();
+    showToastMsg('Vista encajada al 100% en pantalla');
+  };
+
   const handleToggleFullscreen = () => {
     setOpenPopover('none');
     setIsFullscreen((prev) => {
@@ -3039,6 +3086,199 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
   };
 
+  // --- New Layer Presets & Batch Controls ---
+  const handleAddBackgroundLayer = () => {
+    const latest = projectRef.current;
+    const newLayerId = `layer-bg-${Date.now().toString(36)}`;
+    const nextLayers: LayerMeta[] = [
+      { id: newLayerId, name: 'Fondo', visible: true, opacity: 1, zDepth: -120 },
+      ...latest.layers,
+    ];
+    commitProjectChange(
+      { ...latest, layers: nextLayers, updatedAt: Date.now() },
+      { activeLayerId: newLayerId }
+    );
+    showToastMsg('Capa de fondo creada atrás');
+  };
+
+  const handleAddGlowLayer = () => {
+    const latest = projectRef.current;
+    const newLayerId = `layer-fx-${Date.now().toString(36)}`;
+    const nextLayers: LayerMeta[] = [
+      ...latest.layers,
+      { id: newLayerId, name: 'Luz FX', visible: true, opacity: 0.8, blendMode: 'screen' },
+    ];
+    commitProjectChange(
+      { ...latest, layers: nextLayers, updatedAt: Date.now() },
+      { activeLayerId: newLayerId }
+    );
+    showToastMsg('Capa Luz FX (Screen) creada');
+  };
+
+  const handleAddShadowLayer = () => {
+    const latest = projectRef.current;
+    const newLayerId = `layer-sh-${Date.now().toString(36)}`;
+    const nextLayers: LayerMeta[] = [
+      ...latest.layers,
+      { id: newLayerId, name: 'Sombra', visible: true, opacity: 0.45, blendMode: 'multiply' },
+    ];
+    commitProjectChange(
+      { ...latest, layers: nextLayers, updatedAt: Date.now() },
+      { activeLayerId: newLayerId }
+    );
+    showToastMsg('Capa Sombra (Multiply) creada');
+  };
+
+  const handleToggleSoloLayer = (id: string) => {
+    const latest = projectRef.current;
+    const saved = soloRestoreVisibilityRef.current;
+    if (saved) {
+      const restored = latest.layers.map((l) => ({
+        ...l,
+        visible: saved[l.id] !== undefined ? saved[l.id] : true,
+      }));
+      soloRestoreVisibilityRef.current = null;
+      commitProjectChange({ ...latest, layers: restored, updatedAt: Date.now() });
+      showToastMsg('Modo Solo desactivado');
+      return;
+    }
+    const visMap: Record<string, boolean> = {};
+    latest.layers.forEach((l) => {
+      visMap[l.id] = l.visible;
+    });
+    soloRestoreVisibilityRef.current = visMap;
+    const soloLayers = latest.layers.map((l) => ({ ...l, visible: l.id === id }));
+    commitProjectChange({ ...latest, layers: soloLayers, updatedAt: Date.now() });
+    showToastMsg('Solo capa activa visible');
+  };
+
+  const handleShowAllLayers = () => {
+    const latest = projectRef.current;
+    soloRestoreVisibilityRef.current = null;
+    const nextLayers = latest.layers.map((l) => ({ ...l, visible: true }));
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    showToastMsg('Todas las capas visibles');
+  };
+
+  const handleLockOtherLayers = (id: string) => {
+    const latest = projectRef.current;
+    const nextLayers = latest.layers.map((l) => ({ ...l, locked: l.id !== id }));
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    showToastMsg('Otras capas bloqueadas');
+  };
+
+  // --- New Timeline, Breakdown, Export & Cache Handlers ---
+  const handleReverseFrames = () => {
+    const latest = projectRef.current;
+    if (latest.frames.length < 2) {
+      showToastMsg('Se necesitan al menos 2 fotogramas para invertir');
+      return;
+    }
+    const nextFrames = reverseTimelineFrames(latest.frames);
+    commitFrames(nextFrames);
+    showToastMsg('Orden de fotogramas invertido');
+  };
+
+  const handleCreatePingPongLoop = () => {
+    const latest = projectRef.current;
+    if (latest.frames.length < 2) {
+      showToastMsg('Se necesitan al menos 2 fotogramas para Ping-Pong');
+      return;
+    }
+    const nextFrames = appendPingPongFrames(latest.frames);
+    commitFrames(nextFrames);
+    showToastMsg(`Ciclo Ping-Pong creado (${nextFrames.length}f)`);
+  };
+
+  const handleConvertAllFramesToTwos = () => {
+    const latest = projectRef.current;
+    if (latest.frames.length === 0) return;
+    const nextFrames = applyDopeSheetAllHold(latest.frames, 2);
+    commitFrames(nextFrames);
+    showToastMsg(`Línea de tiempo convertida a 2s (${nextFrames.length}f)`);
+  };
+
+  const handleRemoveEmptyFrames = () => {
+    const latest = projectRef.current;
+    const nonEmpty = latest.frames.filter((f) => f.elements.length > 0);
+    if (nonEmpty.length === latest.frames.length) {
+      showToastMsg('No hay fotogramas vacíos que limpiar');
+      return;
+    }
+    const kept = nonEmpty.length > 0 ? nonEmpty : [latest.frames[0]];
+    const removed = latest.frames.length - kept.length;
+    const nextIdx = Math.min(currentFrameIndexRef.current, kept.length - 1);
+    commitProjectChange(
+      { ...latest, frames: kept, updatedAt: Date.now() },
+      { frameIndex: Math.max(0, nextIdx) }
+    );
+    showToastMsg(`${removed} fotograma(s) vacío(s) eliminados`);
+  };
+
+  const handleInsertAutoBreakdownFrame = () => {
+    const latest = projectRef.current;
+    if (latest.frames.length < 2) {
+      showToastMsg('Crea al menos 2 fotogramas para generar una pose intermedia');
+      return;
+    }
+    const curIdx = currentFrameIndexRef.current;
+    const idxA = curIdx < latest.frames.length - 1 ? curIdx : curIdx - 1;
+    const idxB = idxA + 1;
+    const frameA = latest.frames[idxA];
+    const frameB = latest.frames[idxB];
+    let morphed = morphFrameElementsAtT(frameA.elements, frameB.elements, 0.5);
+    if (morphed.length === 0) {
+      const tweened = computeInbetweenFrames(frameA, frameB, 1, 'easeInOut');
+      morphed = tweened[0]?.elements || JSON.parse(JSON.stringify(frameA.elements));
+    }
+    const newFrame: Frame = {
+      id: `bd-auto-${Date.now().toString(36)}`,
+      elements: morphed,
+    };
+    const nextFrames = [...latest.frames];
+    nextFrames.splice(idxA + 1, 0, newFrame);
+    commitProjectChange(
+      { ...latest, frames: nextFrames, updatedAt: Date.now() },
+      { frameIndex: idxA + 1 }
+    );
+    showToastMsg(`Pose intermedia insertada en F${idxA + 2}`);
+  };
+
+  const handleDuplicateFrameToEnd = () => {
+    const latest = projectRef.current;
+    const curIdx = currentFrameIndexRef.current;
+    const curr = latest.frames[curIdx];
+    if (!curr) return;
+    const clone: Frame = {
+      id: `f-end-${Date.now().toString(36)}`,
+      elements: JSON.parse(JSON.stringify(curr.elements)).map((el: CanvasElement, idx: number) => ({
+        ...el,
+        id: `${el.id}-end-${idx}-${Date.now().toString(36).slice(-3)}`,
+      })),
+    };
+    const nextFrames = [...latest.frames, clone];
+    commitProjectChange(
+      { ...latest, frames: nextFrames, updatedAt: Date.now() },
+      { frameIndex: nextFrames.length - 1 }
+    );
+    showToastMsg(`Fotograma duplicado al final (F${nextFrames.length})`);
+  };
+
+  const handleExportSvg = () => {
+    const ok = exportFrameSvg(projectRef.current, currentFrameIndexRef.current);
+    showToastMsg(
+      ok
+        ? 'Fotograma vectorial (.svg) descargado'
+        : 'No se pudo exportar el fotograma SVG'
+    );
+  };
+
+  const handleClearRenderCache = () => {
+    const count = clearAllBitmapCaches();
+    clearLiveLayerEffectsCache();
+    showToastMsg(`Caché de render limpiado (${count} entradas liberadas)`);
+  };
+
   // Toon Pro Studio Helpers
   const handleRunCreateColorArtFromLineArt = () => {
     const frame = projectRef.current.frames[currentFrameIndex];
@@ -3413,9 +3653,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
   };
 
-  const handleApplyGyxPlan = (plan: GyxDirectionPlan) => {
+  const handleApplyGyxPlan = (
+    plan: GyxDirectionPlan,
+    settings?: GyxDirectorSettings
+  ) => {
     const latest = projectRef.current;
-    const result = applyGyxDirectionToProject(latest, plan, activeLayerIdRef.current);
+    const result = applyGyxDirectionToProject(latest, plan, activeLayerIdRef.current, {
+      currentFrameIndex: currentFrameIndexRef.current,
+      settings,
+    });
     const targetFrameIdx =
       result.createdElementsCount > 0
         ? result.firstPopulatedFrameIndex
@@ -3437,6 +3683,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       showToastMsg(`Gyx Ai: "${plan.sceneTitle || 'Nota de dirección'}"`);
     }
     return result;
+  };
+
+  const handleApplyNovelMechanic = (
+    mechanicId: NovelMechanicId,
+    params: NovelMechanicParams
+  ) => {
+    const latest = projectRef.current;
+    const result = applyNovelMechanic(
+      latest,
+      mechanicId,
+      currentFrameIndexRef.current,
+      activeLayerIdRef.current,
+      params
+    );
+    if (result.nextProject !== latest) {
+      commitProjectChange(result.nextProject, {
+        frameIndex:
+          typeof result.nextFrameIndex === 'number'
+            ? result.nextFrameIndex
+            : currentFrameIndexRef.current,
+        activeLayerId: result.nextActiveLayerId || activeLayerIdRef.current,
+      });
+      setBitmapTick((t) => t + 1);
+    }
+    showToastMsg(result.toast);
   };
 
   const handleRenameProject = (name: string) => {
@@ -6450,6 +6721,230 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     if (t === 'gyx-ai') {
       setGyxAiOpen(true);
+      return;
+    }
+    if (
+      t === 'tool-mirror-draw-flip' ||
+      t === 'tool-vertical-flip-layer' ||
+      t === 'tool-center-layer-art' ||
+      t === 'tool-fit-layer-canvas' ||
+      t === 'tool-auto-ink-thicken' ||
+      t === 'tool-auto-ink-thin' ||
+      t === 'tool-smooth-all-strokes' ||
+      t === 'tool-convert-to-colorart' ||
+      t === 'tool-extract-silhouette' ||
+      t === 'tool-random-palette-cycle' ||
+      t === 'tool-simplify-vectors' ||
+      t === 'tool-dashed-ink' ||
+      t === 'tool-double-outline' ||
+      t === 'tool-close-open-paths' ||
+      t === 'tool-warm-tint-shift' ||
+      t === 'tool-cool-tint-shift' ||
+      t === 'tool-boost-saturation' ||
+      t === 'tool-pastel-soften' ||
+      t === 'tool-rotate-layer-90cw' ||
+      t === 'tool-rotate-layer-90ccw' ||
+      t === 'tool-split-line-color' ||
+      t === 'tool-rasterize-layer' ||
+      t === 'tool-clone-to-next-frame' ||
+      t === 'tool-propagate-layer-all' ||
+      t === 'tool-micro-jitter-frame'
+    ) {
+      const latest = projectRef.current;
+      const curIdx = currentFrameIndexRef.current;
+      const curFrame = latest.frames[curIdx];
+      const targetLayer = latest.layers.find((l) => l.id === activeLayerId);
+      if (!curFrame) return;
+      if (targetLayer?.locked) {
+        showToastMsg(`La capa "${targetLayer.name}" está bloqueada`);
+        return;
+      }
+      const hasLayerArt = curFrame.elements.some((el) => el.layerId === activeLayerId);
+      if (!hasLayerArt) {
+        showToastMsg('La capa actual no tiene trazos en este fotograma');
+        return;
+      }
+
+      if (t === 'tool-clone-to-next-frame') {
+        if (latest.mode === 'drawing') {
+          showToastMsg('Disponible en modo Animación 2D');
+          return;
+        }
+        const now = Date.now();
+        const clonedLayerEls = curFrame.elements
+          .filter((el) => el.layerId === activeLayerId)
+          .map((el, idx) => ({
+            ...el,
+            id: `clone-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            points: el.points ? el.points.map((p) => ({ ...p })) : undefined,
+            pointWidths: el.pointWidths ? [...el.pointWidths] : undefined,
+          }));
+        const nextIdx = curIdx + 1;
+        const nextFrames = [...latest.frames];
+        if (nextIdx < nextFrames.length) {
+          nextFrames[nextIdx] = {
+            ...nextFrames[nextIdx],
+            elements: [
+              ...nextFrames[nextIdx].elements.filter((el) => el.layerId !== activeLayerId),
+              ...clonedLayerEls,
+            ],
+          };
+        } else {
+          nextFrames.push({
+            id: `frame-${now}`,
+            elements: clonedLayerEls,
+          });
+        }
+        commitProjectChange(
+          { ...latest, frames: nextFrames, updatedAt: now },
+          { frameIndex: nextIdx }
+        );
+        showToastMsg(`Capa clonada al fotograma F${nextIdx + 1}`);
+        return;
+      }
+
+      if (t === 'tool-propagate-layer-all') {
+        if (latest.frames.length < 2) {
+          showToastMsg('Crea al menos 2 fotogramas para propagar la capa');
+          return;
+        }
+        const now = Date.now();
+        const srcLayerEls = curFrame.elements.filter((el) => el.layerId === activeLayerId);
+        const nextFrames = latest.frames.map((frame, idx) => {
+          if (idx === curIdx) return frame;
+          const stamped = srcLayerEls.map((el, elIdx) => ({
+            ...el,
+            id: `prop-${now}-${idx}-${elIdx}-${Math.random().toString(36).slice(2, 5)}`,
+            points: el.points ? el.points.map((p) => ({ ...p })) : undefined,
+            pointWidths: el.pointWidths ? [...el.pointWidths] : undefined,
+          }));
+          return {
+            ...frame,
+            elements: [
+              ...frame.elements.filter((el) => el.layerId !== activeLayerId),
+              ...stamped,
+            ],
+          };
+        });
+        commitFrames(nextFrames);
+        showToastMsg(`Capa propagada a los ${latest.frames.length} fotogramas`);
+        return;
+      }
+
+      if (t === 'tool-extract-silhouette') {
+        const silLayerId = `layer-sil-${Date.now().toString(36)}`;
+        const silElements = createLayerSilhouetteElements(
+          latest.width,
+          latest.height,
+          activeLayerId,
+          silLayerId,
+          curFrame.elements,
+          brushColor
+        );
+        if (silElements.length === 0) {
+          showToastMsg('No se pudo extraer silueta de la capa');
+          return;
+        }
+        const activePos = Math.max(0, latest.layers.findIndex((l) => l.id === activeLayerId));
+        const nextLayers = [...latest.layers];
+        nextLayers.splice(activePos, 0, {
+          id: silLayerId,
+          name: `Silueta (${targetLayer?.name || 'Capa'})`,
+          visible: true,
+          opacity: 0.9,
+        });
+        const nextFrames = latest.frames.map((f, idx) =>
+          idx === curIdx ? { ...f, elements: [...f.elements, ...silElements] } : f
+        );
+        commitProjectChange(
+          { ...latest, layers: nextLayers, frames: nextFrames, updatedAt: Date.now() },
+          { activeLayerId: silLayerId }
+        );
+        showToastMsg('Silueta de pose extraída en nueva capa');
+        return;
+      }
+
+      let updatedElements = curFrame.elements;
+      let toastMessage = '';
+      if (t === 'tool-mirror-draw-flip') {
+        updatedElements = flipLayerAroundBBox(latest.width, latest.height, activeLayerId, curFrame.elements, 'horizontal');
+        toastMessage = 'Arte de capa volteado horizontalmente';
+      } else if (t === 'tool-vertical-flip-layer') {
+        updatedElements = flipLayerAroundBBox(latest.width, latest.height, activeLayerId, curFrame.elements, 'vertical');
+        toastMessage = 'Arte de capa volteado verticalmente';
+      } else if (t === 'tool-center-layer-art') {
+        updatedElements = centerLayerArtOnCanvas(latest.width, latest.height, activeLayerId, curFrame.elements);
+        toastMessage = 'Arte centrado en el lienzo';
+      } else if (t === 'tool-fit-layer-canvas') {
+        updatedElements = fitLayerArtToCanvas(latest.width, latest.height, activeLayerId, curFrame.elements);
+        toastMessage = 'Arte ajustado proporcionalmente al lienzo';
+      } else if (t === 'tool-auto-ink-thicken') {
+        updatedElements = scaleLayerStrokeWidth(activeLayerId, curFrame.elements, 1.25);
+        toastMessage = 'Grosor de tinta aumentado (+25%)';
+      } else if (t === 'tool-auto-ink-thin') {
+        updatedElements = scaleLayerStrokeWidth(activeLayerId, curFrame.elements, 0.8);
+        toastMessage = 'Grosor de tinta afinado (-20%)';
+      } else if (t === 'tool-smooth-all-strokes') {
+        updatedElements = smoothAllLayerVectorStrokes(activeLayerId, curFrame.elements);
+        toastMessage = 'Trazos vectoriales suavizados en la capa';
+      } else if (t === 'tool-convert-to-colorart') {
+        updatedElements = moveLayerElementsSubLayer(activeLayerId, curFrame.elements, 'color-art');
+        setActiveSubLayer('color-art');
+        toastMessage = 'Elementos enviados a subcapa Color Art';
+      } else if (t === 'tool-random-palette-cycle') {
+        updatedElements = cycleLayerPaletteHues(
+          activeLayerId,
+          curFrame.elements,
+          latest.dynamicSwatches?.map((s) => s.color)
+        );
+        toastMessage = 'Colores de capa rotados en paleta';
+      } else if (t === 'tool-simplify-vectors') {
+        updatedElements = simplifyLayerVectorStrokes(activeLayerId, curFrame.elements);
+        toastMessage = 'Vectores simplificados manteniendo la curva';
+      } else if (t === 'tool-dashed-ink') {
+        updatedElements = convertLayerStrokesToDashed(activeLayerId, curFrame.elements);
+        toastMessage = 'Trazos convertidos a línea discontinua';
+      } else if (t === 'tool-double-outline') {
+        updatedElements = duplicateLayerDoubleOutline(latest.width, latest.height, activeLayerId, curFrame.elements);
+        toastMessage = 'Doble contorno aplicado en la capa';
+      } else if (t === 'tool-close-open-paths') {
+        updatedElements = closeOpenVectorPathsOnLayer(activeLayerId, curFrame.elements);
+        toastMessage = 'Extremos abiertos cerrados para relleno limpio';
+      } else if (t === 'tool-warm-tint-shift') {
+        updatedElements = shiftLayerColorTemperature(latest.width, latest.height, activeLayerId, curFrame.elements, 'warm');
+        toastMessage = 'Tinte cálido (+15%) aplicado';
+      } else if (t === 'tool-cool-tint-shift') {
+        updatedElements = shiftLayerColorTemperature(latest.width, latest.height, activeLayerId, curFrame.elements, 'cool');
+        toastMessage = 'Tinte frío (+15%) aplicado';
+      } else if (t === 'tool-boost-saturation') {
+        updatedElements = adjustLayerColorVibrance(latest.width, latest.height, activeLayerId, curFrame.elements, 'saturate');
+        toastMessage = 'Saturación de color avivada';
+      } else if (t === 'tool-pastel-soften') {
+        updatedElements = adjustLayerColorVibrance(latest.width, latest.height, activeLayerId, curFrame.elements, 'pastel');
+        toastMessage = 'Colores suavizados a paleta pastel';
+      } else if (t === 'tool-rotate-layer-90cw') {
+        updatedElements = rotateLayerArt90(latest.width, latest.height, activeLayerId, curFrame.elements, 'cw');
+        toastMessage = 'Capa rotada 90° en sentido horario';
+      } else if (t === 'tool-rotate-layer-90ccw') {
+        updatedElements = rotateLayerArt90(latest.width, latest.height, activeLayerId, curFrame.elements, 'ccw');
+        toastMessage = 'Capa rotada -90° en sentido antihorario';
+      } else if (t === 'tool-split-line-color') {
+        updatedElements = autoSplitLineAndColorSubLayers(activeLayerId, curFrame.elements);
+        toastMessage = 'Trazos separados automáticamente entre Line Art y Color Art';
+      } else if (t === 'tool-rasterize-layer') {
+        updatedElements = rasterizeLayerToBitmap(latest.width, latest.height, activeLayerId, curFrame.elements);
+        toastMessage = 'Capa rasterizada en mapa de bits nítido';
+      } else if (t === 'tool-micro-jitter-frame') {
+        updatedElements = applyMicroJitterToLayer(activeLayerId, curFrame.elements);
+        toastMessage = 'Vibración orgánica añadida al trazado';
+      }
+
+      const nextFrames = latest.frames.map((f, idx) =>
+        idx === curIdx ? { ...f, elements: updatedElements } : f
+      );
+      commitFrames(nextFrames);
+      setBitmapTick((bt) => bt + 1);
+      showToastMsg(toastMessage);
       return;
     }
     if (t === 'multiplane-3d') {
@@ -9532,6 +10027,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'auto-lipsync': <MessageSquarePlus className="w-5 h-5" />,
       'asset-library': <SwatchBook className="w-5 h-5" />,
       'render-passes': <SplitSquareVertical className="w-5 h-5" />,
+      'tool-mirror-draw-flip': <FlipHorizontal2 className="w-5 h-5" />,
+      'tool-vertical-flip-layer': <FlipHorizontal2 className="w-5 h-5 rotate-90" />,
+      'tool-center-layer-art': <Maximize2 className="w-5 h-5" />,
+      'tool-fit-layer-canvas': <Expand className="w-5 h-5" />,
+      'tool-auto-ink-thicken': <Plus className="w-5 h-5" />,
+      'tool-auto-ink-thin': <Minus className="w-5 h-5" />,
+      'tool-smooth-all-strokes': <Spline className="w-5 h-5" />,
+      'tool-convert-to-colorart': <PaintRoller className="w-5 h-5" />,
+      'tool-extract-silhouette': <Ghost className="w-5 h-5" />,
+      'tool-random-palette-cycle': <Palette className="w-5 h-5" />,
+      'tool-simplify-vectors': <Spline className="w-5 h-5" />,
+      'tool-dashed-ink': <Minus className="w-5 h-5" />,
+      'tool-double-outline': <CopyPlus className="w-5 h-5" />,
+      'tool-close-open-paths': <Circle className="w-5 h-5" />,
+      'tool-warm-tint-shift': <SunMedium className="w-5 h-5" />,
+      'tool-cool-tint-shift': <Moon className="w-5 h-5" />,
+      'tool-boost-saturation': <Sparkles className="w-5 h-5" />,
+      'tool-pastel-soften': <Palette className="w-5 h-5" />,
+      'tool-rotate-layer-90cw': <RotateCw className="w-5 h-5" />,
+      'tool-rotate-layer-90ccw': <RotateCcw className="w-5 h-5" />,
+      'tool-split-line-color': <Layers className="w-5 h-5" />,
+      'tool-rasterize-layer': <ImageIcon className="w-5 h-5" />,
+      'tool-clone-to-next-frame': <CopyPlus className="w-5 h-5" />,
+      'tool-propagate-layer-all': <Repeat className="w-5 h-5" />,
+      'tool-micro-jitter-frame': <Activity className="w-5 h-5" />,
       'gyx-ai': (
         <img
           src={GYX_AI_ICON_SRC}
@@ -9784,130 +10304,133 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     <div className="flex flex-col h-[100dvh] w-screen bg-neutral-950 text-neutral-100 select-none overflow-hidden relative">
       {/* SLIM TOP STATUS STRIP (hidden in Fullscreen) */}
       {!isFullscreen && (
-        <header className="h-12 px-3 md:px-5 bg-neutral-900/95 border-b border-neutral-800/90 flex items-center justify-between gap-2 z-30 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="h-12 px-2 sm:px-4 md:px-5 bg-neutral-900/95 border-b border-neutral-800/90 flex items-center justify-between gap-1.5 sm:gap-2 z-30 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={onGoHome}
-              className="p-2 rounded-xl hover:bg-neutral-800 text-neutral-300 hover:text-white min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 hover:text-white flex items-center justify-center shrink-0"
               title="Volver al Inicio (JDstudio)"
             >
               <Home className="w-4 h-4" />
             </button>
-            <div className="w-9 h-7 rounded-lg bg-black border border-neutral-700/80 overflow-hidden hidden sm:flex items-center justify-center shrink-0">
+            <div className="w-9 h-7 rounded-lg bg-black border border-neutral-700/80 overflow-hidden hidden md:flex items-center justify-center shrink-0">
               <img
                 src="/assets/aistudio/file_00000000cf24820e855ae2ee6e812cd9_d0b840f9.png"
                 alt="JDstudio"
                 className="w-full h-full object-cover scale-150"
               />
             </div>
-            <span className="text-xs sm:text-sm font-semibold text-white truncate max-w-[110px] sm:max-w-[200px]">
+            <span className="hidden lg:inline text-sm font-semibold text-white truncate max-w-[180px]">
               {project.name}
             </span>
           </div>
 
-          {!isDrawingOnly ? (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                onClick={() => setIsPlaying((p) => !p)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[36px] transition-colors ${
-                  isPlaying ? 'bg-neutral-700 text-white' : 'bg-neutral-700 hover:bg-neutral-700 text-white'
-                }`}
-              >
-                {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                <span className="font-mono tabular-nums">
-                  {currentFrameIndex + 1}/{project.frames.length}
-                </span>
-              </button>
+          <div className="flex items-center justify-between flex-1 min-w-0 gap-1.5 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {!isDrawingOnly ? (
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  onClick={() => setIsPlaying((p) => !p)}
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[36px] transition-colors shrink-0 ${
+                    isPlaying ? 'bg-neutral-700 text-white' : 'bg-neutral-700 hover:bg-neutral-600 text-white'
+                  }`}
+                  title="Reproducir o pausar animación"
+                >
+                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span className="font-mono tabular-nums">
+                    {currentFrameIndex + 1}/{project.frames.length}
+                  </span>
+                </button>
 
-              <button
-                onClick={() => setTimelineVisible((v) => !v)}
-                className={`p-2 rounded-xl text-xs font-medium min-h-[36px] min-w-[36px] flex items-center justify-center transition-colors ${
-                  timelineVisible
-                    ? 'bg-neutral-800 text-neutral-300'
-                    : 'bg-neutral-800/50 text-neutral-400 hover:text-white'
-                }`}
-                title="Mostrar u ocultar línea de tiempo"
-              >
-                <Film className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
-            <span className="text-xs font-semibold text-neutral-300 whitespace-nowrap">
-              Solo Dibujo
-            </span>
-          )}
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              onClick={() => applySyncedView(viewRef.current.zoom * 0.8, viewRef.current.rotation)}
-              className="hidden sm:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
-              title="Alejar zoom"
-            >
-              <ZoomOut className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => setOpenPopover((p) => (p === 'view' ? 'none' : 'view'))}
-              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-mono tabular-nums flex items-center gap-1.5 min-h-[36px] transition-colors ${
-                openPopover === 'view' || viewModified
-                  ? 'bg-neutral-800/20 text-neutral-300 border border-neutral-500/40'
-                  : 'bg-neutral-800/70 text-neutral-400 hover:text-white'
-              }`}
-              title="Ajustar Zoom (hasta 1600%), Rotación e Importar Imagen"
-            >
-              <span>{Math.round(zoom * 100)}%</span>
-              <span aria-hidden="true">·</span>
-              <span>{Math.round(rotation)}°</span>
-            </button>
-            <button
-              onClick={() => applySyncedView(viewRef.current.zoom * 1.25, viewRef.current.rotation)}
-              className="hidden sm:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
-              title="Acercar zoom (hasta 1600%)"
-            >
-              <ZoomIn className="w-3.5 h-3.5" />
-            </button>
-            {viewModified && (
-              <button
-                onClick={handleResetView}
-                className="p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] flex items-center justify-center transition-colors"
-                title="Restablecer vista (100% · 0°)"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
+                <button
+                  onClick={() => setTimelineVisible((v) => !v)}
+                  className={`w-9 h-9 rounded-xl text-xs font-medium flex items-center justify-center transition-colors shrink-0 ${
+                    timelineVisible
+                      ? 'bg-neutral-800 text-neutral-300'
+                      : 'bg-neutral-800/50 text-neutral-400 hover:text-white'
+                  }`}
+                  title="Mostrar u ocultar línea de tiempo"
+                >
+                  <Film className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs font-semibold text-neutral-300 whitespace-nowrap shrink-0">
+                Solo Dibujo
+              </span>
             )}
 
-            <button
-              onClick={() => setGyxAiOpen((v) => !v)}
-              className={`px-2 py-1 rounded-xl border min-h-[36px] flex items-center gap-1.5 text-xs font-semibold studio-interactive ${
-                gyxAiOpen
-                  ? 'bg-neutral-700 border-neutral-400 text-white'
-                  : 'bg-neutral-800/40 hover:bg-neutral-800 border-neutral-600/60 text-neutral-200'
-              }`}
-              title="Gyx Ai — Directora y Productora de Animación"
-            >
-              <img
-                src={GYX_AI_ICON_SRC}
-                alt="Gyx Ai"
-                className="w-5 h-5 rounded-md object-cover shrink-0"
-              />
-              <span className="hidden xs:inline">Gyx Ai</span>
-            </button>
+            <div className="flex items-center gap-1 shrink-0 ml-auto">
+              <button
+                onClick={() => applySyncedView(viewRef.current.zoom * 0.8, viewRef.current.rotation)}
+                className="hidden md:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
+                title="Alejar zoom"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setOpenPopover((p) => (p === 'view' ? 'none' : 'view'))}
+                className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-mono tabular-nums flex items-center gap-1 min-h-[36px] transition-colors shrink-0 ${
+                  openPopover === 'view' || viewModified
+                    ? 'bg-neutral-800/20 text-neutral-300 border border-neutral-500/40'
+                    : 'bg-neutral-800/70 text-neutral-400 hover:text-white'
+                }`}
+                title="Ajustar Zoom (hasta 1600%), Rotación e Importar Imagen"
+              >
+                <span>{Math.round(zoom * 100)}%</span>
+                <span aria-hidden="true">·</span>
+                <span>{Math.round(rotation)}°</span>
+              </button>
+              <button
+                onClick={() => applySyncedView(viewRef.current.zoom * 1.25, viewRef.current.rotation)}
+                className="hidden md:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
+                title="Acercar zoom (hasta 1600%)"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+              </button>
+              {viewModified && (
+                <button
+                  onClick={handleResetView}
+                  className="w-8 h-9 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center transition-colors shrink-0"
+                  title="Restablecer vista (100% · 0°)"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              )}
 
-            <button
-              onClick={() => setStudio3DOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors studio-interactive"
-              title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
-            >
-              <Box className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">3D</span>
-            </button>
+              <button
+                onClick={() => setGyxAiOpen((v) => !v)}
+                className={`px-2 py-1 rounded-xl border min-h-[36px] flex items-center gap-1.5 text-xs font-semibold studio-interactive shrink-0 ${
+                  gyxAiOpen
+                    ? 'bg-neutral-700 border-neutral-400 text-white'
+                    : 'bg-neutral-800/40 hover:bg-neutral-800 border-neutral-600/60 text-neutral-200'
+                }`}
+                title="Gyx Ai — Directora y Productora de Animación"
+              >
+                <img
+                  src={GYX_AI_ICON_SRC}
+                  alt="Gyx Ai"
+                  className="w-5 h-5 rounded-md object-cover shrink-0"
+                />
+                <span className="hidden sm:inline">Gyx Ai</span>
+              </button>
 
-            <button
-              onClick={handleToggleFullscreen}
-              className="p-2 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-200 min-h-[36px] min-w-[36px] flex items-center justify-center transition-colors"
-              title="Modo Pantalla Completa (ocultar iconos)"
-            >
-              <Expand className="w-4 h-4" />
-            </button>
+              <button
+                onClick={() => setStudio3DOpen(true)}
+                className="px-2 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors studio-interactive shrink-0"
+                title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">3D</span>
+              </button>
+
+              <button
+                onClick={handleToggleFullscreen}
+                className="w-9 h-9 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center transition-colors shrink-0"
+                title="Modo Pantalla Completa (ocultar iconos)"
+              >
+                <Expand className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </header>
       )}
@@ -9939,6 +10462,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             height: project.height * baseScale,
             transform: `translate(${pan.x}px, ${pan.y}px) rotate(${rotation}deg) scale(${zoom}) scaleX(${flipX ? -1 : 1})`,
             transformOrigin: 'center center',
+            filter: valueCheckGrayscale ? 'grayscale(100%) contrast(1.06)' : undefined,
           }}
           className="relative shadow-[0_12px_48px_rgba(0,0,0,0.65)] ring-1 ring-neutral-700/60 bg-white pointer-events-none"
         >
@@ -16359,6 +16883,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     />
                   </button>
                 )}
+                {selectedTool !== 'effects' && (
+                  <button
+                    onClick={() => setNovelMechanicsOpen(true)}
+                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-100 shadow-2xl flex items-center justify-center active:scale-95 transition-transform"
+                    title="30 Mecánicas Inéditas de Animación"
+                  >
+                    <Wand2 className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   onClick={() => setRightPanelOpen(true)}
                   className="w-10 min-h-[58px] rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 transition-all"
@@ -16783,6 +17316,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </label>
               </div>
 
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setValueCheckGrayscale((v) => !v)}
+                  className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                    valueCheckGrayscale
+                      ? 'bg-neutral-700 border-neutral-400 text-white'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-300'
+                  }`}
+                >
+                  <Contrast className="w-3.5 h-3.5" /> Valor B&N
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFitCanvasToScreen}
+                  className="py-2 px-3 rounded-xl border bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Maximize className="w-3.5 h-3.5" /> Encajar 100%
+                </button>
+              </div>
+
               <div className="border-t border-neutral-800 pt-2.5">
                 <span className="block text-[11px] font-semibold text-neutral-300 mb-1.5">
                   Guías de Encuadre Pro
@@ -16795,6 +17349,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       { id: 'thirds', label: 'Tercios' },
                       { id: 'turnaround', label: '8 Cab.' },
                       { id: 'center-cross', label: 'Ejes' },
+                      { id: 'golden-ratio', label: 'φ Áurea' },
                     ] as { id: GuideOverlayType; label: string }[]
                   ).map((g) => (
                     <button
@@ -16813,18 +17368,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </div>
               </div>
 
-              <div className="border-t border-white/10 pt-2.5">
-                <span className="block text-[11px] font-semibold text-neutral-300 mb-1.5">
-                  Estilo de Vidrio UI (Glass Effect)
+              <div className="border-t border-white/10 pt-2.5 space-y-2.5">
+                <span className="block text-[11px] font-semibold text-neutral-300">
+                  Aspecto de la UI (Vidrio / Plano)
                 </span>
-                <div className="grid grid-cols-3 gap-1">
+                <div className="grid grid-cols-2 gap-1">
                   {UI_GLASS_MODES.map((g) => (
                     <button
                       key={g.id}
                       type="button"
                       onClick={() => setGlassMode(g.id)}
                       title={g.description}
-                      className={`py-1.5 px-1 rounded-lg text-[10px] font-semibold border studio-interactive ${
+                      className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold border studio-interactive ${
                         glassMode === g.id
                           ? 'bg-neutral-200 border-white text-neutral-950'
                           : 'bg-black/30 border-white/15 text-neutral-300 hover:bg-white/10'
@@ -16833,6 +17388,64 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       {g.shortLabel}
                     </button>
                   ))}
+                </div>
+
+                {glassMode !== 'flat' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[10px] text-neutral-300">
+                      <span>Difuminado</span>
+                      <span className="font-mono tabular-nums">{glassBlur} px</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={48}
+                      step={1}
+                      value={glassBlur}
+                      onChange={(e) => setGlassBlur(Number(e.target.value))}
+                      className="w-full studio-slider"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] text-neutral-300">
+                    <span>{glassMode === 'flat' ? 'Color base' : 'Color vidrio'}</span>
+                    <div className="flex items-center gap-1">
+                      {glassColor !== DEFAULT_UI_GLASS_COLOR && (
+                        <button
+                          type="button"
+                          onClick={() => setGlassColor(DEFAULT_UI_GLASS_COLOR)}
+                          className="text-[9px] px-1.5 py-0.5 rounded bg-white/10 text-neutral-200 border border-white/15"
+                        >
+                          Gris
+                        </button>
+                      )}
+                      <input
+                        type="color"
+                        value={glassColor}
+                        onChange={(e) => setGlassColor(e.target.value)}
+                        className="w-5 h-5 rounded border border-white/25 bg-transparent cursor-pointer"
+                        title="Color personalizado"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {UI_GLASS_COLOR_PRESETS.slice(0, 5).map((preset) => (
+                      <button
+                        key={preset.hex}
+                        type="button"
+                        onClick={() => setGlassColor(preset.hex)}
+                        title={preset.label}
+                        className={`h-5 rounded border ${
+                          glassColor.toLowerCase() === preset.hex.toLowerCase()
+                            ? 'border-white ring-1 ring-white/50'
+                            : 'border-white/20'
+                        }`}
+                        style={{ backgroundColor: preset.hex }}
+                      />
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -17226,6 +17839,61 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   title="Limpiar capa actual"
                 >
                   <Eraser className="w-3 h-3" /> Limp
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={handleAddBackgroundLayer}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                  title="Crear capa de fondo atrás"
+                >
+                  + Fondo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddGlowLayer}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                  title="Crear capa Luz FX (Screen)"
+                >
+                  + Luz FX
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddShadowLayer}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                  title="Crear capa Sombra (Multiply)"
+                >
+                  + Sombra
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleSoloLayer(activeLayerId)}
+                  className={`py-1.5 px-1 rounded-lg border text-[10px] font-semibold ${
+                    soloRestoreVisibilityRef.current
+                      ? 'bg-neutral-700 border-neutral-400 text-white'
+                      : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
+                  }`}
+                  title="Ver solo capa activa"
+                >
+                  Solo
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShowAllLayers}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                  title="Mostrar todas las capas"
+                >
+                  Todas ON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleLockOtherLayers(activeLayerId)}
+                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                  title="Bloquear demás capas"
+                >
+                  Bloq. Otras
                 </button>
               </div>
 
@@ -17760,6 +18428,41 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onImportProjectJson={handleImportProjectJson}
         onUpdateLayerMeta={handleUpdateLayerMeta}
         onOpenGyxAi={() => setGyxAiOpen(true)}
+        playbackSpeed={playbackSpeed}
+        onChangePlaybackSpeed={setPlaybackSpeed}
+        valueCheckGrayscale={valueCheckGrayscale}
+        onToggleValueCheckGrayscale={() => setValueCheckGrayscale((v) => !v)}
+        onFitCanvasToScreen={handleFitCanvasToScreen}
+        onExportSvg={handleExportSvg}
+        onClearRenderCache={handleClearRenderCache}
+        onAddBackgroundLayer={handleAddBackgroundLayer}
+        onAddGlowLayer={handleAddGlowLayer}
+        onAddShadowLayer={handleAddShadowLayer}
+        onToggleSoloLayer={handleToggleSoloLayer}
+        isSoloLayerActive={Boolean(soloRestoreVisibilityRef.current)}
+        onShowAllLayers={handleShowAllLayers}
+        onLockOtherLayers={handleLockOtherLayers}
+        onReverseFrames={handleReverseFrames}
+        onCreatePingPongLoop={handleCreatePingPongLoop}
+        onConvertFramesToTwos={handleConvertAllFramesToTwos}
+        onRemoveEmptyFrames={handleRemoveEmptyFrames}
+        onInsertAutoBreakdown={handleInsertAutoBreakdownFrame}
+        onDuplicateFrameToEnd={handleDuplicateFrameToEnd}
+        onOpenNovelMechanics={() => setNovelMechanicsOpen(true)}
+      />
+
+      {/* 30 NOVEL ANIMATION MECHANICS MODAL */}
+      <NovelMechanicsModal
+        open={novelMechanicsOpen}
+        onClose={() => setNovelMechanicsOpen(false)}
+        activeLayerName={
+          project.layers.find((l) => l.id === activeLayerId)?.name || 'Capa actual'
+        }
+        currentFrameIndex={currentFrameIndex}
+        totalFrames={project.frames.length}
+        isDrawingOnly={isDrawingOnly}
+        defaultColor={brushColor}
+        onApplyMechanic={handleApplyNovelMechanic}
       />
 
       {/* NODE VIEW COMPOSITOR OVERLAY */}
@@ -18014,6 +18717,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onClose={() => setGyxAiOpen(false)}
         project={project}
         currentFrameIndex={currentFrameIndex}
+        activeLayerId={activeLayerId}
         getCanvasPreviewDataUrl={getGyxCanvasPreviewDataUrl}
         onApplyPlan={handleApplyGyxPlan}
         onPlayAnimation={() => {

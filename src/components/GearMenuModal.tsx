@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  X, Settings, RotateCw, ZoomIn, FlipHorizontal2, Grid, Layers,
+  X, Settings, RotateCw, RotateCcw, ZoomIn, FlipHorizontal2, Grid, Layers,
   Eye, EyeOff, Plus, Trash2, Copy, Film, Sparkles, Download, Home,
   Play, Pause, RefreshCw, Check, Pencil, Eraser, PaintBucket, Lasso,
   Wand2, Hand, Pipette, Square, Circle, Minus, Star, ClipboardPaste, Scissors, Bone,
@@ -22,7 +22,16 @@ import {
 } from '../data/presets';
 import { registerCustomBrushCanvas } from '../utils/canvasRenderer';
 import { GYX_AI_ICON_SRC } from '../utils/gyxDirector';
-import { UI_GLASS_MODES, useUiGlassMode } from '../utils/uiGlassTheme';
+import {
+  DEFAULT_UI_GLASS_BLUR,
+  DEFAULT_UI_GLASS_COLOR,
+  UI_GLASS_COLOR_PRESETS,
+  UI_GLASS_MODES,
+  getGlassModePreviewStyle,
+  useUiGlassBlur,
+  useUiGlassColor,
+  useUiGlassMode,
+} from '../utils/uiGlassTheme';
 import { BrushStrokePreview } from './BrushStrokePreview';
 
 const GyxAiIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -31,6 +40,10 @@ const GyxAiIcon: React.FC<{ className?: string }> = ({ className }) => (
     alt="Gyx Ai"
     className={`${className || 'w-5 h-5'} rounded-md object-cover`}
   />
+);
+
+const FlipVertIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <FlipHorizontal2 className={`${className || 'w-5 h-5'} rotate-90`} />
 );
 import {
   AnimationStyleId,
@@ -190,6 +203,28 @@ interface GearMenuModalProps {
   onImportProjectJson?: (file: File) => void;
   onUpdateLayerMeta?: (id: string, patch: Partial<LayerMeta>) => void;
   onOpenGyxAi?: () => void;
+  // 30 New Studio Options Props
+  playbackSpeed?: 0.5 | 1 | 1.5 | 2;
+  onChangePlaybackSpeed?: (speed: 0.5 | 1 | 1.5 | 2) => void;
+  valueCheckGrayscale?: boolean;
+  onToggleValueCheckGrayscale?: () => void;
+  onFitCanvasToScreen?: () => void;
+  onExportSvg?: () => void;
+  onClearRenderCache?: () => void;
+  onAddBackgroundLayer?: () => void;
+  onAddGlowLayer?: () => void;
+  onAddShadowLayer?: () => void;
+  onToggleSoloLayer?: (id: string) => void;
+  isSoloLayerActive?: boolean;
+  onShowAllLayers?: () => void;
+  onLockOtherLayers?: (id: string) => void;
+  onReverseFrames?: () => void;
+  onCreatePingPongLoop?: () => void;
+  onConvertFramesToTwos?: () => void;
+  onRemoveEmptyFrames?: () => void;
+  onInsertAutoBreakdown?: () => void;
+  onDuplicateFrameToEnd?: () => void;
+  onOpenNovelMechanics?: () => void;
 }
 
 type ModalTab =
@@ -317,9 +352,32 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onImportProjectJson,
   onUpdateLayerMeta,
   onOpenGyxAi,
+  playbackSpeed = 1,
+  onChangePlaybackSpeed,
+  valueCheckGrayscale = false,
+  onToggleValueCheckGrayscale,
+  onFitCanvasToScreen,
+  onExportSvg,
+  onClearRenderCache,
+  onAddBackgroundLayer,
+  onAddGlowLayer,
+  onAddShadowLayer,
+  onToggleSoloLayer,
+  isSoloLayerActive = false,
+  onShowAllLayers,
+  onLockOtherLayers,
+  onReverseFrames,
+  onCreatePingPongLoop,
+  onConvertFramesToTwos,
+  onRemoveEmptyFrames,
+  onInsertAutoBreakdown,
+  onDuplicateFrameToEnd,
+  onOpenNovelMechanics,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [glassMode, setGlassMode] = useUiGlassMode();
+  const [glassColor, setGlassColor] = useUiGlassColor();
+  const [glassBlur, setGlassBlur] = useUiGlassBlur();
   const [brushCategory, setBrushCategory] = useState<'Todas' | BrushCategory>('Todas');
   const [brushQuery, setBrushQuery] = useState<string>('');
   const [importNewLayer, setImportNewLayer] = useState(true);
@@ -541,6 +599,31 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'auto-lipsync', label: 'Lip-Sync Auto', icon: MessageSquarePlus, highlight: true },
     { id: 'asset-library', label: 'Bib. Activos', icon: SwatchBook, highlight: true },
     { id: 'render-passes', label: 'Pases Render', icon: SplitSquareVertical, highlight: true },
+    { id: 'tool-mirror-draw-flip', label: 'Espejo Horiz. Capa', icon: FlipHorizontal2, highlight: true },
+    { id: 'tool-vertical-flip-layer', label: 'Volteo Vert. Capa', icon: FlipVertIcon, highlight: true },
+    { id: 'tool-center-layer-art', label: 'Centrar Arte', icon: Maximize2, highlight: true },
+    { id: 'tool-fit-layer-canvas', label: 'Ajustar al Lienzo', icon: Expand, highlight: true },
+    { id: 'tool-auto-ink-thicken', label: 'Engrosar Tinta +25%', icon: Plus, highlight: true },
+    { id: 'tool-auto-ink-thin', label: 'Afinar Tinta -20%', icon: Minus, highlight: true },
+    { id: 'tool-smooth-all-strokes', label: 'Suavizar Trazos', icon: Spline, highlight: true },
+    { id: 'tool-convert-to-colorart', label: 'Pasar a Color Art', icon: PaintRoller, highlight: true },
+    { id: 'tool-extract-silhouette', label: 'Silueta Pose', icon: Ghost, highlight: true },
+    { id: 'tool-random-palette-cycle', label: 'Rotar Paleta', icon: Palette, highlight: true },
+    { id: 'tool-simplify-vectors', label: 'Simplificar Vect.', icon: Spline, highlight: true },
+    { id: 'tool-dashed-ink', label: 'Trazo Discont.', icon: Minus, highlight: true },
+    { id: 'tool-double-outline', label: 'Doble Contorno', icon: CopyPlus, highlight: true },
+    { id: 'tool-close-open-paths', label: 'Cerrar Trazos', icon: CircleDot, highlight: true },
+    { id: 'tool-warm-tint-shift', label: 'Tinte Cálido', icon: SunMedium, highlight: true },
+    { id: 'tool-cool-tint-shift', label: 'Tinte Frío', icon: Moon, highlight: true },
+    { id: 'tool-boost-saturation', label: 'Avivar Color', icon: Sparkles, highlight: true },
+    { id: 'tool-pastel-soften', label: 'Modo Pastel', icon: Palette, highlight: true },
+    { id: 'tool-rotate-layer-90cw', label: 'Rotar +90°', icon: RotateCw, highlight: true },
+    { id: 'tool-rotate-layer-90ccw', label: 'Rotar -90°', icon: RotateCcw, highlight: true },
+    { id: 'tool-split-line-color', label: 'Sep. Line/Color', icon: Layers, highlight: true },
+    { id: 'tool-rasterize-layer', label: 'Rasterizar Capa', icon: ImageIcon, highlight: true },
+    { id: 'tool-clone-to-next-frame', label: 'Clonar Sig. Fot.', icon: CopyPlus, highlight: true },
+    { id: 'tool-propagate-layer-all', label: 'Propagar Todos', icon: Repeat, highlight: true },
+    { id: 'tool-micro-jitter-frame', label: 'Vibración Trazo', icon: Activity, highlight: true },
     { id: 'gyx-ai', label: 'Gyx Ai (Directora)', icon: GyxAiIcon, highlight: true },
   ];
 
@@ -564,7 +647,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           item.id !== 'advanced-onion' &&
           item.id !== 'morphing' &&
           item.id !== 'master-controllers' &&
-          item.id !== 'breakdown-assistant'
+          item.id !== 'breakdown-assistant' &&
+          item.id !== 'tool-clone-to-next-frame' &&
+          item.id !== 'tool-propagate-layer-all'
       )
     : allToolItems;
 
@@ -717,6 +802,34 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
         <div className="p-5 flex-1 min-h-0 touch-scroll-y space-y-5">
           {tab === 'herramientas' && (
             <div className="space-y-5">
+              {onOpenNovelMechanics && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenNovelMechanics();
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-neutral-100 hover:bg-white text-neutral-950 flex items-center justify-between gap-3 shadow-lg active:scale-[0.99] transition-all min-h-[54px]"
+                >
+                  <div className="flex items-center gap-3 min-w-0 text-left">
+                    <div className="w-9 h-9 rounded-xl bg-neutral-950 text-white flex items-center justify-center shrink-0">
+                      <Wand2 className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold truncate">
+                        30 Mecánicas Inéditas de Animación
+                      </div>
+                      <div className="text-[11px] text-neutral-600 truncate">
+                        Gravedad de tinta · Entropía · Mitosis · Boil · Origami · Óptica
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold shrink-0 px-2.5 py-1 rounded-lg bg-neutral-950 text-white">
+                    Abrir
+                  </span>
+                </button>
+              )}
+
               {/* Drawing & Selection & Bone Puppet Grid */}
               <div>
                 <label className="block text-xs font-semibold text-neutral-300 mb-2">
@@ -1273,46 +1386,21 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'interfaz' && (
             <div className="space-y-5">
-              {/* 3 Glass Effect UI Theme Selector */}
-              <div className="bg-neutral-950 border border-white/10 rounded-2xl p-4 space-y-3">
+              {/* 4 UI Theme Selector + Blur & Color */}
+              <div className="bg-neutral-950 border border-white/10 rounded-2xl p-4 space-y-4">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-neutral-300" />
-                    Estilo de Vidrio UI (Glass Effect)
+                    Aspecto y Vidrio de la UI
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-0.5">
-                    Cambia en tiempo real entre vidrio esmerilado mate, cristal translúcido o cristal líquido.
+                    Cambia en tiempo real entre Esmerilado Mate, Cristal Translúcido, Cristal Líquido o Clásico Plano tradicional.
                   </p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {UI_GLASS_MODES.map((g) => {
                     const active = glassMode === g.id;
-                    const previewStyle: React.CSSProperties =
-                      g.id === 'matte'
-                        ? {
-                            backgroundColor: 'rgba(28, 28, 32, 0.78)',
-                            backgroundImage:
-                              'linear-gradient(160deg, rgba(255,255,255,0.12) 0%, rgba(0,0,0,0.28) 100%)',
-                            boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)',
-                            borderColor: 'rgba(255,255,255,0.16)',
-                          }
-                        : g.id === 'frosted'
-                        ? {
-                            backgroundColor: 'rgba(255, 255, 255, 0.14)',
-                            backgroundImage:
-                              'linear-gradient(145deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 100%)',
-                            boxShadow:
-                              'inset 0 0 14px rgba(255,255,255,0.22), inset 0 1px 0 rgba(255,255,255,0.55)',
-                            borderColor: 'rgba(255,255,255,0.36)',
-                          }
-                        : {
-                            backgroundColor: 'rgba(14, 14, 18, 0.56)',
-                            backgroundImage:
-                              'linear-gradient(164deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.08) 40%, rgba(0,0,0,0.28) 42%, rgba(255,255,255,0.04) 100%)',
-                            boxShadow:
-                              'inset 0 1.5px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.22)',
-                            borderColor: 'rgba(255,255,255,0.32)',
-                          };
+                    const previewStyle = getGlassModePreviewStyle(g.id, glassColor, glassBlur);
                     return (
                       <button
                         key={g.id}
@@ -1342,6 +1430,113 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Blur slider */}
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-neutral-200">
+                      Nivel de difuminado (Blur)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-mono text-neutral-300 bg-black/30 px-2 py-0.5 rounded border border-white/10 tabular-nums">
+                        {glassMode === 'flat' ? 'Desactivado' : `${glassBlur} px`}
+                      </span>
+                      {glassMode !== 'flat' && glassBlur !== DEFAULT_UI_GLASS_BLUR && (
+                        <button
+                          type="button"
+                          onClick={() => setGlassBlur(DEFAULT_UI_GLASS_BLUR)}
+                          className="text-[10px] text-neutral-200 bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded border border-white/15"
+                        >
+                          24px
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {glassMode === 'flat' ? (
+                    <p className="text-[10px] text-neutral-400">
+                      El estilo Clásico Plano usa paneles grises sólidos sin desenfoque ni efectos.
+                    </p>
+                  ) : (
+                    <>
+                      <input
+                        type="range"
+                        min={0}
+                        max={48}
+                        step={1}
+                        value={glassBlur}
+                        onChange={(e) => setGlassBlur(Number(e.target.value))}
+                        className="w-full studio-slider"
+                      />
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { label: 'Suave', val: 10 },
+                          { label: 'Medio', val: 24 },
+                          { label: 'Intenso', val: 38 },
+                        ].map((p) => (
+                          <button
+                            key={p.val}
+                            type="button"
+                            onClick={() => setGlassBlur(p.val)}
+                            className={`py-1 rounded-lg text-[10px] font-semibold border ${
+                              glassBlur === p.val
+                                ? 'bg-neutral-200 text-neutral-950 border-white'
+                                : 'bg-black/25 text-neutral-300 border-white/10 hover:bg-white/10'
+                            }`}
+                          >
+                            {p.label} ({p.val}px)
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Color swatches */}
+                <div className="pt-3 border-t border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-neutral-200 flex items-center gap-1.5">
+                      <Palette className="w-3.5 h-3.5 text-neutral-300" />
+                      {glassMode === 'flat' ? 'Color base de interfaz' : 'Tinte del vidrio'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {glassColor !== DEFAULT_UI_GLASS_COLOR && (
+                        <button
+                          type="button"
+                          onClick={() => setGlassColor(DEFAULT_UI_GLASS_COLOR)}
+                          className="text-[10px] text-neutral-200 bg-white/10 hover:bg-white/20 px-2 py-0.5 rounded border border-white/15"
+                        >
+                          Gris
+                        </button>
+                      )}
+                      <input
+                        type="color"
+                        value={glassColor}
+                        onChange={(e) => setGlassColor(e.target.value)}
+                        className="w-6 h-6 rounded border border-white/25 bg-transparent cursor-pointer"
+                        title="Color personalizado"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                    {UI_GLASS_COLOR_PRESETS.map((preset) => {
+                      const active = glassColor.toLowerCase() === preset.hex.toLowerCase();
+                      return (
+                        <button
+                          key={preset.hex}
+                          type="button"
+                          onClick={() => setGlassColor(preset.hex)}
+                          title={preset.label}
+                          className={`h-7 rounded-lg border flex items-center justify-center ${
+                            active ? 'border-white ring-1 ring-white/50' : 'border-white/20'
+                          }`}
+                          style={{ backgroundColor: preset.hex }}
+                        >
+                          {active && <Check className="w-3 h-3 text-white" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1845,6 +2040,30 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   <Grid className="w-4 h-4" />
                   Cuadrícula
                 </button>
+                {onToggleValueCheckGrayscale && (
+                  <button
+                    type="button"
+                    onClick={onToggleValueCheckGrayscale}
+                    className={`py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] ${
+                      valueCheckGrayscale
+                        ? 'bg-neutral-700 border-neutral-400 text-white'
+                        : 'bg-neutral-950 border-neutral-800 text-neutral-300'
+                    }`}
+                  >
+                    <Contrast className="w-4 h-4" />
+                    Valor Tonal B&N
+                  </button>
+                )}
+                {onFitCanvasToScreen && (
+                  <button
+                    type="button"
+                    onClick={onFitCanvasToScreen}
+                    className="py-3 px-4 rounded-xl border bg-neutral-950 hover:bg-neutral-800 border-neutral-800 text-neutral-200 text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px]"
+                  >
+                    <Maximize className="w-4 h-4" />
+                    Encajar 100% (Fit)
+                  </button>
+                )}
               </div>
 
               {/* Pro Studio Guides & Paper Color */}
@@ -1861,6 +2080,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         { id: 'thirds', label: 'Tercios' },
                         { id: 'turnaround', label: '8 Cabezas' },
                         { id: 'center-cross', label: 'Ejes / Cruz' },
+                        { id: 'golden-ratio', label: 'Regla de Oro φ' },
                       ] as { id: GuideOverlayType; label: string }[]
                     ).map((g) => (
                       <button
@@ -2072,6 +2292,90 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                 );
               })()}
+
+              {/* Presets de Capa + Gestión Masiva */}
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-2.5 space-y-2">
+                <span className="block text-[11px] font-semibold text-neutral-300 px-1">
+                  Capas Especiales y Lote por Fotogramas
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {onAddBackgroundLayer && (
+                    <button
+                      type="button"
+                      onClick={onAddBackgroundLayer}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-semibold min-h-[38px]"
+                    >
+                      + Capa Fondo
+                    </button>
+                  )}
+                  {onAddGlowLayer && (
+                    <button
+                      type="button"
+                      onClick={onAddGlowLayer}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-semibold min-h-[38px]"
+                    >
+                      + Capa Luz FX
+                    </button>
+                  )}
+                  {onAddShadowLayer && (
+                    <button
+                      type="button"
+                      onClick={onAddShadowLayer}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-semibold min-h-[38px]"
+                    >
+                      + Capa Sombra
+                    </button>
+                  )}
+                  {onToggleSoloLayer && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleSoloLayer(activeLayerId)}
+                      className={`px-2 py-2 rounded-xl border text-[11px] font-semibold min-h-[38px] ${
+                        isSoloLayerActive
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
+                      }`}
+                    >
+                      {isSoloLayerActive ? 'Salir Solo' : 'Modo Solo'}
+                    </button>
+                  )}
+                  {onShowAllLayers && (
+                    <button
+                      type="button"
+                      onClick={onShowAllLayers}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-semibold min-h-[38px]"
+                    >
+                      Mostrar Todas
+                    </button>
+                  )}
+                  {onLockOtherLayers && (
+                    <button
+                      type="button"
+                      onClick={() => onLockOtherLayers(activeLayerId)}
+                      className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-semibold min-h-[38px]"
+                    >
+                      Bloq. Otras
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={project.layers.findIndex((l) => l.id === activeLayerId) >= project.layers.length - 1}
+                    onClick={() => onMergeLayerUp?.(true)}
+                    className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 disabled:opacity-35 text-[11px] font-semibold min-h-[38px]"
+                    title="Unir con capa superior en toda la animación"
+                  >
+                    Unir ↑ Todos F
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onClearLayer?.(activeLayerId, true)}
+                    className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 text-[11px] font-semibold min-h-[38px]"
+                    title="Vaciar capa activa en todos los fotogramas"
+                  >
+                    Limpiar Todos F
+                  </button>
+                </div>
+              </div>
 
               <div className="space-y-2.5">
                 {[...project.layers].reverse().map((layer: LayerMeta, revIdx) => {
@@ -2400,6 +2704,23 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               </div>
 
+              {onOpenNovelMechanics && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenNovelMechanics();
+                  }}
+                  className="w-full py-3 px-4 rounded-xl bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-between gap-2 min-h-[44px] transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <Wand2 className="w-4 h-4" />
+                    30 Mecánicas Inéditas (Física, Temporal, Óptica)
+                  </span>
+                  <span className="font-mono text-[11px] text-neutral-600">Abrir →</span>
+                </button>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <div className="flex items-center justify-between mb-2">
@@ -2442,6 +2763,29 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   >
                     {isLooping ? 'Bucle Activado' : 'Una vez'}
                   </button>
+                  {onChangePlaybackSpeed && (
+                    <div className="mt-2">
+                      <span className="block text-[10px] text-neutral-400 mb-1">
+                        Multiplicador de Reproducción
+                      </span>
+                      <div className="grid grid-cols-4 gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
+                        {([0.5, 1, 1.5, 2] as const).map((sp) => (
+                          <button
+                            key={sp}
+                            type="button"
+                            onClick={() => onChangePlaybackSpeed(sp)}
+                            className={`py-1.5 rounded-lg text-[11px] font-mono font-semibold ${
+                              playbackSpeed === sp
+                                ? 'bg-neutral-700 text-white'
+                                : 'text-neutral-400 hover:text-neutral-200'
+                            }`}
+                          >
+                            {sp}x
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2554,6 +2898,69 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   >
                     Exponer en 3s (+2 copias)
                   </button>
+                </div>
+              </div>
+
+              {/* Acciones Avanzadas de Línea de Tiempo */}
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2.5">
+                <span className="block text-xs font-semibold text-white">
+                  Operaciones Inteligentes de Línea de Tiempo
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {onReverseFrames && (
+                    <button
+                      type="button"
+                      onClick={onReverseFrames}
+                      className="py-2 px-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[40px]"
+                    >
+                      Invertir Orden
+                    </button>
+                  )}
+                  {onCreatePingPongLoop && (
+                    <button
+                      type="button"
+                      onClick={onCreatePingPongLoop}
+                      className="py-2 px-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[40px]"
+                    >
+                      Ciclo Ping-Pong
+                    </button>
+                  )}
+                  {onConvertFramesToTwos && (
+                    <button
+                      type="button"
+                      onClick={onConvertFramesToTwos}
+                      className="py-2 px-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[40px]"
+                    >
+                      Convertir a 2s
+                    </button>
+                  )}
+                  {onRemoveEmptyFrames && (
+                    <button
+                      type="button"
+                      onClick={onRemoveEmptyFrames}
+                      className="py-2 px-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[40px]"
+                    >
+                      Limpiar Vacíos
+                    </button>
+                  )}
+                  {onInsertAutoBreakdown && (
+                    <button
+                      type="button"
+                      onClick={onInsertAutoBreakdown}
+                      className="py-2 px-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[40px]"
+                    >
+                      Pose Intermedia Auto
+                    </button>
+                  )}
+                  {onDuplicateFrameToEnd && (
+                    <button
+                      type="button"
+                      onClick={onDuplicateFrameToEnd}
+                      className="py-2 px-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl text-[11px] font-semibold min-h-[40px]"
+                    >
+                      Duplicar al Final
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -3014,6 +3421,51 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 )}
               </div>
 
+              {/* Project Live Stats & Render Cache */}
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-white">
+                    Estadísticas y Caché de Render
+                  </span>
+                  {onClearRenderCache && (
+                    <button
+                      type="button"
+                      onClick={onClearRenderCache}
+                      className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-[11px] font-semibold flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Limpiar Caché Render
+                    </button>
+                  )}
+                </div>
+                {(() => {
+                  const totalElements = project.frames.reduce((acc, f) => acc + f.elements.length, 0);
+                  const bitmapElements = project.frames.reduce(
+                    (acc, f) => acc + f.elements.filter((e) => e.type === 'bitmap' || e.type === 'fill').length,
+                    0
+                  );
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                      <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2">
+                        <div className="text-xs font-mono font-bold text-white">{project.frames.length}</div>
+                        <div className="text-[10px] text-neutral-400">Fotogramas</div>
+                      </div>
+                      <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2">
+                        <div className="text-xs font-mono font-bold text-white">{project.layers.length}</div>
+                        <div className="text-[10px] text-neutral-400">Capas</div>
+                      </div>
+                      <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2">
+                        <div className="text-xs font-mono font-bold text-white">{totalElements}</div>
+                        <div className="text-[10px] text-neutral-400">Trazos / Elem.</div>
+                      </div>
+                      <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2">
+                        <div className="text-xs font-mono font-bold text-white">{bitmapElements}</div>
+                        <div className="text-[10px] text-neutral-400">Bitmaps / Fill</div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
               {/* Touch, Stylus & Gesture Controls */}
               <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-white">
@@ -3236,6 +3688,24 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                   <Download className={`w-5 h-5 shrink-0 ${isDrawingOnly ? 'text-white' : 'text-neutral-400'}`} />
                 </button>
+
+                {onExportSvg && (
+                  <button
+                    type="button"
+                    onClick={onExportSvg}
+                    className="p-4 bg-neutral-950 hover:bg-neutral-800 border border-neutral-800 text-white rounded-2xl text-left flex items-center justify-between transition-colors min-h-[60px]"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold">
+                        Exportar Fotograma Vectorial (.svg)
+                      </div>
+                      <div className="text-xs text-neutral-400 mt-0.5">
+                        Gráficos vectoriales escalables del fotograma #{currentFrameIndex + 1} por capas
+                      </div>
+                    </div>
+                    <Download className="w-5 h-5 text-neutral-400 shrink-0" />
+                  </button>
+                )}
               </div>
 
               <div className="border-t border-neutral-800 pt-4">

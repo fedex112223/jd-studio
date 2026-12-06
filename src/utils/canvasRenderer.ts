@@ -5760,4 +5760,109 @@ function stampCustomBrush(
   ctx.drawImage(brushCanvas, x - w / 2, y - h / 2, w, h);
 }
 
+export function clearAllBitmapCaches(): number {
+  const total =
+    bitmapCache.size +
+    softStampCache.size +
+    tintedCustomBrushCache.size +
+    tintedGrainTileCache.size +
+    texturedStampCache.size;
+  bitmapCache.clear();
+  softStampCache.clear();
+  tintedCustomBrushCache.clear();
+  tintedGrainTileCache.clear();
+  texturedStampCache.clear();
+  return total;
+}
+
+function escapeXmlAttr(str: string): string {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function exportFrameSvg(project: Project, frameIndex: number): boolean {
+  const frame = project.frames[frameIndex];
+  if (!frame) return false;
+  const w = project.width;
+  const h = project.height;
+  const layerMap = new Map<string, LayerMeta>(project.layers.map((l) => [l.id, l]));
+
+  const parts: string[] = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`,
+  ];
+  if (project.paperColor && project.paperColor !== 'transparent') {
+    parts.push(`<rect x="0" y="0" width="${w}" height="${h}" fill="${escapeXmlAttr(project.paperColor)}" />`);
+  }
+
+  for (const layer of project.layers) {
+    if (!layer.visible) continue;
+    const layerEls = frame.elements.filter((el) => el.layerId === layer.id);
+    if (layerEls.length === 0) continue;
+
+    parts.push(`<g id="${escapeXmlAttr(layer.name)}" opacity="${layer.opacity ?? 1}">`);
+    for (const el of layerEls) {
+      if (el.subLayer === 'color-art' && layer.colorArtVisible === false) continue;
+      if (el.subLayer !== 'color-art' && layer.lineArtVisible === false) continue;
+      const op = el.opacity ?? 1;
+      const fill = el.fill && el.fill !== 'transparent' ? escapeXmlAttr(el.fill) : 'none';
+      const stroke = el.stroke && el.stroke !== 'transparent' ? escapeXmlAttr(el.stroke) : 'none';
+      const sw = el.strokeWidth ?? 0;
+
+      if (el.type === 'circle') {
+        const r = Math.max(1, el.radius ?? 20);
+        parts.push(
+          `<circle cx="${el.x}" cy="${el.y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" />`
+        );
+      } else if (el.type === 'rect') {
+        parts.push(
+          `<rect x="${el.x}" y="${el.y}" width="${el.width ?? 40}" height="${el.height ?? 40}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" opacity="${op}" />`
+        );
+      } else if (el.type === 'line') {
+        parts.push(
+          `<line x1="${el.x}" y1="${el.y}" x2="${el.endX ?? el.x}" y2="${el.endY ?? el.y}" stroke="${stroke}" stroke-width="${Math.max(1, sw)}" stroke-linecap="round" opacity="${op}" />`
+        );
+      } else if (el.type === 'star') {
+        const outerR = Math.max(4, el.radius ?? 24);
+        const innerR = outerR * 0.45;
+        const pts: string[] = [];
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const a = (i * Math.PI) / 5 - Math.PI / 2;
+          pts.push(`${(el.x + Math.cos(a) * r).toFixed(1)},${(el.y + Math.sin(a) * r).toFixed(1)}`);
+        }
+        parts.push(
+          `<polygon points="${pts.join(' ')}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round" opacity="${op}" />`
+        );
+      } else if ((el.type === 'path' || el.type === 'lasso-fill') && Array.isArray(el.points) && el.points.length >= 2) {
+        const d = el.points
+          .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+          .join(' ') + (el.type === 'lasso-fill' ? ' Z' : '');
+        parts.push(
+          `<path d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" opacity="${op}" />`
+        );
+      } else if ((el.type === 'bitmap' || el.type === 'fill') && el.dataUrl) {
+        const bw = el.width ?? w;
+        const bh = el.height ?? h;
+        parts.push(
+          `<image href="${escapeXmlAttr(el.dataUrl)}" x="${el.x}" y="${el.y}" width="${bw}" height="${bh}" opacity="${op}" />`
+        );
+      }
+    }
+    parts.push(`</g>`);
+  }
+
+  void layerMap;
+  parts.push(`</svg>`);
+
+  const blob = new Blob([parts.join('\n')], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const safeName = project.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_');
+  triggerDownload(url, `${safeName}_frame_${frameIndex + 1}.svg`);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return true;
+}
 

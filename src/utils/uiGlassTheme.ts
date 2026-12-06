@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 
-export type UiGlassMode = 'matte' | 'frosted' | 'liquid';
+export type UiGlassMode = 'matte' | 'frosted' | 'liquid' | 'flat';
 
 export const UI_GLASS_STORAGE_KEY = 'jdstudio_ui_glass_mode_v1';
 export const UI_GLASS_COLOR_STORAGE_KEY = 'jdstudio_ui_glass_color_v1';
+export const UI_GLASS_BLUR_STORAGE_KEY = 'jdstudio_ui_glass_blur_v1';
 export const DEFAULT_UI_GLASS_COLOR = '#18181c';
+export const DEFAULT_UI_GLASS_BLUR = 24;
 
 const GLASS_CHANGE_EVENT = 'jdstudio-glass-change';
 const GLASS_COLOR_CHANGE_EVENT = 'jdstudio-glass-color-change';
+const GLASS_BLUR_CHANGE_EVENT = 'jdstudio-glass-blur-change';
 
 export interface UiGlassModeMeta {
   id: UiGlassMode;
@@ -39,19 +42,25 @@ export const UI_GLASS_MODES: UiGlassModeMeta[] = [
     id: 'matte',
     label: 'Esmerilado Mate',
     shortLabel: 'Mate',
-    description: 'Vidrio satinado con micro-grano y difusión suave',
+    description: 'Vidrio satinado con micro-grano y difuminado regulable',
   },
   {
     id: 'frosted',
     label: 'Cristal Translúcido',
     shortLabel: 'Translúcido',
-    description: 'Vidrio transparente con desenfoque profundo y halo luminoso en bordes',
+    description: 'Vidrio transparente con difuminado regulable y halo luminoso en bordes',
   },
   {
     id: 'liquid',
     label: 'Cristal Líquido',
     shortLabel: 'Líquido',
     description: 'Reflejo especular brillante en ángulo y bisel de cristal pulido',
+  },
+  {
+    id: 'flat',
+    label: 'Clásico Plano',
+    shortLabel: 'Plano',
+    description: 'Interfaz tradicional de estudio: gris sólido plano sin desenfoque ni efectos',
   },
 ];
 
@@ -73,6 +82,12 @@ function normalizeHex(hex: unknown): string {
   return DEFAULT_UI_GLASS_COLOR;
 }
 
+function normalizeBlur(blur: unknown): number {
+  const num = Number(blur);
+  if (!Number.isFinite(num)) return DEFAULT_UI_GLASS_BLUR;
+  return Math.max(0, Math.min(48, Math.round(num)));
+}
+
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const norm = normalizeHex(hex);
   const num = parseInt(norm.slice(1), 16);
@@ -91,7 +106,7 @@ export function getStoredUiGlassMode(): UiGlassMode {
   if (typeof window === 'undefined') return 'matte';
   try {
     const val = window.localStorage.getItem(UI_GLASS_STORAGE_KEY);
-    if (val === 'matte' || val === 'frosted' || val === 'liquid') {
+    if (val === 'matte' || val === 'frosted' || val === 'liquid' || val === 'flat') {
       return val;
     }
   } catch {
@@ -111,6 +126,17 @@ export function getStoredUiGlassColor(): string {
   return DEFAULT_UI_GLASS_COLOR;
 }
 
+export function getStoredUiGlassBlur(): number {
+  if (typeof window === 'undefined') return DEFAULT_UI_GLASS_BLUR;
+  try {
+    const val = window.localStorage.getItem(UI_GLASS_BLUR_STORAGE_KEY);
+    if (val !== null) return normalizeBlur(val);
+  } catch {
+    // ignore
+  }
+  return DEFAULT_UI_GLASS_BLUR;
+}
+
 function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
   const norm = normalizeHex(colorHex);
   const { r: rawR, g: rawG, b: rawB } = hexToRgb(norm);
@@ -125,6 +151,15 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
   const borderG = clampByte(rawG * 0.45 + 145);
   const borderB = clampByte(rawB * 0.45 + 145);
 
+  if (mode === 'flat') {
+    return {
+      bg: `rgb(${r}, ${g}, ${b})`,
+      subtleBg: `rgb(${clampByte(r * 0.78)}, ${clampByte(g * 0.78)}, ${clampByte(b * 0.78)})`,
+      chipBg: `rgb(${clampByte(r + 18)}, ${clampByte(g + 18)}, ${clampByte(b + 18)})`,
+      activeBg: `rgb(${clampByte(r + 38)}, ${clampByte(g + 38)}, ${clampByte(b + 38)})`,
+      border: `rgb(${clampByte(r + 28)}, ${clampByte(g + 28)}, ${clampByte(b + 28)})`,
+    };
+  }
   if (mode === 'frosted') {
     return {
       bg: `rgba(${rawR}, ${rawG}, ${rawB}, ${lum > 0.65 ? 0.14 : 0.24})`,
@@ -152,14 +187,51 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
   };
 }
 
+function computeBlurFilterStrings(mode: UiGlassMode, blurPx: number): { main: string; subtle: string } {
+  const b = normalizeBlur(blurPx);
+  const sub = Math.max(0, Math.round(b * 0.72));
+  if (mode === 'flat') {
+    return { main: 'none', subtle: 'none' };
+  }
+  if (mode === 'frosted') {
+    return {
+      main: `blur(${b}px) saturate(132%) brightness(1.05)`,
+      subtle: `blur(${sub}px) saturate(125%)`,
+    };
+  }
+  if (mode === 'liquid') {
+    const lb = Math.max(0, Math.round(b * 0.7));
+    const lsub = Math.max(0, Math.round(b * 0.5));
+    return {
+      main: `blur(${lb}px) saturate(118%) contrast(1.08)`,
+      subtle: `blur(${lsub}px) contrast(1.05)`,
+    };
+  }
+  return {
+    main: `blur(${b}px) saturate(112%) contrast(1.03)`,
+    subtle: `blur(${sub}px) saturate(108%)`,
+  };
+}
+
 export function getGlassModePreviewStyle(
   mode: UiGlassMode,
-  colorHex: string
+  colorHex: string,
+  blurPx: number = DEFAULT_UI_GLASS_BLUR
 ): React.CSSProperties {
   const norm = normalizeHex(colorHex);
   const isDefault = norm === DEFAULT_UI_GLASS_COLOR;
   const tokens = isDefault ? null : computeGlassTokens(mode, norm);
+  const blurFilters = computeBlurFilterStrings(mode, blurPx);
 
+  if (mode === 'flat') {
+    return {
+      backgroundColor: tokens ? tokens.bg : '#27272c',
+      backgroundImage: 'none',
+      boxShadow: 'none',
+      borderColor: tokens ? tokens.border : '#3f3f46',
+      backdropFilter: 'none',
+    };
+  }
   if (mode === 'matte') {
     return {
       backgroundColor: tokens ? tokens.bg : 'rgba(28, 28, 32, 0.78)',
@@ -167,6 +239,7 @@ export function getGlassModePreviewStyle(
         'linear-gradient(160deg, rgba(255,255,255,0.14) 0%, rgba(0,0,0,0.28) 100%)',
       boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.18)',
       borderColor: tokens ? tokens.border : 'rgba(255,255,255,0.16)',
+      backdropFilter: blurFilters.main,
     };
   }
   if (mode === 'frosted') {
@@ -177,6 +250,7 @@ export function getGlassModePreviewStyle(
       boxShadow:
         'inset 0 0 14px rgba(255,255,255,0.22), inset 0 1px 0 rgba(255,255,255,0.55)',
       borderColor: tokens ? tokens.border : 'rgba(255,255,255,0.36)',
+      backdropFilter: blurFilters.main,
     };
   }
   return {
@@ -186,10 +260,15 @@ export function getGlassModePreviewStyle(
     boxShadow:
       'inset 0 1.5px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.22)',
     borderColor: tokens ? tokens.border : 'rgba(255,255,255,0.32)',
+    backdropFilter: blurFilters.main,
   };
 }
 
-export function applyUiGlassModeToDom(mode: UiGlassMode, colorHex?: string): void {
+export function applyUiGlassModeToDom(
+  mode: UiGlassMode,
+  colorHex?: string,
+  blurPx?: number
+): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.dataset.uiGlass = mode;
@@ -202,19 +281,28 @@ export function applyUiGlassModeToDom(mode: UiGlassMode, colorHex?: string): voi
     root.style.removeProperty('--glass-chip-bg');
     root.style.removeProperty('--glass-active-bg');
     root.style.removeProperty('--glass-border');
-    return;
+  } else {
+    const tokens = computeGlassTokens(mode, normColor);
+    root.style.setProperty('--glass-bg', tokens.bg);
+    root.style.setProperty('--glass-subtle-bg', tokens.subtleBg);
+    root.style.setProperty('--glass-chip-bg', tokens.chipBg);
+    root.style.setProperty('--glass-active-bg', tokens.activeBg);
+    root.style.setProperty('--glass-border', tokens.border);
   }
 
-  const tokens = computeGlassTokens(mode, normColor);
-  root.style.setProperty('--glass-bg', tokens.bg);
-  root.style.setProperty('--glass-subtle-bg', tokens.subtleBg);
-  root.style.setProperty('--glass-chip-bg', tokens.chipBg);
-  root.style.setProperty('--glass-active-bg', tokens.activeBg);
-  root.style.setProperty('--glass-border', tokens.border);
+  const resolvedBlur = normalizeBlur(blurPx ?? getStoredUiGlassBlur());
+  if (mode === 'flat') {
+    root.style.setProperty('--glass-blur', 'none');
+    root.style.setProperty('--glass-subtle-blur', 'none');
+  } else {
+    const filters = computeBlurFilterStrings(mode, resolvedBlur);
+    root.style.setProperty('--glass-blur', filters.main);
+    root.style.setProperty('--glass-subtle-blur', filters.subtle);
+  }
 }
 
 export function setStoredUiGlassMode(mode: UiGlassMode): void {
-  applyUiGlassModeToDom(mode, getStoredUiGlassColor());
+  applyUiGlassModeToDom(mode, getStoredUiGlassColor(), getStoredUiGlassBlur());
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(UI_GLASS_STORAGE_KEY, mode);
@@ -226,7 +314,7 @@ export function setStoredUiGlassMode(mode: UiGlassMode): void {
 
 export function setStoredUiGlassColor(colorHex: string): void {
   const norm = normalizeHex(colorHex);
-  applyUiGlassModeToDom(getStoredUiGlassMode(), norm);
+  applyUiGlassModeToDom(getStoredUiGlassMode(), norm, getStoredUiGlassBlur());
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(UI_GLASS_COLOR_STORAGE_KEY, norm);
@@ -236,25 +324,41 @@ export function setStoredUiGlassColor(colorHex: string): void {
   window.dispatchEvent(new CustomEvent<string>(GLASS_COLOR_CHANGE_EVENT, { detail: norm }));
 }
 
+export function setStoredUiGlassBlur(blurPx: number): void {
+  const norm = normalizeBlur(blurPx);
+  applyUiGlassModeToDom(getStoredUiGlassMode(), getStoredUiGlassColor(), norm);
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(UI_GLASS_BLUR_STORAGE_KEY, String(norm));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent<number>(GLASS_BLUR_CHANGE_EVENT, { detail: norm }));
+}
+
 export function useUiGlassMode(): [UiGlassMode, (mode: UiGlassMode) => void] {
   const [mode, setMode] = useState<UiGlassMode>(() => {
     const initial = getStoredUiGlassMode();
-    applyUiGlassModeToDom(initial, getStoredUiGlassColor());
+    applyUiGlassModeToDom(initial, getStoredUiGlassColor(), getStoredUiGlassBlur());
     return initial;
   });
 
   useEffect(() => {
-    applyUiGlassModeToDom(mode, getStoredUiGlassColor());
+    applyUiGlassModeToDom(mode, getStoredUiGlassColor(), getStoredUiGlassBlur());
     const onCustom = (ev: Event) => {
       const next = (ev as CustomEvent<UiGlassMode>).detail;
-      if (next === 'matte' || next === 'frosted' || next === 'liquid') {
+      if (next === 'matte' || next === 'frosted' || next === 'liquid' || next === 'flat') {
         setMode(next);
       }
     };
     const onStorage = (ev: StorageEvent) => {
-      if (ev.key === UI_GLASS_STORAGE_KEY || ev.key === UI_GLASS_COLOR_STORAGE_KEY) {
+      if (
+        ev.key === UI_GLASS_STORAGE_KEY ||
+        ev.key === UI_GLASS_COLOR_STORAGE_KEY ||
+        ev.key === UI_GLASS_BLUR_STORAGE_KEY
+      ) {
         const nextMode = getStoredUiGlassMode();
-        applyUiGlassModeToDom(nextMode, getStoredUiGlassColor());
+        applyUiGlassModeToDom(nextMode, getStoredUiGlassColor(), getStoredUiGlassBlur());
         setMode(nextMode);
       }
     };
@@ -278,12 +382,12 @@ export function useUiGlassMode(): [UiGlassMode, (mode: UiGlassMode) => void] {
 export function useUiGlassColor(): [string, (colorHex: string) => void] {
   const [color, setColor] = useState<string>(() => {
     const initial = getStoredUiGlassColor();
-    applyUiGlassModeToDom(getStoredUiGlassMode(), initial);
+    applyUiGlassModeToDom(getStoredUiGlassMode(), initial, getStoredUiGlassBlur());
     return initial;
   });
 
   useEffect(() => {
-    applyUiGlassModeToDom(getStoredUiGlassMode(), color);
+    applyUiGlassModeToDom(getStoredUiGlassMode(), color, getStoredUiGlassBlur());
     const onCustom = (ev: Event) => {
       const next = normalizeHex((ev as CustomEvent<string>).detail);
       setColor(next);
@@ -291,7 +395,7 @@ export function useUiGlassColor(): [string, (colorHex: string) => void] {
     const onStorage = (ev: StorageEvent) => {
       if (ev.key === UI_GLASS_COLOR_STORAGE_KEY) {
         const next = getStoredUiGlassColor();
-        applyUiGlassModeToDom(getStoredUiGlassMode(), next);
+        applyUiGlassModeToDom(getStoredUiGlassMode(), next, getStoredUiGlassBlur());
         setColor(next);
       }
     };
@@ -309,6 +413,44 @@ export function useUiGlassColor(): [string, (colorHex: string) => void] {
       const norm = normalizeHex(nextColor);
       setColor(norm);
       setStoredUiGlassColor(norm);
+    },
+  ];
+}
+
+export function useUiGlassBlur(): [number, (blurPx: number) => void] {
+  const [blur, setBlur] = useState<number>(() => {
+    const initial = getStoredUiGlassBlur();
+    applyUiGlassModeToDom(getStoredUiGlassMode(), getStoredUiGlassColor(), initial);
+    return initial;
+  });
+
+  useEffect(() => {
+    applyUiGlassModeToDom(getStoredUiGlassMode(), getStoredUiGlassColor(), blur);
+    const onCustom = (ev: Event) => {
+      const next = normalizeBlur((ev as CustomEvent<number>).detail);
+      setBlur(next);
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === UI_GLASS_BLUR_STORAGE_KEY) {
+        const next = getStoredUiGlassBlur();
+        applyUiGlassModeToDom(getStoredUiGlassMode(), getStoredUiGlassColor(), next);
+        setBlur(next);
+      }
+    };
+    window.addEventListener(GLASS_BLUR_CHANGE_EVENT, onCustom);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(GLASS_BLUR_CHANGE_EVENT, onCustom);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [blur]);
+
+  return [
+    blur,
+    (nextBlur: number) => {
+      const norm = normalizeBlur(nextBlur);
+      setBlur(norm);
+      setStoredUiGlassBlur(norm);
     },
   ];
 }

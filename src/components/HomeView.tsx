@@ -9,10 +9,12 @@ import { CanvasPreset, Project, ProjectMode } from '../types/animation';
 import { renderProjectThumbnail } from '../utils/canvasRenderer';
 import { HowToGuideSection } from './HowToGuideSection';
 import {
+  DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
   UI_GLASS_COLOR_PRESETS,
   UI_GLASS_MODES,
   getGlassModePreviewStyle,
+  useUiGlassBlur,
   useUiGlassColor,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
@@ -51,6 +53,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [importError, setImportError] = useState('');
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
+  const [glassBlur, setGlassBlur] = useUiGlassBlur();
 
   // Canvas creator form state
   const [selectedPresetId, setSelectedPresetId] = useState<string>('mobile-vertical');
@@ -147,39 +150,41 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col relative">
-      {/* Monochrome ambient lighting so Translucent & Liquid glass visibly refract */}
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 pointer-events-none overflow-hidden z-0"
-      >
+      {/* Monochrome ambient lighting so Translucent & Liquid glass visibly refract (hidden in flat mode) */}
+      {glassMode !== 'flat' && (
         <div
-          className="w-[520px] h-[520px] rounded-full opacity-35"
-          style={{
-            position: 'absolute',
-            top: '-140px',
-            left: '-110px',
-            background: 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
-          }}
-        />
-        <div
-          className="w-[460px] h-[460px] rounded-full opacity-30"
-          style={{
-            position: 'absolute',
-            top: '28%',
-            right: '-120px',
-            background: 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
-          }}
-        />
-        <div
-          className="w-[420px] h-[420px] rounded-full opacity-25"
-          style={{
-            position: 'absolute',
-            bottom: '-120px',
-            left: '26%',
-            background: 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
-          }}
-        />
-      </div>
+          aria-hidden="true"
+          className="fixed inset-0 pointer-events-none overflow-hidden z-0"
+        >
+          <div
+            className="w-[520px] h-[520px] rounded-full opacity-35"
+            style={{
+              position: 'absolute',
+              top: '-140px',
+              left: '-110px',
+              background: 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
+            }}
+          />
+          <div
+            className="w-[460px] h-[460px] rounded-full opacity-30"
+            style={{
+              position: 'absolute',
+              top: '28%',
+              right: '-120px',
+              background: 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
+            }}
+          />
+          <div
+            className="w-[420px] h-[420px] rounded-full opacity-25"
+            style={{
+              position: 'absolute',
+              bottom: '-120px',
+              left: '26%',
+              background: 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
+            }}
+          />
+        </div>
+      )}
 
       {/* Clean Single-Row Top Bar */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3.5 sm:px-6 md:px-10 py-3 border-b border-white/15 frosted-matte">
@@ -849,9 +854,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <Settings className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-white">Estilo y Color de Vidrio UI</h3>
+                  <h3 className="text-sm font-bold text-white">Aspecto, Difuminado y Color UI</h3>
                   <p className="text-[11px] text-neutral-300/80">
-                    Personaliza el cristal y su tinte en toda la app
+                    Elige estilo de cristal o plano clásico, difuminado y tinte
                   </p>
                 </div>
               </div>
@@ -869,7 +874,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <div className="space-y-2.5">
                 {UI_GLASS_MODES.map((g) => {
                   const active = glassMode === g.id;
-                  const previewStyle = getGlassModePreviewStyle(g.id, glassColor);
+                  const previewStyle = getGlassModePreviewStyle(g.id, glassColor, glassBlur);
                   return (
                     <button
                       key={g.id}
@@ -907,13 +912,77 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 })}
               </div>
 
+              {/* Glass Blur Intensity (Esmerilado / Translúcido / Líquido) */}
+              <div className="pt-3 border-t border-white/10 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white">
+                    Nivel de difuminado (Blur)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-mono text-neutral-200 bg-black/30 px-2 py-0.5 rounded-md border border-white/10 tabular-nums">
+                      {glassMode === 'flat' ? 'Desactivado (Plano)' : `${glassBlur} px`}
+                    </span>
+                    {glassMode !== 'flat' && glassBlur !== DEFAULT_UI_GLASS_BLUR && (
+                      <button
+                        type="button"
+                        onClick={() => setGlassBlur(DEFAULT_UI_GLASS_BLUR)}
+                        className="text-[11px] text-neutral-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 px-2 py-0.5 rounded-lg flex items-center gap-1 studio-interactive"
+                        title="Restaurar difuminado por defecto"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        24px
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {glassMode === 'flat' ? (
+                  <p className="text-[11px] text-neutral-400 leading-snug">
+                    El modo Clásico Plano usa superficies sólidas sin desenfoque ni efectos de vidrio.
+                  </p>
+                ) : (
+                  <>
+                    <input
+                      type="range"
+                      min={0}
+                      max={48}
+                      step={1}
+                      value={glassBlur}
+                      onChange={(e) => setGlassBlur(Number(e.target.value))}
+                      className="w-full studio-slider"
+                      aria-label="Nivel de difuminado del vidrio"
+                    />
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { label: 'Suave', val: 10 },
+                        { label: 'Medio', val: 24 },
+                        { label: 'Intenso', val: 38 },
+                      ].map((p) => (
+                        <button
+                          key={p.val}
+                          type="button"
+                          onClick={() => setGlassBlur(p.val)}
+                          className={`py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+                            glassBlur === p.val
+                              ? 'bg-neutral-200 text-neutral-950 border-white'
+                              : 'bg-black/25 text-neutral-300 border-white/10 hover:bg-white/10'
+                          }`}
+                        >
+                          {p.label} ({p.val}px)
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+
               {/* Glass Color Tint Palette */}
               <div className="pt-3 border-t border-white/10 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Palette className="w-4 h-4 text-neutral-200" />
                     <span className="text-xs font-bold text-white">
-                      Color del vidrio
+                      {glassMode === 'flat' ? 'Color base de la UI' : 'Color del vidrio'}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">

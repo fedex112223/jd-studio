@@ -92,18 +92,30 @@ let hydrogenCooldownUntil = 0;
 
 async function generateWithRetryAndFallback(
   ai: GoogleGenAI,
-  requestFactory: (model: string, useThinkingLow: boolean) => any
+  requestFactory: (model: string, thinkingLevel: 'low' | 'high' | 'none') => any,
+  preferredThinking: 'low' | 'high' = 'low'
 ) {
   const skipHydrogen = Date.now() < hydrogenCooldownUntil;
-  const attempts: { model: string; useThinkingLow: boolean; delayMs: number; timeoutMs: number }[] = skipHydrogen
+  const hydrogenTimeout = preferredThinking === 'high' ? 20000 : 11000;
+  const attempts: {
+    model: string;
+    thinkingLevel: 'low' | 'high' | 'none';
+    delayMs: number;
+    timeoutMs: number;
+  }[] = skipHydrogen
     ? [
-        { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 0, timeoutMs: 18000 },
-        { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 500, timeoutMs: 18000 },
+        { model: 'gemini-3.1-flash-lite', thinkingLevel: 'none', delayMs: 0, timeoutMs: 20000 },
+        { model: 'gemini-3.1-flash-lite', thinkingLevel: 'none', delayMs: 500, timeoutMs: 20000 },
       ]
     : [
-        { model: 'gemini-4-hydrogen', useThinkingLow: true, delayMs: 0, timeoutMs: 10000 },
-        { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 0, timeoutMs: 18000 },
-        { model: 'gemini-3.1-flash-lite', useThinkingLow: false, delayMs: 500, timeoutMs: 18000 },
+        {
+          model: 'gemini-4-hydrogen',
+          thinkingLevel: preferredThinking,
+          delayMs: 0,
+          timeoutMs: hydrogenTimeout,
+        },
+        { model: 'gemini-3.1-flash-lite', thinkingLevel: 'none', delayMs: 0, timeoutMs: 20000 },
+        { model: 'gemini-3.1-flash-lite', thinkingLevel: 'none', delayMs: 500, timeoutMs: 20000 },
       ];
 
   let lastError: any = null;
@@ -112,14 +124,13 @@ async function generateWithRetryAndFallback(
       await new Promise((r) => setTimeout(r, attempt.delayMs));
     }
     try {
-      const params = requestFactory(attempt.model, attempt.useThinkingLow);
+      const params = requestFactory(attempt.model, attempt.thinkingLevel);
       return await withTimeout(ai.models.generateContent(params), attempt.timeoutMs, attempt.model);
     } catch (err: any) {
       lastError = err;
       const msg = String(err?.message || err || '');
       console.warn(`Gemini attempt failed (${attempt.model}):`, msg.slice(0, 180));
       if (attempt.model === 'gemini-4-hydrogen') {
-        // Put gemini-4-hydrogen on a 3-minute cooldown when rate-limited/unavailable/slow
         hydrogenCooldownUntil = Date.now() + 180_000;
       }
       if (!isTransientGeminiError(err)) {
@@ -128,6 +139,194 @@ async function generateWithRetryAndFallback(
     }
   }
   throw lastError || new Error('No se pudo obtener respuesta de Gemini.');
+}
+
+function serverClamp(n: number, min: number, max: number): number {
+  if (!Number.isFinite(n)) return min;
+  return Math.max(min, Math.min(max, n));
+}
+
+function serverCurveProgress(t: number, curve: string): number {
+  const u = serverClamp(t, 0, 1);
+  if (curve === 'linear') return u;
+  if (curve === 'anticipate_snap') {
+    if (u < 0.22) return -0.14 * Math.sin((u / 0.22) * Math.PI);
+    const s = (u - 0.22) / 0.78;
+    return 1 - Math.pow(1 - s, 3);
+  }
+  if (curve === 'elastic_bounce') {
+    if (u === 0 || u === 1) return u;
+    return Math.pow(2, -8 * u) * Math.sin(((u - 0.1) * (2 * Math.PI)) / 0.4) + 1;
+  }
+  if (curve === 'float_wave') return 0.5 - 0.5 * Math.cos(u * Math.PI);
+  return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+}
+
+function repairServerPlanGeometry(
+  parsed: any,
+  opts: {
+    w: number;
+    h: number;
+    targetFrameCount: number | 'auto';
+    motionCurve: string;
+    autoRepairGeometry: boolean;
+    mode: string;
+  }
+) {
+  if (!parsed || typeof parsed !== 'object') return parsed;
+  const { w, h, targetFrameCount, motionCurve, autoRepairGeometry, mode } = opts;
+
+  if (!parsed.cognitiveAnalysis || typeof parsed.cognitiveAnalysis !== 'object') {
+    parsed.cognitiveAnalysis = {
+      sceneIntent: String(parsed.sceneTitle || 'Producción animada dirigida'),
+      silhouetteCheck: 'Silueta separada con lectura clara entre contornos y rellenos.',
+      motionPhysicsArc: `Curva de movimiento ${motionCurve} aplicada con continuidad entre poses.`,
+      timingBreakdown: Array.isArray(parsed.frames)
+        ? `${parsed.frames.length} fotogramas secuenciales con espaciado progresivo.`
+        : 'Planificación temporal de escena.',
+      spatialAnchorSummary: `Escenario calibrado para lienzo ${w}x${h} px.`,
+      lightingMood: 'Contraste legible entre tinta principal y color base.',
+    };
+  } else {
+    parsed.cognitiveAnalysis = {
+      sceneIntent: String(parsed.cognitiveAnalysis.sceneIntent || parsed.sceneTitle || 'Escena animada'),
+      silhouetteCheck: String(parsed.cognitiveAnalysis.silhouetteCheck || 'Silueta clara y balanceada.'),
+      motionPhysicsArc: String(parsed.cognitiveAnalysis.motionPhysicsArc || `Arco de movimiento ${motionCurve}.`),
+      timingBreakdown: String(parsed.cognitiveAnalysis.timingBreakdown || 'Timing progresivo por poses.'),
+      spatialAnchorSummary: String(parsed.cognitiveAnalysis.spatialAnchorSummary || `Lienzo ${w}x${h} px.`),
+      lightingMood: String(parsed.cognitiveAnalysis.lightingMood || 'Iluminación de estudio equilibrada.'),
+    };
+  }
+
+  if (!autoRepairGeometry || mode === 'critique' || !Array.isArray(parsed.frames)) {
+    return parsed;
+  }
+
+  const minStroke = Math.max(2, Math.round(Math.min(w, h) * 0.0025));
+  const rawFrames = parsed.frames as any[];
+  const indices = rawFrames.map((f) => Math.round(Number(f?.frameIndex) || 0));
+  const hasZero = indices.some((i) => i === 0);
+  const minIdx = indices.length > 0 ? Math.min(...indices) : 0;
+  const shift = rawFrames.length > 0 && !hasZero && minIdx >= 1 ? 1 : 0;
+
+  const byIdx = new Map<number, any>();
+  for (let i = 0; i < rawFrames.length; i++) {
+    const f = rawFrames[i];
+    if (!f || !Array.isArray(f.elements)) continue;
+    const fIdx = Math.max(0, Math.round(Number(f.frameIndex ?? i) - shift));
+    const repairedEls = f.elements.map((el: any) => {
+      const type = ['path', 'lasso-fill', 'circle', 'rect', 'line', 'star'].includes(String(el?.type))
+        ? String(el.type)
+        : 'path';
+      const x = serverClamp(Number(el?.x ?? w / 2), -w * 0.25, w * 1.25);
+      const y = serverClamp(Number(el?.y ?? h / 2), -h * 0.25, h * 1.25);
+      let fill = typeof el?.fill === 'string' && el.fill.trim().toLowerCase() !== 'none' ? el.fill.trim() : 'transparent';
+      let stroke = typeof el?.stroke === 'string' && el.stroke.trim().toLowerCase() !== 'none' ? el.stroke.trim() : '#111827';
+      let strokeWidth = Number(el?.strokeWidth) || 0;
+      if (type === 'path' || type === 'line') {
+        if (stroke === 'transparent') stroke = fill !== 'transparent' ? fill : '#111827';
+        if (strokeWidth < minStroke) strokeWidth = Math.max(4, minStroke);
+        if (type === 'path') fill = 'transparent';
+      } else if (type === 'lasso-fill') {
+        if (fill === 'transparent') fill = stroke !== 'transparent' ? stroke : '#cbd5e1';
+      }
+
+      let points = Array.isArray(el?.points)
+        ? el.points
+            .filter((p: any) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
+            .map((p: any) => ({
+              x: serverClamp(Number(p.x), -w * 0.25, w * 1.25),
+              y: serverClamp(Number(p.y), -h * 0.25, h * 1.25),
+            }))
+        : undefined;
+
+      if ((type === 'path' || type === 'lasso-fill') && (!points || points.length < 2)) {
+        const rx = serverClamp(Number(el?.radius || 28), 8, w * 0.4);
+        points = Array.from({ length: 9 }, (_, step) => {
+          const a = (step / 8) * Math.PI * 2;
+          return { x: Math.round(x + Math.cos(a) * rx), y: Math.round(y + Math.sin(a) * rx) };
+        });
+      }
+
+      return {
+        ...el,
+        type,
+        x,
+        y,
+        fill,
+        stroke,
+        strokeWidth,
+        ...(points ? { points } : {}),
+      };
+    });
+    byIdx.set(fIdx, { ...f, frameIndex: fIdx, elements: repairedEls });
+  }
+
+  const expectedCount =
+    typeof targetFrameCount === 'number'
+      ? targetFrameCount
+      : Math.max(byIdx.size, Number(parsed.recommendedFrameCount) || 0);
+
+  if (expectedCount > 0 && byIdx.size > 0) {
+    const keys = Array.from(byIdx.keys()).sort((a, b) => a - b);
+    const completed: any[] = [];
+    for (let k = 0; k < expectedCount; k++) {
+      if (byIdx.has(k)) {
+        completed.push(byIdx.get(k));
+        continue;
+      }
+      let prevK = keys[0];
+      let nextK = keys[keys.length - 1];
+      for (const existingK of keys) {
+        if (existingK < k) prevK = existingK;
+        if (existingK > k) {
+          nextK = existingK;
+          break;
+        }
+      }
+      const prevF = byIdx.get(prevK);
+      const nextF = byIdx.get(nextK) || prevF;
+      const rawT = nextK > prevK ? (k - prevK) / (nextK - prevK) : 0;
+      const t = serverCurveProgress(rawT, motionCurve);
+      const interpEls = (prevF?.elements || []).map((ea: any, idxEl: number) => {
+        const eb = nextF?.elements?.[idxEl];
+        if (!eb || ea.type !== eb.type) return { ...ea };
+        const lerp = (a: number, b: number) => Math.round((a + (b - a) * t) * 10) / 10;
+        const nextEl: any = {
+          ...ea,
+          x: lerp(Number(ea.x) || 0, Number(eb.x) || 0),
+          y: lerp(Number(ea.y) || 0, Number(eb.y) || 0),
+        };
+        if (ea.endX !== undefined && eb.endX !== undefined) nextEl.endX = lerp(ea.endX, eb.endX);
+        if (ea.endY !== undefined && eb.endY !== undefined) nextEl.endY = lerp(ea.endY, eb.endY);
+        if (ea.radius !== undefined && eb.radius !== undefined) nextEl.radius = lerp(ea.radius, eb.radius);
+        if (ea.width !== undefined && eb.width !== undefined) nextEl.width = lerp(ea.width, eb.width);
+        if (ea.height !== undefined && eb.height !== undefined) nextEl.height = lerp(ea.height, eb.height);
+        if (Array.isArray(ea.points) && Array.isArray(eb.points) && ea.points.length > 0 && eb.points.length > 0) {
+          const cnt = Math.max(ea.points.length, eb.points.length);
+          nextEl.points = Array.from({ length: cnt }, (_, pi) => {
+            const pa = ea.points[Math.min(ea.points.length - 1, Math.round((pi / Math.max(1, cnt - 1)) * (ea.points.length - 1)))];
+            const pb = eb.points[Math.min(eb.points.length - 1, Math.round((pi / Math.max(1, cnt - 1)) * (eb.points.length - 1)))];
+            return { x: lerp(pa.x, pb.x), y: lerp(pa.y, pb.y) };
+          });
+        }
+        return nextEl;
+      });
+      completed.push({
+        frameIndex: k,
+        actionLabel: `Inbetween F${k + 1}`,
+        elements: interpEls,
+      });
+    }
+    parsed.frames = completed;
+    if (typeof targetFrameCount === 'number') {
+      parsed.recommendedFrameCount = targetFrameCount;
+    }
+  } else {
+    parsed.frames = Array.from(byIdx.values()).sort((a, b) => a.frameIndex - b.frameIndex);
+  }
+
+  return parsed;
 }
 
 app.get('/api/health', (_req, res) => {
@@ -206,6 +405,10 @@ app.post('/api/gyx/direct', async (req, res) => {
       instruction,
       mode = 'produce',
       projectSummary,
+      directorSettings = {},
+      spatialDigest = null,
+      activeLayerName = '',
+      paletteHints = [],
       canvasPreviewBase64,
       history = [],
     } = req.body || {};
@@ -224,41 +427,177 @@ app.post('/api/gyx/direct', async (req, res) => {
       ? projectSummary.layers.map((l: any) => String(l.name || 'Capa'))
       : ['Boceto', 'Tinta'];
 
+    const targetFrameCount =
+      typeof directorSettings?.targetFrameCount === 'number'
+        ? Math.max(1, Math.min(24, Math.round(directorSettings.targetFrameCount)))
+        : 'auto';
+    const targetFps =
+      typeof directorSettings?.targetFps === 'number'
+        ? Math.max(4, Math.min(60, Math.round(directorSettings.targetFps)))
+        : 'auto';
+    const applyScope = String(directorSettings?.applyScope || 'auto');
+    const layerTarget = String(directorSettings?.layerTarget || 'auto');
+    const artStyle = String(directorSettings?.artStyle || 'balanced');
+    const detailLevel = String(directorSettings?.detailLevel || 'medium');
+    const focusRegion = String(directorSettings?.focusRegion || 'full');
+    const includeCamera = String(directorSettings?.includeCamera || 'auto');
+    const includeFx = String(directorSettings?.includeFx || 'auto');
+    const preservePalette = Boolean(directorSettings?.preservePalette);
+    const cognitionDepth = String(directorSettings?.cognitionDepth || 'deep');
+    const motionCurve = String(directorSettings?.motionCurve || 'auto');
+    const animationPrinciple = String(directorSettings?.animationPrinciple || 'auto');
+    const autoRepairGeometry = directorSettings?.autoRepairGeometry !== false;
+
+    const cleanPalette: string[] = Array.isArray(paletteHints)
+      ? paletteHints.filter((c: unknown) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.trim())).slice(0, 12)
+      : [];
+
+    const regionBounds =
+      focusRegion === 'center'
+        ? `zona CENTRAL estricta: x entre ${Math.round(w * 0.24)} y ${Math.round(w * 0.76)}, y entre ${Math.round(h * 0.24)} y ${Math.round(h * 0.76)}`
+        : focusRegion === 'closeup'
+        ? `PRIMER PLANO grande centrado: x entre ${Math.round(w * 0.16)} y ${Math.round(w * 0.84)}, y entre ${Math.round(h * 0.1)} y ${Math.round(h * 0.9)} (el sujeto debe ocupar ~70% del alto)`
+        : focusRegion === 'background'
+        ? `ESCENARIO/FONDO amplio de borde a borde: x entre 0 y ${w}, y entre 0 y ${h}, priorizando capas con zDepth negativo (-120 a 0)`
+        : focusRegion === 'ground_stage'
+        ? `ESCENARIO CON SUELO FIRME: sitúa línea de horizonte/suelo alrededor de y=${Math.round(h * 0.76)} y apoya sombras de contacto sobre ese plano`
+        : `encuadre completo equilibrado: x entre ${Math.round(w * 0.08)} y ${Math.round(w * 0.92)}, y entre ${Math.round(h * 0.08)} y ${Math.round(h * 0.92)}`;
+
+    const detailSpec =
+      detailLevel === 'simple'
+        ? 'SIMPLE (4 a 6 elementos limpios, sombra de contacto y silueta clara)'
+        : detailLevel === 'detailed'
+        ? 'ALTA PRECISIÓN ANATÓMICA Y DE ESTUDIO (12 a 20 elementos por fotograma: silueta base en color-art, sombras cel-shading, brillos/rim-light, articulaciones claras y trazos secundarios de pelo/ropa/partículas en line-art)'
+        : 'EQUILIBRADO DE PRODUCCIÓN (8 a 13 elementos por fotograma con sombra, cuerpo articulado y volumen en color-art + line-art)';
+
+    const styleSpec =
+      artStyle === 'sketch'
+        ? 'BOCETO GESTUAL: usa brushStyle="pencil" o "rough-pencil", líneas de acción y construcción en azul/grafito (#334155 o #475569).'
+        : artStyle === 'ink_sakuga'
+        ? 'TINTA SAKUGA ANIME: usa brushStyle="gpen" en subLayer="line-art" con grosores expresivos y rellenos cel-shading en subLayer="color-art".'
+        : artStyle === 'vector_geo'
+        ? 'GEOMÉTRICO VECTORIAL LIMPIO: usa brushStyle="monoline", formas rect/circle/star/line muy nítidas y proporciones exactas.'
+        : 'EQUILIBRADO DE ESTUDIO: combina brushStyle="gpen" para contornos y lasso-fill/circle para color y sombras.';
+
+    const curveSpec =
+      motionCurve === 'linear'
+        ? 'LINEAL CONSTANTE: desplazamiento uniforme entre fotogramas (ideal para rotaciones o paneos mecánicos).'
+        : motionCurve === 'anticipate_snap'
+        ? 'ANTICIPACIÓN + IMPACTO RÁPIDO: en el primer 25% retrocede/comprime en dirección opuesta (anticipation), en el 50% dispara con velocidad/smear y asienta con overshoot.'
+        : motionCurve === 'elastic_bounce'
+        ? 'REBOTE ELÁSTICO: incluye compresión al impacto y un pequeño rebote/oscilación secundaria antes de estabilizarse.'
+        : motionCurve === 'float_wave'
+        ? 'ONDULACIÓN FLUIDA: movimiento sinusoidal suave con desfase en extremidades, capas o partículas.'
+        : 'EASE-IN / EASE-OUT NATURAL: desacelera en poses extremas y acelera en los inbetweens centrales.';
+
+    const principleSpec =
+      animationPrinciple === 'squash_stretch'
+        ? 'SQUASH & STRETCH CON CONSERVACIÓN DE VOLUMEN: cuando se estira en altura, reduce anchura proporcionalmente; al comprimir en impacto, ensancha horizontalmente manteniendo área constante.'
+        : animationPrinciple === 'arcs_followthrough'
+        ? 'ARCOS ORGÁNICOS Y ACCIÓN SECUNDARIA (FOLLOW-THROUGH): ninguna trayectoria en línea recta rígida; añade arrastre en cola, capa, cabello o brazos con 1-2 fotogramas de retraso.'
+        : animationPrinciple === 'smear_impact'
+        ? 'FRAMES DE IMPACTO Y SMEAR FX: en los fotogramas de máxima velocidad usa líneas de velocidad, estelas en color-art y alargamiento direccional.'
+        : animationPrinciple === 'silhouette_pose'
+        ? 'SILUETA EXPRESIVA LEGIBLE: separa extremidades del torso para que la silueta se entienda al 100% incluso en negro sólido.'
+        : 'PRINCIPIOS INTEGRALES DE DISNEY/SAKUGA: aplica arcos naturales, squash & stretch sutil, sombra de contacto al suelo y separación figura-fondo.';
+
+    const spatialSummaryText = spatialDigest
+      ? [
+          `ANÁLISIS ESPACIAL REAL DEL LIENZO EN FOTOGRAMA ACTIVO (F${(spatialDigest.activeFrameIndex ?? 0) + 1}):`,
+          `- Elementos existentes: ${spatialDigest.totalElementsInActiveFrame ?? 0} (F anterior: ${spatialDigest.adjacentFramesPopulated?.prev ?? 0}, F siguiente: ${spatialDigest.adjacentFramesPopulated?.next ?? 0})`,
+          spatialDigest.bbox
+            ? `- Caja delimitadora (BBox) del dibujo actual: x=[${spatialDigest.bbox.minX}..${spatialDigest.bbox.maxX}], y=[${spatialDigest.bbox.minY}..${spatialDigest.bbox.maxY}], centro=(${spatialDigest.bbox.cx}, ${spatialDigest.bbox.cy}), tamaño=${spatialDigest.bbox.width}x${spatialDigest.bbox.height}px (${spatialDigest.bbox.coveragePercent}% del lienzo).`
+            : `- El fotograma activo está vacío (0 trazos previos).`,
+          Array.isArray(spatialDigest.dominantColors) && spatialDigest.dominantColors.length > 0
+            ? `- Colores presentes en el dibujo actual: [${spatialDigest.dominantColors.join(', ')}]`
+            : '',
+          Array.isArray(spatialDigest.layerBreakdown)
+            ? `- Desglose por capas: ${spatialDigest.layerBreakdown.map((l: any) => `${l.name}:${l.elementCount}el(L${l.lineArtCount}/C${l.colorArtCount},z=${l.zDepth})`).join(' | ')}`
+            : '',
+          `- Cámara actual: ${spatialDigest.cameraKeyframesCount ?? 0} keyframes | Nodos FX: ${spatialDigest.compositorNodesCount ?? 0}.`,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+
+    const precisionDirectives: string[] = [
+      `AJUSTES DE PRECISIÓN Y COGNICIÓN DEL DIRECTOR HUMANO:`,
+      targetFrameCount !== 'auto'
+        ? `- CANTIDAD EXACTA DE FOTOGRAMAS: Genera exactamente ${targetFrameCount} fotogramas numerados frameIndex: 0, 1, ..., ${targetFrameCount - 1}, y fija recommendedFrameCount=${targetFrameCount}. NO omitas ningún frameIndex.`
+        : `- Cantidad de fotogramas: libre según la acción (4 a 8 fotogramas en produce/continue).`,
+      targetFps !== 'auto'
+        ? `- FPS EXACTO: Fija recommendedFps=${targetFps} y calibra los incrementos de posición por fotograma para ${targetFps} FPS.`
+        : `- FPS recomendado: acorde al ritmo de la escena.`,
+      applyScope === 'replace_active'
+        ? `- ALCANCE: Usa mergeMode="replace_active".`
+        : applyScope === 'append' || applyScope === 'from_current'
+        ? `- ALCANCE: Usa mergeMode="append" (genera frameIndex empezando en 0).`
+        : `- Alcance automático según el modo.`,
+      layerTarget === 'active_only'
+        ? `- CAPA DESTINO ESTRICTA: Dibuja TODOS los elementos en layerName="${activeLayerName || layerNames[0] || 'Capa 1'}" y deja layersToEnsure=[].`
+        : layerTarget === 'separate_line_color'
+        ? `- CAPAS SEPARADAS: Separa rellenos/luces/sombras en subLayer="color-art" y contornos/tinta en subLayer="line-art" (y separa Fondo vs Personaje/FX en layersToEnsure si conviene).`
+        : `- Organización de capas clara (ej. Fondo con zDepth -80, Personaje zDepth 0, FX zDepth 60).`,
+      `- ESTILO VISUAL: ${styleSpec}`,
+      `- NIVEL DE DETALLE: ${detailSpec}`,
+      `- REGIÓN Y COMPOSICIÓN EN LIENZO: ${regionBounds}.`,
+      `- CURVA FÍSICA DE MOVIMIENTO: ${curveSpec}`,
+      `- PRINCIPIO DE ANIMACIÓN PRIORITARIO: ${principleSpec}`,
+      includeCamera === 'yes'
+        ? `- CÁMARA OBLIGATORIA: Incluye al menos 2 keyframes en "cameraKeyframes" y enableCamera=true.`
+        : includeCamera === 'no'
+        ? `- SIN CÁMARA: Deja cameraKeyframes=[] y enableCamera=false.`
+        : `- Cámara según convenga al modo.`,
+      includeFx === 'yes'
+        ? `- EFECTOS FX OBLIGATORIOS: Incluye 1 a 3 nodos en "compositorNodes" (glow/bloom/tone/highlight) apuntando a capas existentes o creadas.`
+        : includeFx === 'no'
+        ? `- SIN NODOS FX: Deja compositorNodes=[].`
+        : `- Nodos FX según convenga al modo.`,
+      preservePalette && cleanPalette.length > 0
+        ? `- PALETA ESTRICTA DEL PROYECTO: Usa principalmente estos colores hex [${cleanPalette.join(', ')}] (más tinta oscura/blanca para contorno y brillos).`
+        : '',
+    ].filter(Boolean);
+
     const recentHistory = Array.isArray(history)
       ? history
           .slice(-6)
-          .map((m: any) => `${m.role === 'user' ? 'Director Humano' : 'Gyx Ai'}: ${String(m.text || '').slice(0, 220)}`)
+          .map((m: any) => `${m.role === 'user' ? 'Director Humano' : 'Gyx Ai'}: ${String(m.text || '').slice(0, 240)}`)
           .join('\n')
       : '';
 
     const systemInstruction = [
-      'Eres Gyx Ai, una Inteligencia Artificial Directora y Productora Jefe de Animación 2D dentro del estudio JDstudio.',
-      'Hablas en español natural, profesional, creativo y decisivo como directora de cine animado.',
-      'Tu trabajo es dirigir la animación completa y EJECUTAR dibujos vectoriales reales dentro del lienzo.',
-      `El lienzo actual mide ${w}x${h} px (x va de 0 a ${w}, y va de 0 a ${h}; centro en (${Math.round(w / 2)}, ${Math.round(h / 2)})), FPS actual=${fps}, fotogramas actuales=${frameCount}, fotograma activo=F${currentFrameIndex + 1} (índice 0-based=${currentFrameIndex}), capas existentes=[${layerNames.join(', ')}].`,
-      'REGLAS ESTRICTAS PARA QUE EL LIENZO DIBUJE CORRECTAMENTE:',
-      '- frameIndex en "frames" y "cameraKeyframes" es SIEMPRE base 0 (el primer fotograma es frameIndex: 0).',
-      '- mergeMode DEBE ser exactamente uno de: "replace_active", "append" o "none". Usa "replace_active" en modo "produce" (a menos que pidan añadir), "append" en "continue"/"fx_color", y "none" solo en "critique".',
-      '- En modo "produce" o "continue", DEBES generar elementos visibles en "frames" (entre 4 y 8 fotogramas con movimiento progresivo, o los que pida el usuario; cada fotograma con múltiples trazos/formas detalladas). Nunca devuelvas frames vacío cuando el usuario pide dibujar o animar.',
-      '- Usa coordenadas reales bien proporcionadas y centradas dentro de [0..width] y [0..height].',
-      '- Para "circle": define x, y (centro), radius (>= 8), fill (#rrggbb o "transparent"), stroke (#rrggbb o "transparent"), strokeWidth (>= 2 si hay contorno).',
-      '- Para "rect": define x, y (esquina superior izquierda), width, height, fill, stroke, strokeWidth.',
-      '- Para "line": define x, y, endX, endY, stroke (#rrggbb visible), strokeWidth (>= 3), fill="transparent".',
-      '- Para "star": define x, y, radius, fill, stroke, strokeWidth.',
-      '- Para "path" o "lasso-fill": incluye SIEMPRE "points" con al menos 4 puntos {x, y}. En "path" usa stroke visible (#rrggbb), strokeWidth >= 3 y fill="transparent". En "lasso-fill" usa fill visible (#rrggbb) y stroke="transparent".',
-      '- Nunca uses "none" como color: usa "transparent" o un hexadecimal #rrggbb.',
-      '- Distingue subLayer "color-art" (rellenos base/luces) y "line-art" (contornos/tinta).',
-      '- En modo "camera_timing", enfócate en cameraKeyframes, compositorNodes, recommendedFps y enableCamera=true.',
-      '- En modo "fx_color", añade compositorNodes (glow, bloom, tone, highlight) y capas de luz/atmósfera en color-art con mergeMode="append".',
-      '- En modo "critique", analiza la imagen adjunta y da notas concretas en directorNotes con mergeMode="none".',
-      'Responde SIEMPRE en JSON válido según el esquema indicado.',
-    ].join('\n');
+      'Eres Gyx Ai, Directora Cognitiva Suprema y Productora Jefe de Animación 2D dentro de JDstudio.',
+      'Piensas como animadora senior de estudio (anatomía en construcción por masas, arcos parabólicos, conservación de volumen, perspectiva, jerarquía de silueta, iluminación y compositor).',
+      'Hablas en español claro, preciso y profesional.',
+      `Lienzo: ${w}x${h} px (centro=${Math.round(w / 2)},${Math.round(h / 2)}), FPS=${fps}, fotogramas=${frameCount}, activo=F${currentFrameIndex + 1}, capa activa="${activeLayerName || layerNames[0] || 'Capa'}", capas=[${layerNames.join(', ')}].`,
+      spatialSummaryText,
+      'PROTOCOLO DE RAZONAMIENTO COGNITIVO ANTES DE DIBUJAR:',
+      '1) Completa "cognitiveAnalysis" analizando intención escénica, silueta, arco físico, desglose temporal, anclaje espacial (usando el BBox real si existe) y atmósfera de luz.',
+      '2) Construye los sujetos combinando subLayer="color-art" (volúmenes base, sombra de contacto bajo el sujeto, cel-shading, brillos) ANTES o JUNTO con subLayer="line-art" (contornos limpios, articulaciones, ojos/rasgos y líneas de acción).',
+      '3) Mantén coherencia anatómica y proporcional entre TODOS los fotogramas: cabeza, torso, extremidades o piezas deben permanecer conectadas y moverse en arcos creíbles.',
+      'REGLAS TÉCNICAS ESTRICTAS DE VECTORIZACIÓN:',
+      '- frameIndex en "frames" y "cameraKeyframes" es SIEMPRE base 0 (0, 1, 2...).',
+      '- mergeMode: "replace_active", "append" o "none".',
+      '- En modo "produce" o "continue", cada fotograma debe tener elementos reales y diferenciados que produzcan movimiento claro.',
+      '- "circle": x, y (centro), radius (>= 6), fill, stroke, strokeWidth.',
+      '- "rect": x, y (sup-izq), width, height, fill, stroke, strokeWidth.',
+      '- "line": x, y, endX, endY, stroke (#rrggbb), strokeWidth (>= 3), fill="transparent".',
+      '- "star": x, y, radius, fill, stroke, strokeWidth.',
+      '- "path" / "lasso-fill": SIEMPRE "points" con >= 4 puntos {x, y}. En "path" fill="transparent" y stroke visible; en "lasso-fill" fill visible y stroke="transparent".',
+      '- Nunca uses "none" como color; usa "transparent" o #rrggbb.',
+      ...precisionDirectives,
+      'Responde SIEMPRE en JSON válido según el esquema.',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const promptText = [
-      `MODO SOLICITADO: ${mode}`,
-      recentHistory ? `CONTEXTO RECIENTE:\n${recentHistory}` : '',
+      `MODO SOLICITADO: ${mode} | NIVEL COGNITIVO: ${cognitionDepth}`,
+      spatialSummaryText,
+      precisionDirectives.join('\n'),
+      recentHistory ? `HISTORIAL RECIENTE:\n${recentHistory}` : '',
       `ORDEN DEL USUARIO PARA GYX AI:\n"${instruction.trim()}"`,
-      'Produce el plan completo de dirección y los elementos ejecutables para dibujar inmediatamente en el estudio.',
+      'Ejecuta tu razonamiento cognitivo en "cognitiveAnalysis" y genera la animación/dirección completa con máxima coherencia geométrica y física.',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -278,140 +617,167 @@ app.post('/api/gyx/direct', async (req, res) => {
     parts.push({ text: promptText });
 
     const requiresFrames = mode === 'produce' || mode === 'continue';
-    const requiresFx = mode === 'fx_color';
-    const requiresCamera = mode === 'camera_timing';
-    const requiredRootFields = ['sceneTitle', 'reply', 'directorNotes', 'mergeMode'];
+    const requiresFx = mode === 'fx_color' || (mode !== 'critique' && includeFx === 'yes');
+    const requiresCamera = mode === 'camera_timing' || (mode !== 'critique' && includeCamera === 'yes');
+    const requiredRootFields = ['sceneTitle', 'reply', 'directorNotes', 'cognitiveAnalysis', 'mergeMode'];
     if (requiresFrames) requiredRootFields.push('frames');
     if (requiresFx) requiredRootFields.push('compositorNodes');
     if (requiresCamera) requiredRootFields.push('cameraKeyframes');
 
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        sceneTitle: { type: Type.STRING, description: 'Título corto de la producción.' },
+        reply: { type: Type.STRING, description: 'Respuesta de Gyx Ai explicando lo que desarrolló y dirigió.' },
+        directorNotes: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING },
+          description: 'Lista de 3 a 5 notas técnicas de dirección (ritmo, arcos, cámara, luz).',
+        },
+        cognitiveAnalysis: {
+          type: Type.OBJECT,
+          description: 'Razonamiento cognitivo estructurado antes de renderizar la escena.',
+          properties: {
+            sceneIntent: { type: Type.STRING, description: 'Objetivo narrativo y visual de la escena.' },
+            silhouetteCheck: { type: Type.STRING, description: 'Lectura de silueta y separación figura-fondo.' },
+            motionPhysicsArc: { type: Type.STRING, description: 'Trayectoria física, inercia, squash & stretch y arrastre.' },
+            timingBreakdown: { type: Type.STRING, description: 'Distribución de anticipación, clímax e inbetweens por fotograma.' },
+            spatialAnchorSummary: { type: Type.STRING, description: 'Anclaje respecto al lienzo y arte existente.' },
+            lightingMood: { type: Type.STRING, description: 'Paleta de contraste, sombra de contacto y atmósfera.' },
+          },
+          required: [
+            'sceneIntent',
+            'silhouetteCheck',
+            'motionPhysicsArc',
+            'timingBreakdown',
+            'spatialAnchorSummary',
+            'lightingMood',
+          ],
+        },
+        mergeMode: {
+          type: Type.STRING,
+          description: '"replace_active" para crear/reemplazar escena, "append" para añadir sobre lo existente, "none" si es solo análisis.',
+        },
+        recommendedFps: { type: Type.INTEGER },
+        recommendedPaperColor: { type: Type.STRING },
+        recommendedFrameCount: { type: Type.INTEGER },
+        enableCamera: { type: Type.BOOLEAN },
+        layersToEnsure: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              zDepth: { type: Type.NUMBER },
+              blendMode: { type: Type.STRING },
+            },
+            required: ['name'],
+          },
+        },
+        cameraKeyframes: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              frameIndex: { type: Type.INTEGER },
+              x: { type: Type.NUMBER },
+              y: { type: Type.NUMBER },
+              zoom: { type: Type.NUMBER },
+              rotation: { type: Type.NUMBER },
+              shake: { type: Type.NUMBER },
+            },
+            required: ['frameIndex', 'x', 'y', 'zoom', 'rotation', 'shake'],
+          },
+        },
+        compositorNodes: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              kind: { type: Type.STRING, description: 'glow | bloom | tone | highlight' },
+              name: { type: Type.STRING },
+              targetLayerName: { type: Type.STRING },
+              color: { type: Type.STRING },
+              radius: { type: Type.NUMBER },
+              intensity: { type: Type.NUMBER },
+            },
+            required: ['kind', 'name', 'targetLayerName'],
+          },
+        },
+        frames: {
+          type: Type.ARRAY,
+          description: 'Lista obligatoria de fotogramas con los elementos vectoriales dibujados en el lienzo.',
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              frameIndex: { type: Type.INTEGER },
+              actionLabel: { type: Type.STRING },
+              elements: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    layerName: { type: Type.STRING },
+                    subLayer: { type: Type.STRING, description: 'line-art o color-art' },
+                    type: { type: Type.STRING, description: 'path | lasso-fill | circle | rect | line | star' },
+                    x: { type: Type.NUMBER },
+                    y: { type: Type.NUMBER },
+                    width: { type: Type.NUMBER },
+                    height: { type: Type.NUMBER },
+                    endX: { type: Type.NUMBER },
+                    endY: { type: Type.NUMBER },
+                    radius: { type: Type.NUMBER },
+                    points: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          x: { type: Type.NUMBER },
+                          y: { type: Type.NUMBER },
+                        },
+                        required: ['x', 'y'],
+                      },
+                    },
+                    fill: { type: Type.STRING },
+                    stroke: { type: Type.STRING },
+                    strokeWidth: { type: Type.NUMBER },
+                    opacity: { type: Type.NUMBER },
+                    brushStyle: { type: Type.STRING },
+                  },
+                  required: ['type', 'x', 'y', 'fill', 'stroke', 'strokeWidth'],
+                },
+              },
+            },
+            required: ['frameIndex', 'elements'],
+          },
+        },
+      },
+      required: requiredRootFields,
+    };
+
+    const preferredThinking: 'low' | 'high' =
+      cognitionDepth === 'fast' ? 'low' : 'high';
+
     const buildRequest = (
-      extraReminder?: string
-    ) => (model: string, useThinkingLow: boolean) => ({
+      extraParts?: any[]
+    ) => (model: string, thinkingLevel: 'low' | 'high' | 'none') => ({
       model,
       contents: {
-        parts: extraReminder
-          ? [...parts, { text: extraReminder }]
-          : parts,
+        parts: extraParts && extraParts.length > 0 ? [...parts, ...extraParts] : parts,
       },
       config: {
         systemInstruction,
-        ...(useThinkingLow ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+        ...(thinkingLevel === 'low'
+          ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+          : thinkingLevel === 'high'
+          ? { thinkingConfig: { thinkingLevel: ThinkingLevel.HIGH } }
+          : {}),
         responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            sceneTitle: { type: Type.STRING, description: 'Título corto de la producción.' },
-            reply: { type: Type.STRING, description: 'Respuesta de Gyx Ai explicando lo que desarrolló y dirigió.' },
-            directorNotes: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
-              description: 'Lista breve de 2 a 5 notas técnicas de dirección (ritmo, arcos, cámara, luz).',
-            },
-            mergeMode: {
-              type: Type.STRING,
-              description: '"replace_active" para crear/reemplazar escena, "append" para añadir sobre lo existente, "none" si es solo análisis.',
-            },
-            recommendedFps: { type: Type.INTEGER },
-            recommendedPaperColor: { type: Type.STRING },
-            recommendedFrameCount: { type: Type.INTEGER },
-            enableCamera: { type: Type.BOOLEAN },
-            layersToEnsure: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  name: { type: Type.STRING },
-                  zDepth: { type: Type.NUMBER },
-                  blendMode: { type: Type.STRING },
-                },
-                required: ['name'],
-              },
-            },
-            cameraKeyframes: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  frameIndex: { type: Type.INTEGER },
-                  x: { type: Type.NUMBER },
-                  y: { type: Type.NUMBER },
-                  zoom: { type: Type.NUMBER },
-                  rotation: { type: Type.NUMBER },
-                  shake: { type: Type.NUMBER },
-                },
-                required: ['frameIndex', 'x', 'y', 'zoom', 'rotation', 'shake'],
-              },
-            },
-            compositorNodes: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  kind: { type: Type.STRING, description: 'glow | bloom | tone | highlight' },
-                  name: { type: Type.STRING },
-                  targetLayerName: { type: Type.STRING },
-                  color: { type: Type.STRING },
-                  radius: { type: Type.NUMBER },
-                  intensity: { type: Type.NUMBER },
-                },
-                required: ['kind', 'name', 'targetLayerName'],
-              },
-            },
-            frames: {
-              type: Type.ARRAY,
-              description: 'Lista obligatoria de fotogramas con los elementos vectoriales dibujados en el lienzo.',
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  frameIndex: { type: Type.INTEGER },
-                  actionLabel: { type: Type.STRING },
-                  elements: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        layerName: { type: Type.STRING },
-                        subLayer: { type: Type.STRING, description: 'line-art o color-art' },
-                        type: { type: Type.STRING, description: 'path | lasso-fill | circle | rect | line | star' },
-                        x: { type: Type.NUMBER },
-                        y: { type: Type.NUMBER },
-                        width: { type: Type.NUMBER },
-                        height: { type: Type.NUMBER },
-                        endX: { type: Type.NUMBER },
-                        endY: { type: Type.NUMBER },
-                        radius: { type: Type.NUMBER },
-                        points: {
-                          type: Type.ARRAY,
-                          items: {
-                            type: Type.OBJECT,
-                            properties: {
-                              x: { type: Type.NUMBER },
-                              y: { type: Type.NUMBER },
-                            },
-                            required: ['x', 'y'],
-                          },
-                        },
-                        fill: { type: Type.STRING },
-                        stroke: { type: Type.STRING },
-                        strokeWidth: { type: Type.NUMBER },
-                        opacity: { type: Type.NUMBER },
-                        brushStyle: { type: Type.STRING },
-                      },
-                      required: ['type', 'x', 'y', 'fill', 'stroke', 'strokeWidth'],
-                    },
-                  },
-                },
-                required: ['frameIndex', 'elements'],
-              },
-            },
-          },
-          required: requiredRootFields,
-        },
+        responseSchema,
       },
     });
 
-    const response = await generateWithRetryAndFallback(ai, buildRequest());
+    const response = await generateWithRetryAndFallback(ai, buildRequest(), preferredThinking);
     let parsed = JSON.parse(cleanJsonResponse(response.text));
 
     const hasElements =
@@ -422,32 +788,104 @@ app.post('/api/gyx/direct', async (req, res) => {
 
     const missingRequiredAction =
       (requiresFrames && !hasElements) ||
-      (requiresFx && !hasNodes && !hasElements) ||
+      (requiresFx && !hasNodes && (mode === 'fx_color' ? !hasElements : true)) ||
       (requiresCamera && !hasCamera);
 
     if (missingRequiredAction) {
-      console.warn(`Gyx Ai returned empty actionable fields for mode "${mode}"; retrying.`);
+      const reminders: string[] = [];
+      if (requiresFrames && !hasElements) {
+        const expectedFramesText =
+          targetFrameCount !== 'auto'
+            ? `exactamente ${targetFrameCount} fotogramas (frameIndex 0..${targetFrameCount - 1})`
+            : 'al menos 4 fotogramas (frameIndex 0, 1, 2, 3...)';
+        reminders.push(
+          `DEBES incluir ${expectedFramesText} en "frames" y cada fotograma DEBE contener varios objetos visibles en "elements" dentro de ${regionBounds}.`
+        );
+      }
+      if (requiresCamera && !hasCamera) {
+        reminders.push(
+          'DEBES incluir al menos 2 keyframes en "cameraKeyframes" (frameIndex, x, y, zoom, rotation, shake) y enableCamera=true.'
+        );
+      }
+      if (requiresFx && !hasNodes) {
+        reminders.push(
+          'DEBES incluir al menos 1 nodo en "compositorNodes" (glow, bloom, tone o highlight) apuntando a una capa existente.'
+        );
+      }
+      console.warn(`Gyx Ai missing actionable fields for mode "${mode}"; retrying.`);
       const retryResp = await generateWithRetryAndFallback(
         ai,
-        buildRequest(
-          requiresFx
-            ? 'IMPORTANTE: Debes incluir al menos 1 nodo en "compositorNodes" (glow, bloom, tone o highlight) y/o elementos visuales en "frames" para aplicar en el lienzo.'
-            : requiresCamera
-            ? 'IMPORTANTE: Debes incluir al menos 2 keyframes en "cameraKeyframes" (frameIndex, x, y, zoom, rotation, shake) y enableCamera=true.'
-            : 'IMPORTANTE: En tu respuesta anterior el arreglo "frames" quedó vacío. DEBES incluir al menos 4 fotogramas (frameIndex 0, 1, 2, 3...) y cada fotograma DEBE contener varios objetos en "elements" (circle, rect, line, star, path con points, lasso-fill con points) con coordenadas dentro del lienzo para que se dibujen en el canvas.'
-        )
+        buildRequest([{ text: `IMPORTANTE: ${reminders.join(' ')}` }]),
+        preferredThinking
       );
       const retryParsed = JSON.parse(cleanJsonResponse(retryResp.text));
-      const retryOk =
-        (Array.isArray(retryParsed?.frames) && retryParsed.frames.some((f: any) => Array.isArray(f?.elements) && f.elements.length > 0)) ||
-        (Array.isArray(retryParsed?.compositorNodes) && retryParsed.compositorNodes.length > 0) ||
-        (Array.isArray(retryParsed?.cameraKeyframes) && retryParsed.cameraKeyframes.length > 0);
-      if (retryOk) {
+      const retryHasEls =
+        Array.isArray(retryParsed?.frames) &&
+        retryParsed.frames.some((f: any) => Array.isArray(f?.elements) && f.elements.length > 0);
+      const retryHasNodes =
+        Array.isArray(retryParsed?.compositorNodes) && retryParsed.compositorNodes.length > 0;
+      const retryHasCam =
+        Array.isArray(retryParsed?.cameraKeyframes) && retryParsed.cameraKeyframes.length > 0;
+      if (
+        (requiresFrames && retryHasEls) ||
+        (!requiresFrames && (retryHasNodes || retryHasCam || retryHasEls))
+      ) {
         parsed = retryParsed;
       }
     }
 
-    res.json(parsed);
+    // Dual-pass Cognitive Refinement for Director Pro mode
+    if (
+      cognitionDepth === 'director_pro' &&
+      mode !== 'critique' &&
+      Array.isArray(parsed?.frames) &&
+      parsed.frames.length > 0
+    ) {
+      try {
+        const minTargetPerFrame = detailLevel === 'simple' ? 5 : detailLevel === 'detailed' ? 12 : 8;
+        const avgEls =
+          parsed.frames.reduce(
+            (sum: number, f: any) => sum + (Array.isArray(f?.elements) ? f.elements.length : 0),
+            0
+          ) / Math.max(1, parsed.frames.length);
+
+        const refinementNote = [
+          'PASADA 2 — REFINAMIENTO COGNITIVO CINE PRO:',
+          `Revisa críticamente tu borrador JSON anterior (promedio actual: ${avgEls.toFixed(1)} elementos/fotograma):`,
+          JSON.stringify(parsed).slice(0, 12000),
+          `MEJORA OBLIGATORIA EN ESTA PASADA 2:`,
+          `1. Asegura al menos ${minTargetPerFrame} elementos bien articulados por fotograma (sombra de contacto en suelo, volumen base en color-art, cel-shading/luz de borde, contorno limpio en line-art y detalles secundarios con follow-through).`,
+          `2. Verifica continuidad física entre fotogramas según la curva "${motionCurve}" y principio "${animationPrinciple}" (sin saltos bruscos ni extremidades desconectadas).`,
+          `3. Devuelve el plan JSON completo mejorado manteniendo exactitud de coordenadas dentro de ${w}x${h}.`,
+        ].join('\n');
+
+        const refineResp = await generateWithRetryAndFallback(
+          ai,
+          buildRequest([{ text: refinementNote }]),
+          'high'
+        );
+        const refinedParsed = JSON.parse(cleanJsonResponse(refineResp.text));
+        const refinedHasEls =
+          Array.isArray(refinedParsed?.frames) &&
+          refinedParsed.frames.some((f: any) => Array.isArray(f?.elements) && f.elements.length > 0);
+        if (refinedHasEls || (mode === 'camera_timing' && Array.isArray(refinedParsed?.cameraKeyframes))) {
+          parsed = refinedParsed;
+        }
+      } catch (refineErr: any) {
+        console.warn('Director Pro Pass 2 skipped safely:', String(refineErr?.message || refineErr).slice(0, 140));
+      }
+    }
+
+    const finalPlan = repairServerPlanGeometry(parsed, {
+      w,
+      h,
+      targetFrameCount,
+      motionCurve,
+      autoRepairGeometry,
+      mode,
+    });
+
+    res.json(finalPlan);
   } catch (error: any) {
     console.error('Gyx Ai director error:', error);
     const rawMsg = String(error?.message || 'No se pudo completar la dirección de Gyx Ai.');

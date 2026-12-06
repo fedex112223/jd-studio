@@ -179,6 +179,9 @@ export const PAPER_COLORS: { label: string; value: string }[] = [
   { label: 'Gris Suave', value: '#f1f5f9' },
   { label: 'Azul Genga', value: '#f0f7ff' },
   { label: 'Verde Cel', value: '#ecfdf5' },
+  { label: 'Papel Kraft', value: '#e8d5b7' },
+  { label: 'Azul Blueprint', value: '#1e3a5f' },
+  { label: 'Pizarra Oscura', value: '#18181b' },
   { label: 'Transparente', value: 'transparent' },
 ];
 

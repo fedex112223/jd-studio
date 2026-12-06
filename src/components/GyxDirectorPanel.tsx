@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Brain,
   Camera,
   Check,
+  ChevronDown,
   ChevronUp,
   Eye,
   Film,
@@ -15,17 +17,33 @@ import {
   Loader2,
   Minimize2,
   Play,
+  RotateCcw,
   Send,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Wand2,
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_GYX_DIRECTOR_SETTINGS,
+  extractCanvasSpatialDigest,
   GYX_AI_ICON_SRC,
+  GyxAnimationPrinciple,
+  GyxApplyScope,
+  GyxArtStyle,
+  GyxCognitionDepth,
+  GyxDetailLevel,
   GyxDirectionPlan,
   GyxDirectorMessage,
   GyxDirectorMode,
+  GyxDirectorSettings,
+  GyxFocusRegion,
+  GyxLayerTarget,
+  GyxMotionCurve,
+  GyxTargetFps,
+  GyxTargetFrameCount,
+  GyxTriToggle,
   normalizeGyxMergeMode,
 } from '../utils/gyxDirector';
 import { Project } from '../types/animation';
@@ -35,8 +53,12 @@ interface GyxDirectorPanelProps {
   onClose: () => void;
   project: Project;
   currentFrameIndex: number;
+  activeLayerId?: string;
   getCanvasPreviewDataUrl: () => string | null;
-  onApplyPlan: (plan: GyxDirectionPlan) => {
+  onApplyPlan: (
+    plan: GyxDirectionPlan,
+    settings?: GyxDirectorSettings
+  ) => {
     createdFramesCount: number;
     createdElementsCount: number;
     createdNodesCount: number;
@@ -57,7 +79,7 @@ const QUICK_DIRECTIVES: { label: string; mode: GyxDirectorMode; text: string }[]
   {
     label: 'Salto con anticipación',
     mode: 'produce',
-    text: 'Produce una animación fluida de 8 fotogramas de una criatura estilizada haciendo anticipación, salto parabólico, squash & stretch al aterrizar y cámara dinámica.',
+    text: 'Produce una animación fluida de una criatura estilizada haciendo anticipación, salto parabólico y squash & stretch al aterrizar.',
   },
   {
     label: 'Energía y aura FX',
@@ -67,7 +89,7 @@ const QUICK_DIRECTIVES: { label: string; mode: GyxDirectorMode; text: string }[]
   {
     label: 'Cámara dramática',
     mode: 'camera_timing',
-    text: 'Dirige un acercamiento dramático de cámara con ligera rotación, impacto con shake en el punto medio y ajusta el ritmo a 16 FPS.',
+    text: 'Dirige un acercamiento dramático de cámara con ligera rotación e impacto con shake en el punto medio.',
   },
   {
     label: 'Revisar escena actual',
@@ -76,19 +98,75 @@ const QUICK_DIRECTIVES: { label: string; mode: GyxDirectorMode; text: string }[]
   },
 ];
 
+const FRAME_OPTIONS: GyxTargetFrameCount[] = ['auto', 4, 6, 8, 12, 16];
+const FPS_OPTIONS: GyxTargetFps[] = ['auto', 8, 12, 16, 24];
+
+const ART_STYLE_OPTIONS: { id: GyxArtStyle; label: string }[] = [
+  { id: 'balanced', label: 'Equilibrado' },
+  { id: 'sketch', label: 'Boceto' },
+  { id: 'ink_sakuga', label: 'Tinta Sakuga' },
+  { id: 'vector_geo', label: 'Geométrico' },
+];
+
+const DETAIL_OPTIONS: { id: GyxDetailLevel; label: string }[] = [
+  { id: 'simple', label: 'Simple' },
+  { id: 'medium', label: 'Medio' },
+  { id: 'detailed', label: 'Detallado' },
+];
+
+const REGION_OPTIONS: { id: GyxFocusRegion; label: string }[] = [
+  { id: 'full', label: 'Completo' },
+  { id: 'center', label: 'Centro' },
+  { id: 'closeup', label: 'Primer Plano' },
+  { id: 'background', label: 'Fondo' },
+  { id: 'ground_stage', label: 'Con Suelo' },
+];
+
+const TRI_OPTIONS: { id: GyxTriToggle; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'yes', label: 'Sí' },
+  { id: 'no', label: 'No' },
+];
+
+const COGNITION_OPTIONS: { id: GyxCognitionDepth; label: string }[] = [
+  { id: 'fast', label: 'Rápida' },
+  { id: 'deep', label: 'Profunda' },
+  { id: 'director_pro', label: 'Cine Pro 2x' },
+];
+
+const MOTION_CURVE_OPTIONS: { id: GyxMotionCurve; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'linear', label: 'Lineal' },
+  { id: 'ease_in_out', label: 'Ease I/O' },
+  { id: 'anticipate_snap', label: 'Anticip.' },
+  { id: 'elastic_bounce', label: 'Rebote' },
+  { id: 'float_wave', label: 'Ondular' },
+];
+
+const PRINCIPLE_OPTIONS: { id: GyxAnimationPrinciple; label: string }[] = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'squash_stretch', label: 'Squash' },
+  { id: 'arcs_followthrough', label: 'Arcos' },
+  { id: 'smear_impact', label: 'Smear FX' },
+  { id: 'silhouette_pose', label: 'Silueta' },
+];
+
 export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
   open,
   onClose,
   project,
   currentFrameIndex,
+  activeLayerId,
   getCanvasPreviewDataUrl,
   onApplyPlan,
   onPlayAnimation,
 }) => {
   const [minimized, setMinimized] = useState(false);
+  const [precisionOpen, setPrecisionOpen] = useState(false);
+  const [settings, setSettings] = useState<GyxDirectorSettings>(DEFAULT_GYX_DIRECTOR_SETTINGS);
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
     if (typeof window === 'undefined') return { x: 24, y: 76 };
-    const w = Math.min(390, window.innerWidth - 20);
+    const w = Math.min(400, window.innerWidth - 20);
     return {
       x: Math.max(10, window.innerWidth - w - 16),
       y: 72,
@@ -105,12 +183,56 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
     {
       id: 'gyx-welcome',
       role: 'assistant',
-      text: 'Soy Gyx Ai, tu directora de animación. Indícame qué escena quieres producir, continuar o dirigir (capas, cámara, ritmo o efectos) y la construiré directamente en tu estudio.',
+      text: 'Soy Gyx Ai, tu directora de animación. Usa los "Ajustes de precisión" para fijar fotogramas exactos, FPS, capa, encuadre, estilo y FX antes de enviarme tu orden.',
       timestamp: Date.now(),
     },
   ]);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
+
+  const activeLayerName = useMemo(() => {
+    const found =
+      project.layers.find((l) => l.id === activeLayerId) ||
+      project.layers[project.layers.length - 1] ||
+      project.layers[0];
+    return found?.name || 'Capa 1';
+  }, [project.layers, activeLayerId]);
+
+  const hasCustomPrecision = useMemo(
+    () => JSON.stringify(settings) !== JSON.stringify(DEFAULT_GYX_DIRECTOR_SETTINGS),
+    [settings]
+  );
+
+  const [expandedCognitiveIds, setExpandedCognitiveIds] = useState<Record<string, boolean>>({});
+
+  const precisionBadgeSummary = useMemo(() => {
+    const tags: string[] = [];
+    if (settings.cognitionDepth === 'director_pro') tags.push('Cine Pro 2x');
+    else if (settings.cognitionDepth === 'fast') tags.push('Rápida');
+    if (settings.targetFrameCount !== 'auto') tags.push(`${settings.targetFrameCount}f`);
+    if (settings.targetFps !== 'auto') tags.push(`${settings.targetFps}fps`);
+    if (settings.motionCurve !== 'auto') {
+      tags.push(MOTION_CURVE_OPTIONS.find((c) => c.id === settings.motionCurve)?.label || '');
+    }
+    if (settings.animationPrinciple !== 'auto') {
+      tags.push(PRINCIPLE_OPTIONS.find((p) => p.id === settings.animationPrinciple)?.label || '');
+    }
+    if (settings.applyScope === 'from_current') tags.push(`F${currentFrameIndex + 1}+`);
+    else if (settings.applyScope === 'replace_active') tags.push('Reemplazar');
+    else if (settings.applyScope === 'append') tags.push('Añadir');
+    if (settings.layerTarget === 'active_only') tags.push('Capa activa');
+    if (settings.artStyle !== 'balanced') {
+      tags.push(ART_STYLE_OPTIONS.find((s) => s.id === settings.artStyle)?.label || '');
+    }
+    if (settings.focusRegion !== 'full') {
+      tags.push(REGION_OPTIONS.find((r) => r.id === settings.focusRegion)?.label || '');
+    }
+    if (settings.includeCamera === 'yes') tags.push('Cam');
+    if (settings.includeCamera === 'no') tags.push('Sin Cam');
+    if (settings.includeFx === 'yes') tags.push('FX');
+    if (settings.includeFx === 'no') tags.push('Sin FX');
+    return tags.filter(Boolean).slice(0, 4).join(' · ');
+  }, [settings, currentFrameIndex]);
 
   useEffect(() => {
     if (open && !minimized) {
@@ -120,7 +242,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
 
   useEffect(() => {
     const clampOnResize = () => {
-      const panelW = minimized ? 228 : Math.min(390, window.innerWidth - 16);
+      const panelW = minimized ? 228 : Math.min(400, window.innerWidth - 16);
       setPos((prev) => ({
         x: Math.max(8, Math.min(window.innerWidth - panelW - 8, prev.x)),
         y: Math.max(8, Math.min(window.innerHeight - 72, prev.y)),
@@ -146,7 +268,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
     const startY = e.clientY;
     const origX = pos.x;
     const origY = pos.y;
-    const panelW = minimized ? 228 : Math.min(390, window.innerWidth - 16);
+    const panelW = minimized ? 228 : Math.min(400, window.innerWidth - 16);
 
     const onMove = (me: PointerEvent) => {
       const nx = Math.max(8, Math.min(window.innerWidth - panelW - 8, origX + (me.clientX - startX)));
@@ -186,10 +308,17 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
     setLoading(true);
 
     const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 50000);
+    const settingsSnapshot: GyxDirectorSettings = { ...settings };
+    const timeoutMs = settingsSnapshot.cognitionDepth === 'director_pro' ? 75000 : 52000;
+    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
 
     try {
       const canvasPreviewBase64 = includeCanvasVision ? getCanvasPreviewDataUrl() : null;
+      const spatialDigest = extractCanvasSpatialDigest(project, currentFrameIndex, activeLayerId);
+      const paletteHints = (project.dynamicSwatches || [])
+        .map((s) => s.color)
+        .filter((c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c));
+
       const res = await fetch('/api/gyx/direct', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -197,6 +326,10 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
         body: JSON.stringify({
           instruction: directive,
           mode: targetMode,
+          directorSettings: settingsSnapshot,
+          spatialDigest,
+          activeLayerName,
+          paletteHints,
           canvasPreviewBase64,
           history: messages.slice(-6).map((m) => ({ role: m.role, text: m.text })),
           projectSummary: {
@@ -225,7 +358,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
         (Array.isArray(plan.compositorNodes) && plan.compositorNodes.length > 0);
 
       if (autoApply && (normalizeGyxMergeMode(plan.mergeMode) !== 'none' || hasActionableOutput)) {
-        const stats = onApplyPlan(plan);
+        const stats = onApplyPlan(plan, settingsSnapshot);
         wasApplied =
           stats.createdElementsCount > 0 ||
           stats.createdCameraKeysCount > 0 ||
@@ -273,7 +406,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
   };
 
   const handleManualApply = (msgId: string, plan: GyxDirectionPlan) => {
-    const stats = onApplyPlan(plan);
+    const stats = onApplyPlan(plan, settings);
     setMessages((prev) =>
       prev.map((m) =>
         m.id === msgId
@@ -297,7 +430,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
       style={{
         left: `${pos.x}px`,
         top: `${pos.y}px`,
-        width: minimized ? 228 : 'min(390px, calc(100vw - 16px))',
+        width: minimized ? 228 : 'min(400px, calc(100vw - 16px))',
       }}
       className="fixed z-50 max-h-[calc(100dvh-16px)] frosted-matte border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col studio-fade-in"
     >
@@ -365,7 +498,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
 
       {!minimized && (
         <>
-          {/* DIRECTOR MODE SELECTOR */}
+          {/* DIRECTOR MODE & PRECISION SETTINGS TOGGLE */}
           <div className="px-3 py-2 border-b border-white/10 bg-black/20 space-y-2 shrink-0">
             <div className="flex items-center gap-1 touch-scroll-x pb-0.5">
               {MODE_OPTIONS.map((m) => (
@@ -385,7 +518,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center justify-between gap-2 text-[10px]">
+            <div className="flex items-center justify-between gap-1.5 text-[10px]">
               <button
                 type="button"
                 onClick={() => setIncludeCanvasVision((v) => !v)}
@@ -397,7 +530,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
                 title="Permite que Gyx Ai observe el fotograma actual antes de dirigir"
               >
                 <Eye className="w-3 h-3" />
-                {includeCanvasVision ? 'Ve el lienzo: ON' : 'Ve el lienzo: OFF'}
+                {includeCanvasVision ? 'Ve lienzo: ON' : 'Ve lienzo: OFF'}
               </button>
               <button
                 type="button"
@@ -410,13 +543,392 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
                 title="Aplica automáticamente capas, fotogramas, cámara y FX al estudio"
               >
                 <Wand2 className="w-3 h-3" />
-                {autoApply ? 'Auto-producir: ON' : 'Auto-producir: OFF'}
+                {autoApply ? 'Auto: ON' : 'Auto: OFF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPrecisionOpen((o) => !o)}
+                className={`px-2 py-1 rounded-lg border flex items-center gap-1 studio-interactive ${
+                  precisionOpen || hasCustomPrecision
+                    ? 'bg-neutral-200 text-neutral-950 border-white font-semibold'
+                    : 'bg-black/30 text-neutral-300 border-white/15 hover:bg-white/10'
+                }`}
+                title="Configurar fotogramas exactos, FPS, capa, encuadre, estilo y FX"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>Precisión</span>
+                {precisionOpen ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
               </button>
             </div>
+
+            {!precisionOpen && precisionBadgeSummary && (
+              <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[10px] text-neutral-200">
+                <span className="truncate font-mono">{precisionBadgeSummary}</span>
+                <button
+                  type="button"
+                  onClick={() => setSettings(DEFAULT_GYX_DIRECTOR_SETTINGS)}
+                  className="text-neutral-400 hover:text-white shrink-0"
+                  title="Restablecer ajustes de precisión"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
+            {/* COLLAPSIBLE PRECISION CONTROLS DRAWER */}
+            {precisionOpen && (
+              <div className="p-2.5 rounded-xl bg-black/35 border border-white/12 space-y-2.5 max-h-[34vh] touch-scroll-y text-[10px]">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-white uppercase tracking-wider text-[9px]">
+                    Ajustes de Precisión
+                  </span>
+                  {hasCustomPrecision && (
+                    <button
+                      type="button"
+                      onClick={() => setSettings(DEFAULT_GYX_DIRECTOR_SETTINGS)}
+                      className="text-[10px] text-neutral-300 hover:text-white flex items-center gap-1 bg-white/10 px-1.5 py-0.5 rounded"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" />
+                      Restablecer
+                    </button>
+                  )}
+                </div>
+
+                {/* Frame Count */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Fotogramas a generar
+                  </span>
+                  <div className="grid grid-cols-6 gap-1">
+                    {FRAME_OPTIONS.map((fOpt) => (
+                      <button
+                        key={String(fOpt)}
+                        type="button"
+                        onClick={() =>
+                          setSettings((s) => ({ ...s, targetFrameCount: fOpt }))
+                        }
+                        className={`py-1 rounded-md border font-mono ${
+                          settings.targetFrameCount === fOpt
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {fOpt === 'auto' ? 'Auto' : fOpt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Target FPS */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Velocidad (FPS)
+                  </span>
+                  <div className="grid grid-cols-5 gap-1">
+                    {FPS_OPTIONS.map((fpsOpt) => (
+                      <button
+                        key={String(fpsOpt)}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, targetFps: fpsOpt }))}
+                        className={`py-1 rounded-md border font-mono ${
+                          settings.targetFps === fpsOpt
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {fpsOpt === 'auto' ? 'Auto' : fpsOpt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Apply Scope */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Cómo aplicar al lienzo
+                  </span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'auto', label: 'Auto' },
+                        { id: 'replace_active', label: 'Reemplazar' },
+                        { id: 'append', label: 'Añadir' },
+                        { id: 'from_current', label: `Desde F${currentFrameIndex + 1}` },
+                      ] as { id: GyxApplyScope; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, applyScope: opt.id }))}
+                        className={`py-1 px-1 rounded-md border truncate ${
+                          settings.applyScope === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Layer Strategy */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Capa destino ({activeLayerName})
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { id: 'auto', label: 'Automático' },
+                        { id: 'active_only', label: 'Solo capa activa' },
+                        { id: 'separate_line_color', label: 'Línea + Color' },
+                      ] as { id: GyxLayerTarget; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, layerTarget: opt.id }))}
+                        className={`py-1 px-1 rounded-md border truncate ${
+                          settings.layerTarget === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Art Style */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Estilo de trazo
+                  </span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {ART_STYLE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, artStyle: opt.id }))}
+                        className={`py-1 px-1 rounded-md border truncate ${
+                          settings.artStyle === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Detail Level */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Nivel de detalle
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {DETAIL_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, detailLevel: opt.id }))}
+                        className={`py-1 px-1 rounded-md border ${
+                          settings.detailLevel === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Focus Region */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Encuadre y zona del lienzo
+                  </span>
+                  <div className="grid grid-cols-5 gap-1">
+                    {REGION_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, focusRegion: opt.id }))}
+                        className={`py-1 px-1 rounded-md border truncate ${
+                          settings.focusRegion === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Cognition Depth */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold flex items-center gap-1">
+                    <Brain className="w-3 h-3" /> Nivel Cognitivo de Gyx Ai
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {COGNITION_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, cognitionDepth: opt.id }))}
+                        className={`py-1 px-1 rounded-md border truncate ${
+                          settings.cognitionDepth === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Motion Physics Curve */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Curva Física de Movimiento
+                  </span>
+                  <div className="grid grid-cols-3 gap-1">
+                    {MOTION_CURVE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, motionCurve: opt.id }))}
+                        className={`py-1 px-1 rounded-md border truncate ${
+                          settings.motionCurve === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Animation Principle */}
+                <div className="space-y-1">
+                  <span className="text-neutral-300 font-semibold block">
+                    Principio de Animación Clave
+                  </span>
+                  <div className="grid grid-cols-5 gap-1">
+                    {PRINCIPLE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, animationPrinciple: opt.id }))}
+                        className={`py-1 px-0.5 rounded-md border truncate ${
+                          settings.animationPrinciple === opt.id
+                            ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                            : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Camera & FX Toggles */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <span className="text-neutral-300 font-semibold block">Cámara 2D</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {TRI_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setSettings((s) => ({ ...s, includeCamera: opt.id }))
+                          }
+                          className={`py-1 rounded-md border ${
+                            settings.includeCamera === opt.id
+                              ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                              : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <span className="text-neutral-300 font-semibold block">Nodos FX</span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {TRI_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSettings((s) => ({ ...s, includeFx: opt.id }))}
+                          className={`py-1 rounded-md border ${
+                            settings.includeFx === opt.id
+                              ? 'bg-neutral-200 text-neutral-950 border-white font-bold'
+                              : 'bg-black/30 text-neutral-300 border-white/10 hover:bg-white/10'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Auto Repair Geometry & Preserve Palette Toggles */}
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, autoRepairGeometry: !s.autoRepairGeometry }))
+                    }
+                    className={`w-full py-1.5 px-2 rounded-lg border flex items-center justify-between ${
+                      settings.autoRepairGeometry
+                        ? 'bg-white/15 border-white/35 text-white font-semibold'
+                        : 'bg-black/25 border-white/10 text-neutral-300'
+                    }`}
+                  >
+                    <span>Auto-reparar geometría e intercalado</span>
+                    <span className="font-mono">
+                      {settings.autoRepairGeometry ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, preservePalette: !s.preservePalette }))
+                    }
+                    className={`w-full py-1.5 px-2 rounded-lg border flex items-center justify-between ${
+                      settings.preservePalette
+                        ? 'bg-white/15 border-white/35 text-white font-semibold'
+                        : 'bg-black/25 border-white/10 text-neutral-300'
+                    }`}
+                  >
+                    <span>Usar paleta de colores actual del proyecto</span>
+                    <span className="font-mono">
+                      {settings.preservePalette ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* PRODUCTION LOG / CHAT */}
-          <div className="p-3 space-y-2.5 flex-1 min-h-[140px] max-h-[44vh] touch-scroll-y bg-black/15">
+          <div className="p-3 space-y-2.5 flex-1 min-h-[130px] max-h-[38vh] touch-scroll-y bg-black/15">
             {messages.map((m) => (
               <div
                 key={m.id}
@@ -457,6 +969,59 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
                         )}
                       </div>
                     </div>
+
+                    {m.plan.cognitiveAnalysis && (
+                      <div className="rounded-xl bg-black/30 border border-white/10 overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCognitiveIds((prev) => ({
+                              ...prev,
+                              [m.id]: !prev[m.id],
+                            }))
+                          }
+                          className="w-full px-2.5 py-1.5 flex items-center justify-between text-[10px] font-semibold text-neutral-200 hover:bg-white/5"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Brain className="w-3 h-3 text-neutral-300" />
+                            Razonamiento Cognitivo
+                          </span>
+                          {expandedCognitiveIds[m.id] ? (
+                            <ChevronUp className="w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="w-3 h-3" />
+                          )}
+                        </button>
+                        {expandedCognitiveIds[m.id] && (
+                          <div className="px-2.5 pb-2 pt-1 border-t border-white/10 space-y-1 text-[10px] text-neutral-300 leading-snug">
+                            <p>
+                              <strong className="text-neutral-100">Intención:</strong>{' '}
+                              {m.plan.cognitiveAnalysis.sceneIntent}
+                            </p>
+                            <p>
+                              <strong className="text-neutral-100">Física & Arco:</strong>{' '}
+                              {m.plan.cognitiveAnalysis.motionPhysicsArc}
+                            </p>
+                            <p>
+                              <strong className="text-neutral-100">Silueta:</strong>{' '}
+                              {m.plan.cognitiveAnalysis.silhouetteCheck}
+                            </p>
+                            <p>
+                              <strong className="text-neutral-100">Timing:</strong>{' '}
+                              {m.plan.cognitiveAnalysis.timingBreakdown}
+                            </p>
+                            <p>
+                              <strong className="text-neutral-100">Anclaje:</strong>{' '}
+                              {m.plan.cognitiveAnalysis.spatialAnchorSummary}
+                            </p>
+                            <p>
+                              <strong className="text-neutral-100">Luz:</strong>{' '}
+                              {m.plan.cognitiveAnalysis.lightingMood}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {m.plan.directorNotes && m.plan.directorNotes.length > 0 && (
                       <ul className="space-y-1 text-[11px] text-neutral-300">
@@ -502,7 +1067,11 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
             {loading && (
               <div className="bg-black/40 border border-white/15 rounded-2xl p-3 flex items-center gap-2 text-xs text-neutral-200">
                 <Loader2 className="w-4 h-4 animate-spin text-neutral-300 shrink-0" />
-                <span>Gyx Ai está dirigiendo y produciendo la escena...</span>
+                <span>
+                  {settings.cognitionDepth === 'director_pro'
+                    ? 'Gyx Ai está ejecutando doble pasada cognitiva Cine Pro...'
+                    : 'Gyx Ai está razonando y dirigiendo la escena...'}
+                </span>
               </div>
             )}
             <div ref={scrollEndRef} />

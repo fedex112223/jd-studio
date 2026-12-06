@@ -653,6 +653,39 @@ export function drawProGuideOverlay(
       ctx.lineTo(width * frac, bottomPad);
       ctx.stroke();
     }
+  } else if (guide === 'golden-ratio') {
+    const phi = 0.61803398875;
+    const invPhi = 1 - phi;
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.56)';
+    ctx.lineWidth = lw;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.moveTo(width * invPhi, 0);
+    ctx.lineTo(width * invPhi, height);
+    ctx.moveTo(width * phi, 0);
+    ctx.lineTo(width * phi, height);
+    ctx.moveTo(0, height * invPhi);
+    ctx.lineTo(width, height * invPhi);
+    ctx.moveTo(0, height * phi);
+    ctx.lineTo(width, height * phi);
+    ctx.stroke();
+
+    // Subtle golden spiral arcs across quadrants
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.48)';
+    ctx.lineWidth = lw * 1.15;
+    const rx = width * phi;
+    const ry = height * phi;
+    ctx.beginPath();
+    ctx.ellipse(rx, ry, rx, ry, 0, Math.PI, Math.PI * 1.5);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(rx, height * invPhi, width * invPhi, height * invPhi, 0, Math.PI * 1.5, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.85)';
+    ctx.font = `bold ${Math.max(10, Math.round(width / 80))}px monospace`;
+    ctx.fillText('φ GOLDEN RATIO', 12, 20);
   }
 
   ctx.restore();

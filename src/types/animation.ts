@@ -125,7 +125,32 @@ export type ToolType =
   | 'auto-lipsync'
   | 'asset-library'
   | 'render-passes'
-  | 'gyx-ai';
+  | 'gyx-ai'
+  | 'tool-mirror-draw-flip'
+  | 'tool-vertical-flip-layer'
+  | 'tool-center-layer-art'
+  | 'tool-fit-layer-canvas'
+  | 'tool-auto-ink-thicken'
+  | 'tool-auto-ink-thin'
+  | 'tool-smooth-all-strokes'
+  | 'tool-convert-to-colorart'
+  | 'tool-extract-silhouette'
+  | 'tool-random-palette-cycle'
+  | 'tool-simplify-vectors'
+  | 'tool-dashed-ink'
+  | 'tool-double-outline'
+  | 'tool-close-open-paths'
+  | 'tool-warm-tint-shift'
+  | 'tool-cool-tint-shift'
+  | 'tool-boost-saturation'
+  | 'tool-pastel-soften'
+  | 'tool-rotate-layer-90cw'
+  | 'tool-rotate-layer-90ccw'
+  | 'tool-split-line-color'
+  | 'tool-rasterize-layer'
+  | 'tool-clone-to-next-frame'
+  | 'tool-propagate-layer-all'
+  | 'tool-micro-jitter-frame';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';
@@ -749,7 +774,8 @@ export type GuideOverlayType =
   | 'thirds'
   | 'tv-safe'
   | 'center-cross'
-  | 'turnaround';
+  | 'turnaround'
+  | 'golden-ratio';
 
 export interface OnionSkinConfig {
   prevCount: number;
