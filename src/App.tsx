@@ -8,6 +8,7 @@ import { createStarterProjects } from './data/presets';
 import { Project, ProjectMode } from './types/animation';
 import { HomeView } from './components/HomeView';
 import { AnimationStudio } from './components/AnimationStudio';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { useUiGlassMode } from './utils/uiGlassTheme';
 
 const STORAGE_KEY = 'animatestudio_projects_v1';
@@ -115,23 +116,29 @@ export default function App() {
 
   if (activeProject) {
     return (
-      <AnimationStudio
-        key={activeProject.id}
-        project={activeProject}
-        onUpdateProject={handleUpdateProject}
-        onGoHome={() => setActiveProjectId(null)}
-      />
+      <>
+        <AnimationStudio
+          key={activeProject.id}
+          project={activeProject}
+          onUpdateProject={handleUpdateProject}
+          onGoHome={() => setActiveProjectId(null)}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
   return (
-    <HomeView
-      projects={projects}
-      onOpenProject={(id) => setActiveProjectId(id)}
-      onCreateProject={handleCreateProject}
-      onDeleteProject={handleDeleteProject}
-      onDuplicateProject={handleDuplicateProject}
-      onImportProject={handleImportProject}
-    />
+    <>
+      <HomeView
+        projects={projects}
+        onOpenProject={(id) => setActiveProjectId(id)}
+        onCreateProject={handleCreateProject}
+        onDeleteProject={handleDeleteProject}
+        onDuplicateProject={handleDuplicateProject}
+        onImportProject={handleImportProject}
+      />
+      <OfflineIndicator />
+    </>
   );
 }

@@ -5,9 +5,11 @@ import {
   ClipboardData,
   CompositorNode,
   Frame,
+  FramePegPose,
   GuideOverlayType,
   LayerLiveTransform,
   LayerMeta,
+  LayerPegTransform,
   MotionPathMode,
   MotionPathShape,
   MultiplaneCameraConfig,
@@ -25,7 +27,9 @@ import {
   SpeedlinesSession,
 } from './proAnimationTools';
 import {
+  buildPuppetMeshFromCanvas,
   drawBoneOverlay,
+  hasMovedBones,
   PuppetMeshData,
   renderDeformedPuppet,
 } from './bonePuppet';
@@ -157,6 +161,14 @@ interface CachedLayerBitmap {
 }
 const committedLayerCache = new WeakMap<CanvasElement[], Map<string, CachedLayerBitmap>>();
 
+interface CachedRigPuppetEntry {
+  bitmapSig: number;
+  width: number;
+  height: number;
+  mesh: PuppetMeshData;
+}
+const frameRigMeshCache = new WeakMap<CanvasElement[], Map<string, CachedRigPuppetEntry>>();
+
 function getLayerBitmapReadinessSig(layerEls: CanvasElement[]): number | null {
   let count = 0;
   for (let i = 0; i < layerEls.length; i++) {
@@ -167,6 +179,59 @@ function getLayerBitmapReadinessSig(layerEls: CanvasElement[]): number | null {
     }
   }
   return count;
+}
+
+function getCachedElementLayerPuppetMesh(
+  elements: CanvasElement[],
+  layerId: string,
+  cacheKey: string,
+  layerEls: CanvasElement[],
+  width: number,
+  height: number,
+  showInvisibleStrokes: boolean
+): PuppetMeshData | null {
+  const bSig = getLayerBitmapReadinessSig(layerEls);
+  let frameMap = frameRigMeshCache.get(elements);
+  const existing = frameMap?.get(cacheKey);
+  if (
+    existing &&
+    bSig !== null &&
+    existing.bitmapSig === bSig &&
+    existing.width === width &&
+    existing.height === height
+  ) {
+    return existing.mesh;
+  }
+
+  const src = document.createElement('canvas');
+  src.width = width;
+  src.height = height;
+  const sCtx = src.getContext('2d', { willReadFrequently: true });
+  if (!sCtx) return null;
+  sCtx.imageSmoothingEnabled = true;
+  sCtx.imageSmoothingQuality = 'high';
+  for (const el of layerEls) {
+    drawElement(sCtx, el, showInvisibleStrokes);
+  }
+
+  const mesh = buildPuppetMeshFromCanvas(
+    src,
+    layerId,
+    width,
+    height,
+    layerEls,
+    showInvisibleStrokes
+  );
+  if (!mesh) return null;
+
+  if (bSig !== null) {
+    if (!frameMap) {
+      frameMap = new Map();
+      frameRigMeshCache.set(elements, frameMap);
+    }
+    frameMap.set(cacheKey, { bitmapSig: bSig, width, height, mesh });
+  }
+  return mesh;
 }
 
 function getSoftBrushStamp(color: string, radius: number, softness = 0.85): HTMLCanvasElement {
@@ -3556,6 +3621,8 @@ export function drawElement(
     if (cached) {
       ctx.save();
       ctx.globalAlpha = el.opacity;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(
         cached,
         el.x,
@@ -3748,6 +3815,169 @@ export function computeLayerElementsBounds(
   };
 }
 
+export type Affine2D = [number, number, number, number, number, number];
+
+export function mulAffine2D(m1: Affine2D, m2: Affine2D): Affine2D {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
+export function applyAffine2DPoint(m: Affine2D, x: number, y: number): Point {
+  return {
+    x: m[0] * x + m[2] * y + m[4],
+    y: m[1] * x + m[3] * y + m[5],
+  };
+}
+
+export function invertAffine2D(m: Affine2D): Affine2D {
+  const det = m[0] * m[3] - m[1] * m[2];
+  if (Math.abs(det) < 1e-8) return [1, 0, 0, 1, 0, 0];
+  const inv = 1 / det;
+  return [
+    m[3] * inv,
+    -m[1] * inv,
+    -m[2] * inv,
+    m[0] * inv,
+    (m[2] * m[5] - m[3] * m[4]) * inv,
+    (m[1] * m[4] - m[0] * m[5]) * inv,
+  ];
+}
+
+export function getEffectiveLayerPeg(
+  layer: LayerMeta,
+  framePegPoses?: Record<string, FramePegPose> | null
+): LayerPegTransform {
+  const base = layer.peg;
+  const pose = framePegPoses?.[layer.id];
+  return {
+    parentLayerId: base?.parentLayerId ?? null,
+    pivotX: base?.pivotX,
+    pivotY: base?.pivotY,
+    offsetX: pose ? pose.offsetX : (base?.offsetX ?? 0),
+    offsetY: pose ? pose.offsetY : (base?.offsetY ?? 0),
+    rotation: pose ? pose.rotation : (base?.rotation ?? 0),
+    scaleX: pose ? pose.scaleX : (base?.scaleX ?? 1),
+    scaleY: pose ? pose.scaleY : (base?.scaleY ?? 1),
+  };
+}
+
+export function getLayerPegChain(layerId: string, layers: LayerMeta[]): LayerMeta[] {
+  const map = new Map<string, LayerMeta>();
+  for (const l of layers) map.set(l.id, l);
+  const chainRev: LayerMeta[] = [];
+  const visited = new Set<string>();
+  let curr = map.get(layerId);
+  while (curr && !visited.has(curr.id)) {
+    visited.add(curr.id);
+    chainRev.push(curr);
+    const parentId = curr.peg?.parentLayerId;
+    curr = parentId ? map.get(parentId) : undefined;
+  }
+  return chainRev.reverse();
+}
+
+export function getLayerDefaultPivot(
+  width: number,
+  height: number,
+  elements: CanvasElement[],
+  layerId: string
+): Point {
+  const els = elements.filter((el) => el.layerId === layerId);
+  const b = computeLayerElementsBounds(width, height, els);
+  if (b) {
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }
+  return { x: width / 2, y: height / 2 };
+}
+
+export function makeLocalPegMatrix(peg: LayerPegTransform, pivot: Point): Affine2D {
+  const rad = (peg.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const sx = peg.scaleX || 1;
+  const sy = peg.scaleY || 1;
+  const a = cos * sx;
+  const b = sin * sx;
+  const c = -sin * sy;
+  const d = cos * sy;
+  const tx = pivot.x + peg.offsetX;
+  const ty = pivot.y + peg.offsetY;
+  return [
+    a,
+    b,
+    c,
+    d,
+    tx - (a * pivot.x + c * pivot.y),
+    ty - (b * pivot.x + d * pivot.y),
+  ];
+}
+
+export function getLayerWorldPegInfo(
+  layerId: string,
+  layers: LayerMeta[],
+  elements: CanvasElement[],
+  width: number,
+  height: number,
+  framePegPoses?: Record<string, FramePegPose> | null
+): {
+  matrix: Affine2D;
+  parentMatrix: Affine2D;
+  localPivot: Point;
+  worldPivot: Point;
+  rotHandleWorld: Point;
+  hasTransform: boolean;
+} {
+  const chain = getLayerPegChain(layerId, layers);
+  let parentMatrix: Affine2D = [1, 0, 0, 1, 0, 0];
+  let matrix: Affine2D = [1, 0, 0, 1, 0, 0];
+  let hasTransform = false;
+  let localPivot: Point = getLayerDefaultPivot(width, height, elements, layerId);
+
+  for (let i = 0; i < chain.length; i++) {
+    const l = chain[i];
+    const eff = getEffectiveLayerPeg(l, framePegPoses);
+    const defPivot = getLayerDefaultPivot(width, height, elements, l.id);
+    const piv: Point = {
+      x: eff.pivotX ?? defPivot.x,
+      y: eff.pivotY ?? defPivot.y,
+    };
+    if (i === chain.length - 1) {
+      localPivot = piv;
+      parentMatrix = matrix;
+    }
+    const isNonIdentity =
+      Math.abs(eff.offsetX) > 0.01 ||
+      Math.abs(eff.offsetY) > 0.01 ||
+      Math.abs(eff.rotation) > 0.01 ||
+      Math.abs(eff.scaleX - 1) > 0.002 ||
+      Math.abs(eff.scaleY - 1) > 0.002;
+    if (isNonIdentity) {
+      hasTransform = true;
+      matrix = mulAffine2D(matrix, makeLocalPegMatrix(eff, piv));
+    }
+  }
+
+  const worldPivot = applyAffine2DPoint(matrix, localPivot.x, localPivot.y);
+  const handleDist = Math.max(54, width / 14);
+  // Rotate stem point above pivot in local layer space so handle rotates with the peg
+  const rotHandleWorld = applyAffine2DPoint(matrix, localPivot.x, localPivot.y - handleDist);
+
+  return {
+    matrix,
+    parentMatrix,
+    localPivot,
+    worldPivot,
+    rotHandleWorld,
+    hasTransform,
+  };
+}
+
 export function renderSingleFrameLayers(
   targetCtx: CanvasRenderingContext2D,
   width: number,
@@ -3757,7 +3987,8 @@ export function renderSingleFrameLayers(
   tintColor?: string,
   extraAlpha = 1,
   puppetOverride?: {
-    mesh: PuppetMeshData;
+    mesh?: PuppetMeshData | null;
+    meshes?: PuppetMeshData[] | null;
     bones: BoneNode[];
     falloffPad?: number;
     falloffPower?: number;
@@ -3781,11 +4012,24 @@ export function renderSingleFrameLayers(
   envelopeDeformerOverride?: EnvelopeDeformerSession | null,
   compositorNodes?: CompositorNode[],
   multiplaneCamera?: MultiplaneCameraConfig | null,
-  showInvisibleStrokes = false
+  showInvisibleStrokes = false,
+  framePegPoses?: Record<string, FramePegPose> | null,
+  frameRigBones?: BoneNode[] | null,
+  frameRigLayerIds?: string[] | null
 ) {
   const scratch = getScratchCanvas(width, height);
   const sCtx = scratch.getContext('2d');
   if (!sCtx) return;
+  sCtx.imageSmoothingEnabled = true;
+  sCtx.imageSmoothingQuality = 'high';
+
+  const activeFrameRigLayerIds =
+    frameRigBones && frameRigBones.length > 0 && hasMovedBones(frameRigBones)
+      ? new Set<string>([
+          ...(frameRigLayerIds || []),
+          ...frameRigBones.map((b) => b.layerId).filter((id): id is string => Boolean(id)),
+        ])
+      : null;
 
   const filterAndOrderLayerElements = (layer: LayerMeta, list: CanvasElement[]) => {
     const showLine = layer.lineArtVisible !== false;
@@ -3810,12 +4054,20 @@ export function renderSingleFrameLayers(
     let layerElsForBounds: CanvasElement[] | null = null;
     let isDeformModal = false;
 
-    if (puppetOverride && puppetOverride.mesh.layerId === layer.id) {
+    const matchedPuppetMesh =
+      puppetOverride
+        ? (puppetOverride.meshes?.find((m) => m.layerId === layer.id) ??
+            (puppetOverride.mesh && puppetOverride.mesh.layerId === layer.id
+              ? puppetOverride.mesh
+              : null))
+        : null;
+
+    if (matchedPuppetMesh && puppetOverride) {
       isDeformModal = true;
       sCtx.clearRect(0, 0, width, height);
       renderDeformedPuppet(
         sCtx,
-        puppetOverride.mesh,
+        matchedPuppetMesh,
         puppetOverride.bones,
         puppetOverride.falloffPad,
         puppetOverride.falloffPower
@@ -3952,41 +4204,68 @@ export function renderSingleFrameLayers(
           }
         }
       } else {
-        const bSig = getLayerBitmapReadinessSig(layerEls);
         const cacheKey = `${layer.id}:${width}x${height}:${showInvisibleStrokes ? 1 : 0}:${
           layer.lineArtVisible === false ? 0 : 1
         }:${layer.colorArtVisible === false ? 0 : 1}`;
-        let frameLayerMap = committedLayerCache.get(elements);
-        const cached = frameLayerMap?.get(cacheKey);
-        if (
-          cached &&
-          bSig !== null &&
-          cached.bitmapSig === bSig &&
-          cached.width === width &&
-          cached.height === height
-        ) {
-          sCtx.drawImage(cached.canvas, 0, 0);
-        } else {
-          for (const el of layerEls) {
-            drawElement(sCtx, el, showInvisibleStrokes);
+        const shouldRenderFrameRig =
+          Boolean(
+            activeFrameRigLayerIds &&
+              frameRigBones &&
+              activeFrameRigLayerIds.has(layer.id) &&
+              layerEls.length > 0
+          );
+
+        if (shouldRenderFrameRig && frameRigBones) {
+          const rigMesh = getCachedElementLayerPuppetMesh(
+            elements,
+            layer.id,
+            cacheKey,
+            layerEls,
+            width,
+            height,
+            showInvisibleStrokes
+          );
+          if (rigMesh) {
+            renderDeformedPuppet(sCtx, rigMesh, frameRigBones);
+          } else {
+            for (const el of layerEls) {
+              drawElement(sCtx, el, showInvisibleStrokes);
+            }
           }
-          if (bSig !== null && layerEls.length > 0) {
-            const cCanvas = document.createElement('canvas');
-            cCanvas.width = width;
-            cCanvas.height = height;
-            const cCtx = cCanvas.getContext('2d');
-            if (cCtx) {
-              cCtx.drawImage(scratch, 0, 0);
-              if (!frameLayerMap) {
-                frameLayerMap = new Map();
-                committedLayerCache.set(elements, frameLayerMap);
+        } else {
+          const bSig = getLayerBitmapReadinessSig(layerEls);
+          let frameLayerMap = committedLayerCache.get(elements);
+          const cached = frameLayerMap?.get(cacheKey);
+          if (
+            cached &&
+            bSig !== null &&
+            cached.bitmapSig === bSig &&
+            cached.width === width &&
+            cached.height === height
+          ) {
+            sCtx.drawImage(cached.canvas, 0, 0);
+          } else {
+            for (const el of layerEls) {
+              drawElement(sCtx, el, showInvisibleStrokes);
+            }
+            if (bSig !== null && layerEls.length > 0) {
+              const cCanvas = document.createElement('canvas');
+              cCanvas.width = width;
+              cCanvas.height = height;
+              const cCtx = cCanvas.getContext('2d');
+              if (cCtx) {
+                cCtx.drawImage(scratch, 0, 0);
+                if (!frameLayerMap) {
+                  frameLayerMap = new Map();
+                  committedLayerCache.set(elements, frameLayerMap);
+                }
+                frameLayerMap.set(cacheKey, {
+                  bitmapSig: bSig,
+                  width,
+                  height,
+                  canvas: cCanvas,
+                });
               }
-              frameLayerMap.set(cacheKey, {
-                bitmapSig: bSig,
-                width,
-                height,
-                canvas: cCanvas,
-              });
             }
           }
         }
@@ -4041,6 +4320,21 @@ export function renderSingleFrameLayers(
       }
     }
 
+    if (!isDeformModal) {
+      const pegInfo = getLayerWorldPegInfo(
+        layer.id,
+        layers,
+        elements,
+        width,
+        height,
+        framePegPoses
+      );
+      if (pegInfo.hasTransform) {
+        const m = pegInfo.matrix;
+        targetCtx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+      }
+    }
+
     if (!isDeformModal && hasAnyActiveLayerTransform(layer.liveTransform)) {
       const elsForCenter = layerElsForBounds || elements.filter((el) => el.layerId === layer.id);
       const b = computeLayerElementsBounds(width, height, elsForCenter);
@@ -4089,10 +4383,17 @@ export interface RenderOptions {
   floatingPasteId?: string | null;
   marchingAntsOffset?: number;
   puppetMesh?: PuppetMeshData | null;
+  puppetMeshes?: PuppetMeshData[] | null;
   puppetBones?: BoneNode[];
   puppetFalloff?: { pad: number; power: number };
   selectedBoneId?: string | null;
   showBonesOverlay?: boolean;
+  ikMode?: boolean;
+  pegOverlay?: {
+    activeLayerId: string;
+    mode: 'transform' | 'pivot';
+    activeHandle?: 'move' | 'rotate' | 'pivot' | null;
+  } | null;
   meshWarpSession?: MeshWarpSession | null;
   activeMeshVertex?: number | null;
   meshPushCursor?: Point | null;
@@ -4328,7 +4629,18 @@ export function renderCompositeCanvas(
             null,
             null,
             opts.liveTimeSec ?? 0,
-            opts.liveFast ?? true
+            opts.liveFast ?? true,
+            undefined,
+            null,
+            null,
+            null,
+            null,
+            undefined,
+            null,
+            false,
+            prevFrame.pegPoses,
+            prevFrame.rigBones,
+            prevFrame.rigLayerIds
           );
         }
       }
@@ -4359,7 +4671,18 @@ export function renderCompositeCanvas(
             null,
             null,
             opts.liveTimeSec ?? 0,
-            opts.liveFast ?? true
+            opts.liveFast ?? true,
+            undefined,
+            null,
+            null,
+            null,
+            null,
+            undefined,
+            null,
+            false,
+            nextFrame.pegPoses,
+            nextFrame.rigBones,
+            nextFrame.rigLayerIds
           );
         }
       }
@@ -4472,9 +4795,10 @@ export function renderCompositeCanvas(
   }
 
   const puppetOverride =
-    opts.puppetMesh && opts.puppetBones
+    (opts.puppetMesh || (opts.puppetMeshes && opts.puppetMeshes.length > 0)) && opts.puppetBones
       ? {
           mesh: opts.puppetMesh,
+          meshes: opts.puppetMeshes,
           bones: opts.puppetBones,
           falloffPad: opts.puppetFalloff?.pad,
           falloffPower: opts.puppetFalloff?.power,
@@ -4509,7 +4833,10 @@ export function renderCompositeCanvas(
     opts.envelopeDeformerSession,
     opts.compositorNodes,
     opts.multiplaneCamera,
-    opts.showInvisibleStrokes ?? false
+    opts.showInvisibleStrokes ?? false,
+    currentFrame?.pegPoses,
+    currentFrame?.rigBones,
+    currentFrame?.rigLayerIds
   );
 
   if (opts.morphPreviewElements && opts.morphPreviewElements.length > 0) {
@@ -4683,9 +5010,124 @@ export function renderCompositeCanvas(
     );
   }
 
-  // Bone Puppet overlay
+  // Bone Puppet / IK overlay
   if (opts.showBonesOverlay && opts.puppetBones && opts.puppetBones.length > 0) {
-    drawBoneOverlay(ctx, opts.puppetBones, opts.selectedBoneId || null, width);
+    drawBoneOverlay(ctx, opts.puppetBones, opts.selectedBoneId || null, width, Boolean(opts.ikMode));
+  }
+
+  // Hierarchical Layer Pegs Overlay
+  if (opts.pegOverlay) {
+    const activeLayer = opts.layers.find((l) => l.id === opts.pegOverlay!.activeLayerId);
+    const framePegPoses = currentFrame?.pegPoses;
+    const lw = Math.max(2, width / 420);
+    const hr = Math.max(9, width / 85);
+
+    ctx.save();
+    // 1. Draw parent -> child hierarchy links across all visible layers
+    for (const layer of opts.layers) {
+      if (!layer.visible) continue;
+      const parentId = layer.peg?.parentLayerId;
+      if (!parentId) continue;
+      const childInfo = getLayerWorldPegInfo(layer.id, opts.layers, currentElements, width, height, framePegPoses);
+      const parentInfo = getLayerWorldPegInfo(parentId, opts.layers, currentElements, width, height, framePegPoses);
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.75)';
+      ctx.lineWidth = lw;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(parentInfo.worldPivot.x, parentInfo.worldPivot.y);
+      ctx.lineTo(childInfo.worldPivot.x, childInfo.worldPivot.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Small arrow / node dot at child
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.arc(childInfo.worldPivot.x, childInfo.worldPivot.y, hr * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 2. Draw clickable pivot pins for non-active visible layers
+    for (const layer of opts.layers) {
+      if (!layer.visible || layer.id === opts.pegOverlay.activeLayerId) continue;
+      const info = getLayerWorldPegInfo(layer.id, opts.layers, currentElements, width, height, framePegPoses);
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.85)';
+      ctx.lineWidth = lw * 0.85;
+      ctx.beginPath();
+      ctx.arc(info.worldPivot.x, info.worldPivot.y, hr * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3. Draw active layer Peg gizmo (bounding box, pivot crosshair & rotation handle)
+    if (activeLayer) {
+      const info = getLayerWorldPegInfo(activeLayer.id, opts.layers, currentElements, width, height, framePegPoses);
+      const layerEls = currentElements.filter((el) => el.layerId === activeLayer.id);
+      const bounds = computeLayerElementsBounds(width, height, layerEls);
+      if (bounds) {
+        const corners = [
+          applyAffine2DPoint(info.matrix, bounds.x, bounds.y),
+          applyAffine2DPoint(info.matrix, bounds.x + bounds.width, bounds.y),
+          applyAffine2DPoint(info.matrix, bounds.x + bounds.width, bounds.y + bounds.height),
+          applyAffine2DPoint(info.matrix, bounds.x, bounds.y + bounds.height),
+        ];
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+        ctx.lineWidth = lw;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(corners[0].x, corners[0].y);
+        ctx.lineTo(corners[1].x, corners[1].y);
+        ctx.lineTo(corners[2].x, corners[2].y);
+        ctx.lineTo(corners[3].x, corners[3].y);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Rotation stem + handle
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(info.worldPivot.x, info.worldPivot.y);
+      ctx.lineTo(info.rotHandleWorld.x, info.rotHandleWorld.y);
+      ctx.stroke();
+
+      ctx.fillStyle = opts.pegOverlay.activeHandle === 'rotate' ? '#f59e0b' : '#0ea5e9';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(info.rotHandleWorld.x, info.rotHandleWorld.y, hr * 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Pivot crosshair circle
+      const isPivotMode = opts.pegOverlay.mode === 'pivot' || opts.pegOverlay.activeHandle === 'pivot';
+      ctx.fillStyle = isPivotMode ? '#f59e0b' : '#10b981';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = lw * 1.1;
+      ctx.beginPath();
+      ctx.arc(info.worldPivot.x, info.worldPivot.y, hr * 1.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = lw * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(info.worldPivot.x - hr * 0.55, info.worldPivot.y);
+      ctx.lineTo(info.worldPivot.x + hr * 0.55, info.worldPivot.y);
+      ctx.moveTo(info.worldPivot.x, info.worldPivot.y - hr * 0.55);
+      ctx.lineTo(info.worldPivot.x, info.worldPivot.y + hr * 0.55);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   if (opts.floatingPasteId && currentFrame) {
@@ -5493,96 +5935,185 @@ export function performMagicWand(
   };
 }
 
+export interface CopyLayerOptions {
+  sourceScope?: 'active' | 'visible';
+  fallbackToVisible?: boolean;
+  trimAlpha?: boolean;
+}
+
 export function copyFromActiveLayer(
   project: Project,
   frameIndex: number,
   activeLayerId: string,
-  selection: SelectionState | null
+  selection: SelectionState | null,
+  options?: CopyLayerOptions
 ): ClipboardData | null {
   const w = project.width;
   const h = project.height;
   const frame = project.frames[frameIndex];
   if (!frame) return null;
 
-  const layerEls = frame.elements.filter((el) => el.layerId === activeLayerId);
-  if (layerEls.length === 0) return null;
+  const trimAlpha = options?.trimAlpha !== false;
+  const requestedScope = options?.sourceScope || 'active';
 
-  const layerCanvas = document.createElement('canvas');
-  layerCanvas.width = w;
-  layerCanvas.height = h;
-  const lCtx = layerCanvas.getContext('2d');
-  if (!lCtx) return null;
+  const renderScopeToCanvas = (scope: 'active' | 'visible'): HTMLCanvasElement | null => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
 
-  for (const el of layerEls) {
-    drawElement(lCtx, el);
-  }
-
-  if (selection) {
-    const b = selection.bounds;
-    const bx = Math.max(0, Math.floor(b.x));
-    const by = Math.max(0, Math.floor(b.y));
-    const bw = Math.max(1, Math.min(w - bx, Math.ceil(b.width)));
-    const bh = Math.max(1, Math.min(h - by, Math.ceil(b.height)));
-
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = bw;
-    outCanvas.height = bh;
-    const oCtx = outCanvas.getContext('2d');
-    if (!oCtx) return null;
-
-    if (selection.type === 'lasso' && selection.polygon && selection.polygon.length > 2) {
-      oCtx.save();
-      oCtx.beginPath();
-      oCtx.moveTo(selection.polygon[0].x - bx, selection.polygon[0].y - by);
-      for (let i = 1; i < selection.polygon.length; i++) {
-        oCtx.lineTo(selection.polygon[i].x - bx, selection.polygon[i].y - by);
-      }
-      oCtx.closePath();
-      oCtx.clip();
-      oCtx.drawImage(layerCanvas, bx, by, bw, bh, 0, 0, bw, bh);
-      oCtx.restore();
-    } else if (selection.type === 'wand' && selection.maskDataUrl) {
-      const maskCanvas = bitmapCache.get(selection.maskDataUrl);
-      if (!maskCanvas) return null;
-      oCtx.drawImage(layerCanvas, bx, by, bw, bh, 0, 0, bw, bh);
-      oCtx.globalCompositeOperation = 'destination-in';
-      oCtx.drawImage(maskCanvas, 0, 0, bw, bh);
+    if (scope === 'visible') {
+      const visibleLayers = project.layers.filter((l) => l.visible);
+      if (visibleLayers.length === 0) return null;
+      renderSingleFrameLayers(ctx, w, h, visibleLayers, frame.elements);
+      return canvas;
     }
 
-    const dataUrl = outCanvas.toDataURL('image/png');
-    registerBitmapCanvas(dataUrl, outCanvas);
-    return { dataUrl, x: bx, y: by, width: bw, height: bh };
-  }
+    const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+    const layerEls = frame.elements.filter((el) => el.layerId === activeLayerId);
+    if (layerEls.length === 0) return null;
 
-  const data = lCtx.getImageData(0, 0, w, h).data;
-  let minX = w;
-  let minY = h;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (data[(y * w + x) * 4 + 3] > 0) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+    const showLine = activeLayer?.lineArtVisible !== false;
+    const showColor = activeLayer?.colorArtVisible !== false;
+    const filtered = layerEls.filter((el) => {
+      if (el.subLayer === 'color-art') return showColor;
+      if (el.subLayer === 'line-art') return showLine;
+      return true;
+    });
+    if (filtered.length === 0) return null;
+
+    const ordered = filtered.some((el) => el.subLayer === 'color-art')
+      ? [
+          ...filtered.filter((el) => el.subLayer === 'color-art'),
+          ...filtered.filter((el) => el.subLayer !== 'color-art'),
+        ]
+      : filtered;
+
+    for (const el of ordered) {
+      drawElement(ctx, el);
+    }
+    return canvas;
+  };
+
+  const extractFromCanvas = (layerCanvas: HTMLCanvasElement): ClipboardData | null => {
+    if (selection) {
+      const b = selection.bounds;
+      const bx = Math.max(0, Math.floor(b.x));
+      const by = Math.max(0, Math.floor(b.y));
+      const bw = Math.max(1, Math.min(w - bx, Math.ceil(b.width)));
+      const bh = Math.max(1, Math.min(h - by, Math.ceil(b.height)));
+
+      const outCanvas = document.createElement('canvas');
+      outCanvas.width = bw;
+      outCanvas.height = bh;
+      const oCtx = outCanvas.getContext('2d');
+      if (!oCtx) return null;
+
+      if (selection.type === 'lasso' && selection.polygon && selection.polygon.length > 2) {
+        oCtx.save();
+        oCtx.beginPath();
+        oCtx.moveTo(selection.polygon[0].x - bx, selection.polygon[0].y - by);
+        for (let i = 1; i < selection.polygon.length; i++) {
+          oCtx.lineTo(selection.polygon[i].x - bx, selection.polygon[i].y - by);
+        }
+        oCtx.closePath();
+        oCtx.clip();
+        oCtx.drawImage(layerCanvas, bx, by, bw, bh, 0, 0, bw, bh);
+        oCtx.restore();
+      } else if (selection.type === 'wand' && selection.maskDataUrl) {
+        const maskCanvas = bitmapCache.get(selection.maskDataUrl);
+        if (!maskCanvas) return null;
+        oCtx.drawImage(layerCanvas, bx, by, bw, bh, 0, 0, bw, bh);
+        oCtx.globalCompositeOperation = 'destination-in';
+        oCtx.drawImage(maskCanvas, 0, 0, bw, bh);
+      } else {
+        oCtx.drawImage(layerCanvas, bx, by, bw, bh, 0, 0, bw, bh);
+      }
+
+      const data = oCtx.getImageData(0, 0, bw, bh).data;
+      let minX = bw;
+      let minY = bh;
+      let maxX = -1;
+      let maxY = -1;
+      for (let y = 0; y < bh; y++) {
+        for (let x = 0; x < bw; x++) {
+          if (data[(y * bw + x) * 4 + 3] > 0) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < minX || maxY < minY) return null;
+
+      if (trimAlpha && (minX > 0 || minY > 0 || maxX < bw - 1 || maxY < bh - 1)) {
+        const tw = maxX - minX + 1;
+        const th = maxY - minY + 1;
+        const trimCanvas = document.createElement('canvas');
+        trimCanvas.width = tw;
+        trimCanvas.height = th;
+        const tCtx = trimCanvas.getContext('2d');
+        if (!tCtx) return null;
+        tCtx.drawImage(outCanvas, minX, minY, tw, th, 0, 0, tw, th);
+        const dataUrl = trimCanvas.toDataURL('image/png');
+        registerBitmapCanvas(dataUrl, trimCanvas);
+        return { dataUrl, x: bx + minX, y: by + minY, width: tw, height: th };
+      }
+
+      const dataUrl = outCanvas.toDataURL('image/png');
+      registerBitmapCanvas(dataUrl, outCanvas);
+      return { dataUrl, x: bx, y: by, width: bw, height: bh };
+    }
+
+    const lCtx = layerCanvas.getContext('2d');
+    if (!lCtx) return null;
+    const data = lCtx.getImageData(0, 0, w, h).data;
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (data[(y * w + x) * 4 + 3] > 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
       }
     }
+    if (maxX < minX || maxY < minY) return null;
+
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+    const cropCanvas = document.createElement('canvas');
+    cropCanvas.width = bw;
+    cropCanvas.height = bh;
+    const cCtx = cropCanvas.getContext('2d');
+    if (!cCtx) return null;
+    cCtx.drawImage(layerCanvas, minX, minY, bw, bh, 0, 0, bw, bh);
+
+    const dataUrl = cropCanvas.toDataURL('image/png');
+    registerBitmapCanvas(dataUrl, cropCanvas);
+    return { dataUrl, x: minX, y: minY, width: bw, height: bh };
+  };
+
+  const primaryCanvas = renderScopeToCanvas(requestedScope);
+  if (primaryCanvas) {
+    const result = extractFromCanvas(primaryCanvas);
+    if (result) return result;
   }
-  if (maxX < minX || maxY < minY) return null;
 
-  const bw = maxX - minX + 1;
-  const bh = maxY - minY + 1;
-  const cropCanvas = document.createElement('canvas');
-  cropCanvas.width = bw;
-  cropCanvas.height = bh;
-  const cCtx = cropCanvas.getContext('2d');
-  if (!cCtx) return null;
-  cCtx.drawImage(layerCanvas, minX, minY, bw, bh, 0, 0, bw, bh);
+  if (requestedScope === 'active' && options?.fallbackToVisible) {
+    const visibleCanvas = renderScopeToCanvas('visible');
+    if (visibleCanvas) {
+      return extractFromCanvas(visibleCanvas);
+    }
+  }
 
-  const dataUrl = cropCanvas.toDataURL('image/png');
-  registerBitmapCanvas(dataUrl, cropCanvas);
-  return { dataUrl, x: minX, y: minY, width: bw, height: bh };
+  return null;
 }
 
 export function createEraseMaskElement(

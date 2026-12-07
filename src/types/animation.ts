@@ -603,6 +603,7 @@ export interface BoneNode {
   restY: number;
   x: number;
   y: number;
+  layerId?: string;
 }
 
 export type ArtSubLayer = 'line-art' | 'color-art';
@@ -678,6 +679,25 @@ export type LayerBlendMode =
   | 'lighten'
   | 'color-dodge';
 
+export interface LayerPegTransform {
+  parentLayerId?: string | null;
+  pivotX?: number;
+  pivotY?: number;
+  offsetX: number;
+  offsetY: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+export interface FramePegPose {
+  offsetX: number;
+  offsetY: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+}
+
 export interface LayerMeta {
   id: string;
   name: string;
@@ -691,6 +711,7 @@ export interface LayerMeta {
   zDepth?: number;
   liveEffects?: LayerEffectsConfig | null;
   liveTransform?: LayerLiveTransform | null;
+  peg?: LayerPegTransform | null;
 }
 
 export interface DynamicColorSwatch {
@@ -746,6 +767,9 @@ export interface MasterControllerPreset {
 export interface Frame {
   id: string;
   elements: CanvasElement[];
+  pegPoses?: Record<string, FramePegPose>;
+  rigBones?: BoneNode[];
+  rigLayerIds?: string[];
 }
 
 export interface ProjectAudioConfig {

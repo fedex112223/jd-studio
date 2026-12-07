@@ -1035,6 +1035,16 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       </button>
                     </>
                   )}
+                  <button
+                    onClick={() => {
+                      onClose();
+                      onOpenMaterials();
+                    }}
+                    className="col-span-2 py-2.5 px-3 bg-neutral-700 hover:bg-neutral-600 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 min-h-[44px] studio-interactive"
+                  >
+                    <Package className="w-4 h-4" />
+                    {selection ? 'Guardar selección como Material' : 'Guardar capa como Material'}
+                  </button>
                 </div>
               </div>
             </div>

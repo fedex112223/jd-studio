@@ -8,6 +8,7 @@ import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import { CanvasPreset, Project, ProjectMode } from '../types/animation';
 import { renderProjectThumbnail } from '../utils/canvasRenderer';
 import { HowToGuideSection } from './HowToGuideSection';
+import { PWAInstallButton } from './PWAInstallButton';
 import {
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
@@ -202,6 +203,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => setGlassMenuOpen(true)}

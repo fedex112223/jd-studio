@@ -1,13 +1,18 @@
-import React, { useState } from 'react';
-import { X, Package, Plus, Trash2, Check } from 'lucide-react';
-import { MaterialCategory, MaterialItem, SelectionState } from '../types/animation';
+import React, { useMemo, useState } from 'react';
+import { X, Package, Plus, Trash2, Check, Layers } from 'lucide-react';
+import { ClipboardData, MaterialCategory, MaterialItem, SelectionState } from '../types/animation';
 
 interface MaterialsModalProps {
   open: boolean;
   onClose: () => void;
   materials: MaterialItem[];
   selection: SelectionState | null;
-  onSaveMaterial: (name: string, category: MaterialCategory) => boolean;
+  onPreviewMaterialCapture?: (scope: 'active' | 'visible') => ClipboardData | null;
+  onSaveMaterial: (
+    name: string,
+    category: MaterialCategory,
+    scope?: 'active' | 'visible'
+  ) => boolean;
   onInsertMaterial: (item: MaterialItem) => void;
   onDeleteMaterial: (id: string) => void;
 }
@@ -19,6 +24,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
   onClose,
   materials,
   selection,
+  onPreviewMaterialCapture,
   onSaveMaterial,
   onInsertMaterial,
   onDeleteMaterial,
@@ -26,7 +32,13 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
   const [filterCategory, setFilterCategory] = useState<'Todos' | MaterialCategory>('Todos');
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState<MaterialCategory>('Caras');
+  const [captureScope, setCaptureScope] = useState<'active' | 'visible'>('active');
   const [saveFeedback, setSaveFeedback] = useState('');
+
+  const previewCapture = useMemo(() => {
+    if (!open || !onPreviewMaterialCapture) return null;
+    return onPreviewMaterialCapture(captureScope);
+  }, [open, selection, captureScope, onPreviewMaterialCapture]);
 
   if (!open) return null;
 
@@ -37,7 +49,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    const ok = onSaveMaterial(newName.trim(), newCategory);
+    const ok = onSaveMaterial(newName.trim(), newCategory, captureScope);
     if (ok) {
       setNewName('');
       setFilterCategory(newCategory);
@@ -82,20 +94,68 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
         </div>
 
         <div className="p-5 flex-1 min-h-0 touch-scroll-y space-y-5">
-          {/* Save Current Drawing as Material */}
+          {/* Save Current Selection or Layer as Material */}
           <form
             onSubmit={handleSave}
             className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-xs font-semibold text-neutral-200">
                 Guardar {selection ? 'selección actual' : 'capa actual'} como material
               </span>
               {saveFeedback && (
-                <span className="text-[11px] text-neutral-300 font-medium flex items-center gap-1">
+                <span className="text-[11px] text-emerald-400 font-medium flex items-center gap-1">
                   <Check className="w-3.5 h-3.5" /> {saveFeedback}
                 </span>
               )}
+            </div>
+
+            {/* Live Selection / Layer Preview + Scope Toggle */}
+            <div className="flex items-center gap-3 bg-neutral-900/70 border border-neutral-800 rounded-xl p-2.5">
+              <div className="w-16 h-16 rounded-lg bg-white border border-neutral-700/70 flex items-center justify-center p-1 shrink-0 overflow-hidden">
+                {previewCapture ? (
+                  <img
+                    src={previewCapture.dataUrl}
+                    alt="Vista previa de material"
+                    className="max-w-full max-h-full object-contain pointer-events-none"
+                  />
+                ) : (
+                  <Package className="w-5 h-5 text-neutral-400" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="text-[11px] text-neutral-300 font-medium truncate">
+                  {previewCapture
+                    ? `${selection ? 'Objeto seleccionado' : 'Contenido detectado'} · ${previewCapture.width}×${previewCapture.height} px`
+                    : selection
+                    ? 'Área seleccionada sin trazos visibles'
+                    : 'No hay trazos en la capa actual'}
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setCaptureScope('active')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors flex items-center gap-1 min-h-[28px] ${
+                      captureScope === 'active'
+                        ? 'bg-neutral-700 border-neutral-400 text-white'
+                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" /> Capa activa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCaptureScope('visible')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors flex items-center gap-1 min-h-[28px] ${
+                      captureScope === 'visible'
+                        ? 'bg-neutral-700 border-neutral-400 text-white'
+                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" /> Capas visibles
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="flex gap-2">
@@ -108,7 +168,8 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
               />
               <button
                 type="submit"
-                className="px-4 py-2.5 bg-neutral-700 hover:bg-neutral-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[44px]"
+                disabled={Boolean(onPreviewMaterialCapture) && !previewCapture}
+                className="px-4 py-2.5 bg-neutral-700 hover:bg-neutral-600 disabled:bg-neutral-800 disabled:text-neutral-500 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[44px]"
               >
                 <Plus className="w-4 h-4" /> Guardar
               </button>

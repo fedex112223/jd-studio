@@ -36,6 +36,7 @@ import {
   FloatingActionId,
   FloatingButtonConfig,
   Frame,
+  FramePegPose,
   FrameScopeMode,
   GradientMode,
   GuideOverlayType,
@@ -44,6 +45,7 @@ import {
   LayerLiveTransform,
   LayerMeta,
   LayerObjectMotionMode,
+  LayerPegTransform,
   LiquifyMode,
   MarqueeShape,
   MasterControllerPreset,
@@ -269,11 +271,15 @@ import {
 } from '../utils/rotate3dTo2d';
 import {
   bakePuppetToCanvas,
+  captureExactLayerPuppetMesh,
   captureLayerPuppetMesh,
+  captureMultiLayerPuppetMeshes,
   findNearestBone,
   PuppetMeshData,
+  solveBoneIK,
 } from '../utils/bonePuppet';
 import {
+  applyAffine2DPoint,
   clearAllBitmapCaches,
   computeLayerElementsBounds,
   copyFromActiveLayer,
@@ -283,7 +289,12 @@ import {
   exportFramePng,
   exportFrameSvg,
   exportSpriteSheetPng,
+  getEffectiveLayerPeg,
+  getLayerDefaultPivot,
+  getLayerWorldPegInfo,
   hydrateBitmaps,
+  invertAffine2D,
+  makeLocalPegMatrix,
   performFloodFill,
   performMagicWand,
   registerBitmapCanvas,
@@ -519,12 +530,40 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     visible: boolean;
   } | null>(null);
 
-  // Bone Puppet State
+  // Bone Puppet & Inverse Kinematics State
   const [boneMode, setBoneMode] = useState<'place' | 'animate'>('place');
   const [bones, setBones] = useState<BoneNode[]>([]);
   const [puppetMesh, setPuppetMesh] = useState<PuppetMeshData | null>(null);
+  const [puppetMeshes, setPuppetMeshes] = useState<PuppetMeshData[]>([]);
+  const [anchoredRigLayerIds, setAnchoredRigLayerIds] = useState<string[]>([]);
   const [selectedBoneId, setSelectedBoneId] = useState<string | null>(null);
   const draggingBoneIdRef = useRef<string | null>(null);
+  const skipNextRigSyncRef = useRef<boolean>(false);
+  const bonesRef = useRef<BoneNode[]>(bones);
+  bonesRef.current = bones;
+  const anchoredRigLayerIdsRef = useRef<string[]>(anchoredRigLayerIds);
+  anchoredRigLayerIdsRef.current = anchoredRigLayerIds;
+  const puppetMeshesRef = useRef<PuppetMeshData[]>(puppetMeshes);
+  puppetMeshesRef.current = puppetMeshes;
+  const boneModeRef = useRef<'place' | 'animate'>(boneMode);
+  boneModeRef.current = boneMode;
+  const [ikPinRoot, setIkPinRoot] = useState<boolean>(true);
+
+  // Hierarchical Layer Pegs State
+  const [pegMode, setPegMode] = useState<'transform' | 'pivot'>('transform');
+  const [pegActiveHandle, setPegActiveHandle] = useState<'move' | 'rotate' | 'pivot' | null>(null);
+  const pegActiveHandleRef = useRef<'move' | 'rotate' | 'pivot' | null>(null);
+  const pegDragRef = useRef<{
+    layerId: string;
+    mode: 'move' | 'rotate' | 'pivot';
+    startPt: Point;
+    initEff: LayerPegTransform;
+    initPivot: Point;
+    invParentMatrix: [number, number, number, number, number, number];
+    invWorldMatrix: [number, number, number, number, number, number];
+    worldPivot: Point;
+    startAngleRad: number;
+  } | null>(null);
 
   // Selection, Clipboard & Floating Paste
   const [selection, setSelection] = useState<SelectionState | null>(null);
@@ -1527,6 +1566,65 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
   }, [project.audio?.volume]);
 
+  // Restore saved multi-layer bones whenever switching/copying/undoing frames or re-entering Bone/IK tools
+  useEffect(() => {
+    if (skipNextRigSyncRef.current) {
+      skipNextRigSyncRef.current = false;
+      return;
+    }
+    const f = project.frames[currentFrameIndex];
+    if (f?.rigBones && f.rigBones.length > 0) {
+      const clonedBones = f.rigBones.map((b) => ({ ...b }));
+      const layerIds =
+        f.rigLayerIds && f.rigLayerIds.length > 0
+          ? [...f.rigLayerIds]
+          : Array.from(
+              new Set(clonedBones.map((b) => b.layerId).filter((x): x is string => Boolean(x)))
+            );
+      setBones(clonedBones);
+      setAnchoredRigLayerIds(layerIds);
+
+      const isBoneTool =
+        selectedTool === 'bone-puppet' ||
+        selectedTool === 'bone-deformer' ||
+        selectedTool === 'inverse-kinematics';
+      if (isBoneTool) {
+        let meshes = captureMultiLayerPuppetMeshes(
+          project,
+          currentFrameIndex,
+          layerIds.length > 0 ? layerIds : [activeLayerIdRef.current]
+        );
+        if (meshes.length === 0) {
+          const single = captureLayerPuppetMesh(
+            project,
+            currentFrameIndex,
+            activeLayerIdRef.current
+          );
+          if (single) meshes = [single];
+        }
+        setPuppetMeshes(meshes);
+        setPuppetMesh(meshes[0] || null);
+        setBoneMode(meshes.length > 0 ? 'animate' : 'place');
+      } else {
+        setPuppetMeshes([]);
+        setPuppetMesh(null);
+      }
+    } else {
+      setBones([]);
+      setAnchoredRigLayerIds([]);
+      setPuppetMeshes([]);
+      setPuppetMesh(null);
+      setSelectedBoneId(null);
+      setBoneMode('place');
+    }
+  }, [
+    currentFrameIndex,
+    project.id,
+    project.frames[currentFrameIndex]?.rigBones,
+    project.frames[currentFrameIndex]?.rigLayerIds,
+    selectedTool,
+  ]);
+
   useEffect(() => {
     if (!isPlaying || isDrawingOnly) {
       if (audioElRef.current && !audioElRef.current.paused) {
@@ -1779,7 +1877,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       const tSec = timeSecOverride ?? liveTimeSecRef.current;
       const showPuppet =
-        (selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying;
+        (selectedTool === 'bone-puppet' ||
+          selectedTool === 'bone-deformer' ||
+          selectedTool === 'inverse-kinematics') &&
+        !isPlaying;
       const showBodyMotion = selectedTool === 'body-motion' && !isPlaying && bodyRig !== null;
       const showMeshWarp = selectedTool === 'mesh-warp' && !isPlaying && meshWarpSession !== null;
       const showTransform = selectedTool === 'transform' && !isPlaying && transformSession !== null;
@@ -1881,6 +1982,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         : showPuppet && boneMode === 'animate'
         ? puppetMesh
         : null,
+      puppetMeshes:
+        !showBodyMotion && showPuppet && boneMode === 'animate' && puppetMeshes.length > 0
+          ? puppetMeshes
+          : null,
       puppetBones: showBodyMotion
         ? bodyPosedBones
         : showPuppet
@@ -2079,6 +2184,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       activeSubLayer,
       isInvisibleStrokeActive: selectedTool === 'invisible-stroke',
       activeSwatchId,
+      ikMode: selectedTool === 'inverse-kinematics',
+      pegOverlay:
+        selectedTool === 'pegs' && !isPlaying
+          ? {
+              activeLayerId,
+              mode: pegMode,
+              activeHandle: pegActiveHandle,
+            }
+          : null,
     });
     };
 
@@ -2116,6 +2230,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     selectedTool,
     boneMode,
     puppetMesh,
+    puppetMeshes,
+    anchoredRigLayerIds,
     bones,
     selectedBoneId,
     meshWarpSession,
@@ -2238,6 +2354,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     project.dynamicSwatches,
     activeSwatchId,
     guideComboMode,
+    ikPinRoot,
+    pegMode,
+    pegActiveHandle,
   ]);
 
   const pushHistorySnapshot = (
@@ -2711,101 +2830,242 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
   };
 
+  const getEffectiveAnchoredLayerIds = (
+    boneList: BoneNode[] = bones,
+    explicitIds: string[] = anchoredRigLayerIds
+  ): string[] => {
+    const set = new Set<string>(explicitIds);
+    for (const b of boneList) {
+      if (b.layerId) set.add(b.layerId);
+    }
+    if (set.size === 0) set.add(activeLayerId);
+    return Array.from(set);
+  };
+
+  const persistCurrentFrameRig = (
+    nextBones: BoneNode[],
+    nextLayerIds: string[],
+    opts?: { bakePose?: boolean; meshesToBake?: PuppetMeshData[]; keepStateUncaptured?: boolean }
+  ) => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const currFrame = latest.frames[fIdx];
+    if (!currFrame) return;
+
+    const uniqueLayerIds = Array.from(new Set(nextLayerIds));
+    const shouldBake = Boolean(opts?.bakePose && opts.meshesToBake && opts.meshesToBake.length > 0);
+    const now = Date.now();
+    const bakedByLayer = new Map<string, CanvasElement>();
+
+    if (shouldBake && opts?.meshesToBake) {
+      opts.meshesToBake.forEach((m, idx) => {
+        const { dataUrl, canvas } = bakePuppetToCanvas(latest, m, nextBones);
+        registerBitmapCanvas(dataUrl, canvas);
+        bakedByLayer.set(m.layerId, {
+          id: `puppet-${now}-${idx}`,
+          layerId: m.layerId,
+          type: 'bitmap',
+          x: 0,
+          y: 0,
+          width: latest.width,
+          height: latest.height,
+          dataUrl,
+          fill: 'transparent',
+          stroke: 'transparent',
+          strokeWidth: 0,
+          opacity: 1,
+        });
+      });
+    }
+
+    const savedBones: BoneNode[] = nextBones.map((b) =>
+      shouldBake
+        ? { ...b, restX: b.x, restY: b.y }
+        : { ...b }
+    );
+
+    const nextElements =
+      shouldBake && bakedByLayer.size > 0
+        ? [
+            ...currFrame.elements.filter((el) => !bakedByLayer.has(el.layerId)),
+            ...Array.from(bakedByLayer.values()),
+          ]
+        : currFrame.elements;
+
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === fIdx
+        ? {
+            ...f,
+            elements: nextElements,
+            rigBones: savedBones.length > 0 ? savedBones : undefined,
+            rigLayerIds:
+              savedBones.length > 0 || uniqueLayerIds.length > 0 ? uniqueLayerIds : undefined,
+          }
+        : f
+    );
+
+    if (opts?.keepStateUncaptured !== false) {
+      skipNextRigSyncRef.current = true;
+    }
+    commitFrames(nextFrames);
+  };
+
+  const clearCurrentFrameRig = () => {
+    setBones([]);
+    setPuppetMesh(null);
+    setPuppetMeshes([]);
+    setAnchoredRigLayerIds([]);
+    setSelectedBoneId(null);
+    setBoneMode('place');
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const currFrame = latest.frames[fIdx];
+    if (currFrame && (currFrame.rigBones || currFrame.rigLayerIds)) {
+      skipNextRigSyncRef.current = true;
+      const nextFrames = latest.frames.map((f, idx) =>
+        idx === fIdx
+          ? {
+              ...f,
+              rigBones: undefined,
+              rigLayerIds: undefined,
+            }
+          : f
+      );
+      commitFrames(nextFrames);
+    }
+  };
+
+  const handleToggleAnchorCurrentLayer = () => {
+    const currIds = getEffectiveAnchoredLayerIds();
+    const curLayerName = project.layers.find((l) => l.id === activeLayerId)?.name || 'Capa';
+    if (currIds.includes(activeLayerId)) {
+      if (currIds.length <= 1) {
+        showToastMsg('Debe haber al menos 1 capa anclada al esqueleto');
+        return;
+      }
+      const nextAnchored = currIds.filter((id) => id !== activeLayerId);
+      const nextBones = bones.map((b) =>
+        b.layerId === activeLayerId ? { ...b, layerId: undefined } : b
+      );
+      setAnchoredRigLayerIds(nextAnchored);
+      setBones(nextBones);
+      setPuppetMeshes((prev) => {
+        const next = prev.filter((m) => m.layerId !== activeLayerId);
+        if (puppetMesh?.layerId === activeLayerId) {
+          setPuppetMesh(next[0] || null);
+        }
+        return next;
+      });
+      if (nextBones.length > 0) {
+        persistCurrentFrameRig(nextBones, nextAnchored, { bakePose: false });
+      }
+      showToastMsg(`"${curLayerName}" desanclada (${nextAnchored.length} restantes)`);
+      return;
+    }
+
+    const captured = captureExactLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
+    if (!captured) {
+      showToastMsg(`La capa "${curLayerName}" no tiene dibujo en este fotograma`);
+      return;
+    }
+    const nextAnchored = [...currIds, activeLayerId];
+    setAnchoredRigLayerIds(nextAnchored);
+    setPuppetMeshes((prev) => [...prev.filter((m) => m.layerId !== activeLayerId), captured]);
+    if (!puppetMesh) setPuppetMesh(captured);
+    if (bones.length > 0) {
+      persistCurrentFrameRig(bones, nextAnchored, { bakePose: false });
+    }
+    showToastMsg(`"${curLayerName}" anclada al mismo esqueleto (${nextAnchored.length} capas)`);
+  };
+
   // Bone Puppet Actions
   const handleEnterBoneAnimateMode = () => {
     if (bones.length === 0) {
       showToastMsg('Toca el dibujo para colocar puntos primero');
       return;
     }
-    const mesh = captureLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
-    if (!mesh) {
-      showToastMsg('No se detectó dibujo o relleno en la capa actual');
+    const targetIds = getEffectiveAnchoredLayerIds();
+    let meshes = captureMultiLayerPuppetMeshes(project, currentFrameIndex, targetIds);
+    if (meshes.length === 0) {
+      const fallback = captureLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
+      if (fallback) meshes = [fallback];
+    }
+    if (meshes.length === 0) {
+      showToastMsg('No se detectó dibujo o relleno en las capas seleccionadas');
       return;
     }
-    setPuppetMesh(mesh);
+    setPuppetMeshes(meshes);
+    setPuppetMesh(meshes[0]);
     setBoneMode('animate');
-    showToastMsg('Dibujo detectado: arrastra los puntos para animar');
+    persistCurrentFrameRig(bones, targetIds, { bakePose: false });
+    showToastMsg(
+      meshes.length > 1
+        ? `${meshes.length} capas ancladas bajo el mismo esqueleto · Arrastra los huesos`
+        : 'Dibujo detectado: arrastra los puntos para animar'
+    );
   };
 
   const handleApplyBonePuppet = () => {
-    if (!puppetMesh || bones.length === 0) return;
-    const { dataUrl, canvas } = bakePuppetToCanvas(project, puppetMesh, bones);
-    registerBitmapCanvas(dataUrl, canvas);
+    if (bones.length === 0) return;
 
-    const bakedEl: CanvasElement = {
-      id: `puppet-${Date.now()}`,
-      layerId: puppetMesh.layerId,
-      type: 'bitmap',
-      x: 0,
-      y: 0,
-      width: project.width,
-      height: project.height,
-      dataUrl,
-      fill: 'transparent',
-      stroke: 'transparent',
-      strokeWidth: 0,
-      opacity: 1,
-    };
+    const effectiveIds = getEffectiveAnchoredLayerIds();
+    const savedBones = bones.map((b) => ({ ...b }));
+    persistCurrentFrameRig(savedBones, effectiveIds, {
+      bakePose: false,
+    });
 
-    const nextFrames = project.frames.map((f, idx) =>
-      idx === currentFrameIndex
-        ? {
-            ...f,
-            elements: [
-              ...f.elements.filter((el) => el.layerId !== puppetMesh.layerId),
-              bakedEl,
-            ],
-          }
-        : f
+    if (puppetMeshes.length === 0) {
+      const refreshed = captureMultiLayerPuppetMeshes(
+        projectRef.current,
+        currentFrameIndexRef.current,
+        effectiveIds
+      );
+      setPuppetMeshes(refreshed);
+      setPuppetMesh(refreshed[0] || null);
+    }
+    showToastMsg(
+      effectiveIds.length > 1
+        ? `Pose guardada sin pérdida de calidad (${effectiveIds.length} capas con huesos activos)`
+        : 'Pose guardada sin pérdida de calidad con huesos activos'
     );
-    commitFrames(nextFrames);
-    setBones([]);
-    setPuppetMesh(null);
-    setSelectedBoneId(null);
-    setBoneMode('place');
-    showToastMsg('Pose aplicada al fotograma');
   };
 
   const handleNextBonePuppetFrame = () => {
     if (bones.length === 0) return;
-    const activeMesh =
-      puppetMesh || captureLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
-    if (!activeMesh) {
+    const savedLayerIds = getEffectiveAnchoredLayerIds();
+    let activeMeshes =
+      puppetMeshes.length > 0 ? puppetMeshes : puppetMesh ? [puppetMesh] : [];
+    if (activeMeshes.length === 0) {
+      activeMeshes = captureMultiLayerPuppetMeshes(
+        project,
+        currentFrameIndex,
+        savedLayerIds
+      );
+      if (activeMeshes.length === 0) {
+        const fallback = captureLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
+        if (fallback) activeMeshes = [fallback];
+      }
+    }
+    if (activeMeshes.length === 0) {
       showToastMsg('No hay dibujo detectado para animar');
       return;
     }
 
-    const { dataUrl, canvas } = bakePuppetToCanvas(project, activeMesh, bones);
-    registerBitmapCanvas(dataUrl, canvas);
-
-    const bakedEl: CanvasElement = {
-      id: `puppet-${Date.now()}`,
-      layerId: activeMesh.layerId,
-      type: 'bitmap',
-      x: 0,
-      y: 0,
-      width: project.width,
-      height: project.height,
-      dataUrl,
-      fill: 'transparent',
-      stroke: 'transparent',
-      strokeWidth: 0,
-      opacity: 1,
-    };
-
-    // Update current frame with baked pose, and insert next frame starting from this pose
-    const otherLayersCurrent =
-      project.frames[currentFrameIndex]?.elements.filter(
-        (el) => el.layerId !== activeMesh.layerId
-      ) || [];
+    const now = Date.now();
+    const preservedBones = bones.map((b) => ({ ...b }));
+    const currFrame = project.frames[currentFrameIndex];
 
     const updatedCurrent: Frame = {
-      ...project.frames[currentFrameIndex],
-      elements: [...otherLayersCurrent, bakedEl],
+      ...currFrame,
+      rigBones: preservedBones.map((b) => ({ ...b })),
+      rigLayerIds: [...savedLayerIds],
     };
     const nextFrame: Frame = {
-      id: `f-${Date.now()}`,
-      elements: JSON.parse(JSON.stringify(updatedCurrent.elements)),
+      id: `f-${now}`,
+      elements: JSON.parse(JSON.stringify(currFrame?.elements || [])),
+      pegPoses: currFrame?.pegPoses ? JSON.parse(JSON.stringify(currFrame.pegPoses)) : undefined,
+      rigBones: preservedBones.map((b) => ({ ...b })),
+      rigLayerIds: [...savedLayerIds],
     };
 
     const nextFrames = [...project.frames];
@@ -2818,19 +3078,204 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       frames: nextFrames,
       updatedAt: Date.now(),
     };
+    skipNextRigSyncRef.current = true;
     commitProjectChange(updatedProj, { frameIndex: nextIdx });
 
-    // Re-anchor bones rest pose to current posed coordinates & recapture mesh on new frame
-    const rebasedBones = bones.map((b) => ({
-      ...b,
-      restX: b.x,
-      restY: b.y,
-    }));
-    setBones(rebasedBones);
-    const nextMesh = captureLayerPuppetMesh(updatedProj, nextIdx, activeMesh.layerId);
-    setPuppetMesh(nextMesh);
+    setBones(preservedBones);
+    setPuppetMeshes(activeMeshes);
+    setPuppetMesh(activeMeshes[0] || null);
     setBoneMode('animate');
-    showToastMsg(`Fotograma ${nextIdx + 1} creado · Mueve la marioneta`);
+    showToastMsg(`Fotograma ${nextIdx + 1} creado · Misma calidad y huesos activos`);
+  };
+
+  const handleAutoDetectIkBones = () => {
+    const detected = detectDrawnBody(project, currentFrameIndex, activeLayerId);
+    if (!detected) {
+      showToastMsg('No se detectó un cuerpo claro en esta capa; toca el lienzo para colocar huesos');
+      return;
+    }
+    const stampedBones = detected.restBones.map((b) => ({
+      ...b,
+      layerId: detected.mesh.layerId,
+    }));
+    setBones(stampedBones);
+    setPuppetMesh(detected.mesh);
+    setPuppetMeshes([detected.mesh]);
+    setAnchoredRigLayerIds([detected.mesh.layerId]);
+    setSelectedBoneId(stampedBones[0]?.id || null);
+    setBoneMode('animate');
+    persistCurrentFrameRig(stampedBones, [detected.mesh.layerId], { bakePose: false });
+    showToastMsg('Esqueleto de 13 articulaciones detectado · Arrastra manos o pies para IK');
+  };
+
+  const handleResetIkPose = () => {
+    if (bones.length === 0) return;
+    const resetBones = bones.map((b) => ({ ...b, x: b.restX, y: b.restY }));
+    setBones(resetBones);
+    persistCurrentFrameRig(resetBones, getEffectiveAnchoredLayerIds(resetBones), {
+      bakePose: false,
+    });
+    showToastMsg('Pose IK restablecida');
+  };
+
+  const wouldCreatePegCycle = (
+    layers: LayerMeta[],
+    childId: string,
+    candidateParentId: string | null
+  ): boolean => {
+    if (!candidateParentId) return false;
+    if (candidateParentId === childId) return true;
+    const map = new Map<string, LayerMeta>();
+    for (const l of layers) map.set(l.id, l);
+    let curr: string | null | undefined = candidateParentId;
+    const visited = new Set<string>();
+    while (curr && !visited.has(curr)) {
+      if (curr === childId) return true;
+      visited.add(curr);
+      curr = map.get(curr)?.peg?.parentLayerId ?? null;
+    }
+    return false;
+  };
+
+  const updateActiveLayerPegPose = (
+    updater: (eff: LayerPegTransform, defPivot: Point) => Partial<LayerPegTransform>,
+    commitSnapshot = false,
+    targetLayerIdOverride?: string
+  ) => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const lId = targetLayerIdOverride ?? activeLayerIdRef.current;
+    const layer = latest.layers.find((l) => l.id === lId);
+    const frame = latest.frames[fIdx];
+    if (!layer || !frame) return;
+
+    const eff = getEffectiveLayerPeg(layer, frame.pegPoses);
+    const defPivot = getLayerDefaultPivot(latest.width, latest.height, frame.elements, lId);
+    const patch = updater(eff, defPivot);
+    const merged: LayerPegTransform = { ...eff, ...patch };
+
+    const updateLayerStructural =
+      'parentLayerId' in patch ||
+      'pivotX' in patch ||
+      'pivotY' in patch ||
+      latest.mode === 'drawing';
+
+    const nextLayers = updateLayerStructural
+      ? latest.layers.map((l) => {
+          if (l.id !== lId) return l;
+          const prevPeg: LayerPegTransform = l.peg || {
+            parentLayerId: null,
+            offsetX: 0,
+            offsetY: 0,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+          };
+          return {
+            ...l,
+            peg: {
+              ...prevPeg,
+              parentLayerId: merged.parentLayerId ?? null,
+              pivotX: merged.pivotX,
+              pivotY: merged.pivotY,
+              ...(latest.mode === 'drawing'
+                ? {
+                    offsetX: merged.offsetX,
+                    offsetY: merged.offsetY,
+                    rotation: merged.rotation,
+                    scaleX: merged.scaleX,
+                    scaleY: merged.scaleY,
+                  }
+                : {}),
+            },
+          };
+        })
+      : latest.layers;
+
+    const hasPosePatch =
+      'offsetX' in patch ||
+      'offsetY' in patch ||
+      'rotation' in patch ||
+      'scaleX' in patch ||
+      'scaleY' in patch;
+
+    const nextFrames =
+      latest.mode !== 'drawing' && hasPosePatch
+        ? latest.frames.map((f, idx) =>
+            idx === fIdx
+              ? {
+                  ...f,
+                  pegPoses: {
+                    ...(f.pegPoses || {}),
+                    [lId]: {
+                      offsetX: merged.offsetX,
+                      offsetY: merged.offsetY,
+                      rotation: merged.rotation,
+                      scaleX: merged.scaleX,
+                      scaleY: merged.scaleY,
+                    },
+                  },
+                }
+              : f
+          )
+        : latest.frames;
+
+    const updatedProj: Project = {
+      ...latest,
+      layers: nextLayers,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
+    if (commitSnapshot) {
+      pushHistorySnapshot(updatedProj, fIdx, lId);
+    }
+  };
+
+  const handleSetLayerPegParent = (parentId: string | null) => {
+    const latest = projectRef.current;
+    const lId = activeLayerIdRef.current;
+    if (wouldCreatePegCycle(latest.layers, lId, parentId)) {
+      showToastMsg('No se puede crear una jerarquía circular entre capas');
+      return;
+    }
+    updateActiveLayerPegPose(() => ({ parentLayerId: parentId }), true, lId);
+    const parentName = parentId ? latest.layers.find((l) => l.id === parentId)?.name : null;
+    showToastMsg(parentName ? `Capa vinculada al padre "${parentName}"` : 'Capa desvinculada (Raíz)');
+  };
+
+  const handleResetActivePeg = () => {
+    updateActiveLayerPegPose(
+      () => ({
+        offsetX: 0,
+        offsetY: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      }),
+      true
+    );
+    showToastMsg('Transformación del Peg restablecida en este fotograma');
+  };
+
+  const handleNextPegFrame = () => {
+    const latest = projectRef.current;
+    const curIdx = currentFrameIndexRef.current;
+    const curr = latest.frames[curIdx];
+    if (!curr) return;
+    const dup: Frame = {
+      id: `f-${Date.now()}`,
+      elements: JSON.parse(JSON.stringify(curr.elements)),
+      pegPoses: curr.pegPoses ? JSON.parse(JSON.stringify(curr.pegPoses)) : undefined,
+    };
+    const nextFrames = [...latest.frames];
+    nextFrames.splice(curIdx + 1, 0, dup);
+    commitProjectChange(
+      { ...latest, frames: nextFrames, updatedAt: Date.now() },
+      { frameIndex: curIdx + 1 }
+    );
+    showToastMsg(`Fotograma F${curIdx + 2} listo · Ajusta el Peg`);
   };
 
   // Frame operations
@@ -2850,6 +3295,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const dup: Frame = {
       id: `f-${Date.now()}`,
       elements: JSON.parse(JSON.stringify(curr.elements)),
+      pegPoses: curr.pegPoses ? JSON.parse(JSON.stringify(curr.pegPoses)) : undefined,
+      rigBones: curr.rigBones ? curr.rigBones.map((b) => ({ ...b })) : undefined,
+      rigLayerIds: curr.rigLayerIds ? [...curr.rigLayerIds] : undefined,
     };
     const nextFrames = [...project.frames];
     nextFrames.splice(currentFrameIndex + 1, 0, dup);
@@ -2864,6 +3312,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const dups: Frame[] = Array.from({ length: extraCopies }, (_, i) => ({
       id: `f-${Date.now()}-${i}`,
       elements: JSON.parse(JSON.stringify(curr.elements)),
+      pegPoses: curr.pegPoses ? JSON.parse(JSON.stringify(curr.pegPoses)) : undefined,
+      rigBones: curr.rigBones ? curr.rigBones.map((b) => ({ ...b })) : undefined,
+      rigLayerIds: curr.rigLayerIds ? [...curr.rigLayerIds] : undefined,
     }));
     const nextFrames = [...project.frames];
     nextFrames.splice(currentFrameIndex + 1, 0, ...dups);
@@ -3259,6 +3710,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         ...el,
         id: `${el.id}-end-${idx}-${Date.now().toString(36).slice(-3)}`,
       })),
+      pegPoses: curr.pegPoses ? JSON.parse(JSON.stringify(curr.pegPoses)) : undefined,
+      rigBones: curr.rigBones ? curr.rigBones.map((b) => ({ ...b })) : undefined,
+      rigLayerIds: curr.rigLayerIds ? [...curr.rigLayerIds] : undefined,
     };
     const nextFrames = [...latest.frames, clone];
     commitProjectChange(
@@ -3899,10 +4353,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   // Materials Library actions
-  const handleSaveMaterial = (name: string, category: MaterialCategory): boolean => {
-    const captured = copyFromActiveLayer(project, currentFrameIndex, activeLayerId, selection);
+  const handlePreviewMaterialCapture = (scope: 'active' | 'visible' = 'active') => {
+    return copyFromActiveLayer(project, currentFrameIndex, activeLayerId, selection, {
+      sourceScope: scope,
+      fallbackToVisible: Boolean(selection),
+      trimAlpha: true,
+    });
+  };
+
+  const handleSaveMaterial = (
+    name: string,
+    category: MaterialCategory,
+    scope: 'active' | 'visible' = 'active'
+  ): boolean => {
+    const captured = copyFromActiveLayer(project, currentFrameIndex, activeLayerId, selection, {
+      sourceScope: scope,
+      fallbackToVisible: Boolean(selection),
+      trimAlpha: true,
+    });
     if (!captured) {
-      showToastMsg('No hay trazos o selección en la capa actual');
+      showToastMsg(
+        selection
+          ? 'El área seleccionada está vacía'
+          : 'No hay trazos o selección en la capa actual'
+      );
       return false;
     }
     const item: MaterialItem = {
@@ -4141,12 +4615,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       showToastMsg('Dibuja primero un personaje en la capa 2D para aplicarle el esqueleto 3D');
       return;
     }
+    const stampedBones = bones2D.map((b) => ({ ...b, layerId: mesh.layerId }));
     setPuppetMesh(mesh);
-    setBones(bones2D);
+    setPuppetMeshes([mesh]);
+    setAnchoredRigLayerIds([mesh.layerId]);
+    setBones(stampedBones);
     setBoneMode('animate');
-    setSelectedBoneId(bones2D[0]?.id || null);
+    setSelectedBoneId(stampedBones[0]?.id || null);
     setSelectedTool('bone-puppet');
     setStudio3DOpen(false);
+    persistCurrentFrameRig(stampedBones, [mesh.layerId], { bakePose: false });
     showToastMsg('Esqueleto 3D sincronizado con Bone Puppet 2D');
   };
 
@@ -6706,13 +7184,44 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setRenderPassesOpen(true);
       return;
     }
+    if (t === 'pegs') {
+      setSelectedTool('pegs');
+      setPegActiveHandle(null);
+      pegActiveHandleRef.current = null;
+      pegDragRef.current = null;
+      return;
+    }
+    if (t === 'inverse-kinematics') {
+      setSelectedTool('inverse-kinematics');
+      if (bones.length > 0) {
+        if (puppetMeshes.length === 0) {
+          const captured = captureMultiLayerPuppetMeshes(
+            project,
+            currentFrameIndex,
+            getEffectiveAnchoredLayerIds()
+          );
+          if (captured.length > 0) {
+            setPuppetMeshes(captured);
+            setPuppetMesh(captured[0]);
+          } else if (!puppetMesh) {
+            const single = captureLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
+            if (single) {
+              setPuppetMesh(single);
+              setPuppetMeshes([single]);
+            }
+          }
+        }
+        setBoneMode('animate');
+      } else {
+        setBoneMode('place');
+      }
+      return;
+    }
     if (
       t === 'lasso-fill' ||
       t === 'reference-layer' ||
       t === 'stabilizer' ||
       t === 'canvas-rotation-safe' ||
-      t === 'pegs' ||
-      t === 'inverse-kinematics' ||
       t === 'mesh-liquify' ||
       t === 'audio-scrub' ||
       t === 'auto-lipsync'
@@ -6960,7 +7469,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     setSelectedTool(t);
     if (t === 'bone-puppet' || t === 'bone-deformer') {
-      setBoneMode('place');
+      const savedRig = projectRef.current.frames[currentFrameIndexRef.current]?.rigBones;
+      setBoneMode(savedRig && savedRig.length > 0 ? 'animate' : 'place');
     }
     if (t === 'camera' && !project.cameraEnabled) {
       commitProjectChange({
@@ -7468,8 +7978,96 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    // Bone Puppet / Bone Deformer interaction
-    if (selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') {
+    // Hierarchical Layer Pegs interaction
+    if (selectedTool === 'pegs') {
+      const currFrame = project.frames[currentFrameIndex];
+      const currEls = currFrame?.elements || [];
+      const framePegPoses = currFrame?.pegPoses;
+      const hitRadius = Math.max(26, 40 / (baseScale * zoom));
+
+      const activeInfo = getLayerWorldPegInfo(
+        activeLayerId,
+        project.layers,
+        currEls,
+        project.width,
+        project.height,
+        framePegPoses
+      );
+
+      let targetLayerId = activeLayerId;
+      let dragMode: 'move' | 'rotate' | 'pivot' | null = null;
+
+      if (Math.hypot(activeInfo.rotHandleWorld.x - pt.x, activeInfo.rotHandleWorld.y - pt.y) <= hitRadius) {
+        dragMode = 'rotate';
+      } else if (Math.hypot(activeInfo.worldPivot.x - pt.x, activeInfo.worldPivot.y - pt.y) <= hitRadius) {
+        dragMode = 'pivot';
+      } else {
+        // Allow tapping another visible layer's pivot dot to switch layers quickly
+        for (const layer of project.layers) {
+          if (!layer.visible || layer.id === activeLayerId) continue;
+          const otherInfo = getLayerWorldPegInfo(
+            layer.id,
+            project.layers,
+            currEls,
+            project.width,
+            project.height,
+            framePegPoses
+          );
+          if (Math.hypot(otherInfo.worldPivot.x - pt.x, otherInfo.worldPivot.y - pt.y) <= hitRadius * 0.85) {
+            targetLayerId = layer.id;
+            setActiveLayerId(layer.id);
+            activeLayerIdRef.current = layer.id;
+            dragMode = pegMode === 'pivot' ? 'pivot' : 'move';
+            break;
+          }
+        }
+        if (!dragMode) {
+          dragMode = pegMode === 'pivot' ? 'pivot' : 'move';
+        }
+      }
+
+      const targetLayer = project.layers.find((l) => l.id === targetLayerId);
+      if (!targetLayer) return;
+      if (targetLayer.locked) {
+        showToastMsg(`La capa "${targetLayer.name}" está bloqueada`);
+        return;
+      }
+
+      const targetInfo =
+        targetLayerId === activeLayerId
+          ? activeInfo
+          : getLayerWorldPegInfo(
+              targetLayerId,
+              project.layers,
+              currEls,
+              project.width,
+              project.height,
+              framePegPoses
+            );
+      const eff = getEffectiveLayerPeg(targetLayer, framePegPoses);
+
+      pegDragRef.current = {
+        layerId: targetLayerId,
+        mode: dragMode,
+        startPt: pt,
+        initEff: eff,
+        initPivot: targetInfo.localPivot,
+        invParentMatrix: invertAffine2D(targetInfo.parentMatrix),
+        invWorldMatrix: invertAffine2D(targetInfo.matrix),
+        worldPivot: targetInfo.worldPivot,
+        startAngleRad: Math.atan2(pt.y - targetInfo.worldPivot.y, pt.x - targetInfo.worldPivot.x),
+      };
+      pegActiveHandleRef.current = dragMode;
+      setPegActiveHandle(dragMode);
+      return;
+    }
+
+    // Bone Puppet / Bone Deformer / Inverse Kinematics interaction
+    if (
+      selectedTool === 'bone-puppet' ||
+      selectedTool === 'bone-deformer' ||
+      selectedTool === 'inverse-kinematics'
+    ) {
       const hitRadius = Math.max(24, 34 / (baseScale * zoom));
       const hit = bones.find((b) => Math.hypot(b.x - pt.x, b.y - pt.y) <= hitRadius);
 
@@ -7481,7 +8079,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return;
       }
 
-      // Place mode: grab existing node or create new node anchored to nearest node
+      // Place mode: grab existing node or create new node anchored to nearest node (supports cross-layer anchoring)
       if (hit) {
         setSelectedBoneId(hit.id);
         draggingBoneIdRef.current = hit.id;
@@ -7494,12 +8092,38 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           restY: pt.y,
           x: pt.x,
           y: pt.y,
+          layerId: activeLayerId,
         };
-        setBones((prev) => [...prev, newNode]);
+        const nextBones = [...bones, newNode];
+        setBones(nextBones);
         setSelectedBoneId(newNode.id);
-        if (!puppetMesh) {
+
+        const nextAnchored = Array.from(new Set([...anchoredRigLayerIds, activeLayerId]));
+        setAnchoredRigLayerIds(nextAnchored);
+
+        const exactMesh = captureExactLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
+        if (exactMesh) {
+          setPuppetMeshes((prev) => [
+            ...prev.filter((m) => m.layerId !== activeLayerId),
+            exactMesh,
+          ]);
+          if (!puppetMesh) setPuppetMesh(exactMesh);
+        } else if (!puppetMesh) {
           const captured = captureLayerPuppetMesh(project, currentFrameIndex, activeLayerId);
-          if (captured) setPuppetMesh(captured);
+          if (captured) {
+            setPuppetMesh(captured);
+            setPuppetMeshes((prev) =>
+              prev.some((m) => m.layerId === captured.layerId) ? prev : [...prev, captured]
+            );
+          }
+        }
+
+        persistCurrentFrameRig(nextBones, nextAnchored, { bakePose: false });
+
+        if (nearest && nearest.layerId && nearest.layerId !== activeLayerId) {
+          const prevName = project.layers.find((l) => l.id === nearest.layerId)?.name || 'Capa anterior';
+          const curName = project.layers.find((l) => l.id === activeLayerId)?.name || 'Capa actual';
+          showToastMsg(`Material de "${curName}" anclado con "${prevName}" (${nextAnchored.length} capas)`);
         }
       }
       return;
@@ -8514,17 +9138,76 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if ((selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && draggingBoneIdRef.current) {
+    if (selectedTool === 'pegs' && pegDragRef.current) {
+      const d = pegDragRef.current;
+      if (d.mode === 'move') {
+        const dx = pt.x - d.startPt.x;
+        const dy = pt.y - d.startPt.y;
+        const ldx = d.invParentMatrix[0] * dx + d.invParentMatrix[2] * dy;
+        const ldy = d.invParentMatrix[1] * dx + d.invParentMatrix[3] * dy;
+        updateActiveLayerPegPose(
+          () => ({
+            offsetX: Math.round((d.initEff.offsetX + ldx) * 10) / 10,
+            offsetY: Math.round((d.initEff.offsetY + ldy) * 10) / 10,
+          }),
+          false,
+          d.layerId
+        );
+      } else if (d.mode === 'rotate') {
+        const ang = Math.atan2(pt.y - d.worldPivot.y, pt.x - d.worldPivot.x);
+        let dDeg = ((ang - d.startAngleRad) * 180) / Math.PI;
+        while (dDeg > 180) dDeg -= 360;
+        while (dDeg < -180) dDeg += 360;
+        let nextRot = d.initEff.rotation + dDeg;
+        while (nextRot > 180) nextRot -= 360;
+        while (nextRot < -180) nextRot += 360;
+        updateActiveLayerPegPose(
+          () => ({
+            rotation: Math.round(nextRot * 10) / 10,
+          }),
+          false,
+          d.layerId
+        );
+      } else if (d.mode === 'pivot') {
+        const newPiv = applyAffine2DPoint(d.invWorldMatrix, pt.x, pt.y);
+        const mLocalInit = makeLocalPegMatrix(d.initEff, d.initPivot);
+        const currInParent = applyAffine2DPoint(mLocalInit, newPiv.x, newPiv.y);
+        const newOffsetX = currInParent.x - newPiv.x;
+        const newOffsetY = currInParent.y - newPiv.y;
+        updateActiveLayerPegPose(
+          () => ({
+            pivotX: Math.round(newPiv.x * 10) / 10,
+            pivotY: Math.round(newPiv.y * 10) / 10,
+            offsetX: Math.round(newOffsetX * 10) / 10,
+            offsetY: Math.round(newOffsetY * 10) / 10,
+          }),
+          false,
+          d.layerId
+        );
+      }
+      return;
+    }
+
+    if (
+      (selectedTool === 'bone-puppet' ||
+        selectedTool === 'bone-deformer' ||
+        selectedTool === 'inverse-kinematics') &&
+      draggingBoneIdRef.current
+    ) {
       const targetId = draggingBoneIdRef.current;
-      setBones((prev) =>
-        prev.map((b) =>
-          b.id === targetId
-            ? boneMode === 'place'
-              ? { ...b, restX: pt.x, restY: pt.y, x: pt.x, y: pt.y }
-              : { ...b, x: pt.x, y: pt.y }
-            : b
-        )
-      );
+      if (selectedTool === 'inverse-kinematics' && boneMode === 'animate') {
+        setBones((prev) => solveBoneIK(prev, targetId, pt.x, pt.y, ikPinRoot));
+      } else {
+        setBones((prev) =>
+          prev.map((b) =>
+            b.id === targetId
+              ? boneMode === 'place'
+                ? { ...b, restX: pt.x, restY: pt.y, x: pt.x, y: pt.y }
+                : { ...b, x: pt.x, y: pt.y }
+              : b
+          )
+        );
+      }
       return;
     }
 
@@ -9232,8 +9915,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') {
+    if (selectedTool === 'pegs') {
+      const hadPegDrag = pegDragRef.current !== null;
+      pegDragRef.current = null;
+      pegActiveHandleRef.current = null;
+      setPegActiveHandle(null);
+      if (hadPegDrag) {
+        commitLiveStateSnapshot();
+      }
+      return;
+    }
+
+    if (
+      selectedTool === 'bone-puppet' ||
+      selectedTool === 'bone-deformer' ||
+      selectedTool === 'inverse-kinematics'
+    ) {
+      const draggedId = draggingBoneIdRef.current;
       draggingBoneIdRef.current = null;
+      if (draggedId && bonesRef.current.length > 0) {
+        const effLayerIds = getEffectiveAnchoredLayerIds(
+          bonesRef.current,
+          anchoredRigLayerIdsRef.current
+        );
+        persistCurrentFrameRig(bonesRef.current, effLayerIds, { bakePose: false });
+      }
       return;
     }
 
@@ -10735,69 +11441,304 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             className={toolDockHidden ? 'tool-bar-slot hidden' : 'tool-bar-slot'}
           >
         {/* BONE PUPPET / BONE DEFORMER FLOATING CONTROL BAR */}
-        {(selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying && (
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[94vw] bg-neutral-900/95 border border-neutral-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
-          >
-            <button
-              onClick={() => setBoneMode('place')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
-                boneMode === 'place'
-                  ? 'bg-neutral-700 text-white'
-                  : 'bg-neutral-800 text-neutral-300'
-              }`}
+        {(selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying && (() => {
+          const anchoredIds = getEffectiveAnchoredLayerIds();
+          const isCurrentAnchored = anchoredIds.includes(activeLayerId);
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-neutral-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
             >
-              + Huesos ({bones.length})
-            </button>
-            <button
-              onClick={handleEnterBoneAnimateMode}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
-                boneMode === 'animate'
-                  ? 'bg-neutral-700 text-white'
-                  : 'bg-neutral-800 text-neutral-300'
-              }`}
+              <select
+                value={activeLayerId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setActiveLayerId(nextId);
+                  activeLayerIdRef.current = nextId;
+                }}
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] max-w-[130px]"
+                title="Cambiar capa activa para colocar el siguiente hueso"
+              >
+                {[...project.layers].reverse().map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {anchoredIds.includes(l.id) ? `● ${l.name}` : l.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleToggleAnchorCurrentLayer}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  isCurrentAnchored
+                    ? 'bg-emerald-600/80 text-white'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-300'
+                }`}
+                title="Anclar la capa seleccionada al mismo esqueleto para mover varias capas juntas"
+              >
+                {isCurrentAnchored ? `Anclada (${anchoredIds.length})` : '+ Anclar Capa'}
+              </button>
+              <button
+                onClick={() => setBoneMode('place')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  boneMode === 'place'
+                    ? 'bg-neutral-700 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                + Huesos ({bones.length})
+              </button>
+              <button
+                onClick={handleEnterBoneAnimateMode}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  boneMode === 'animate'
+                    ? 'bg-neutral-700 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                Mover Marioneta
+              </button>
+              {bones.length > 0 && (
+                <>
+                  {!isDrawingOnly && (
+                    <button
+                      onClick={handleNextBonePuppetFrame}
+                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
+                      title="Guardar pose y animar siguiente fotograma"
+                    >
+                      + Fotograma
+                    </button>
+                  )}
+                  {boneMode === 'animate' && (
+                    <button
+                      onClick={handleApplyBonePuppet}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
+                    >
+                      Aplicar
+                    </button>
+                  )}
+                  <button
+                    onClick={clearCurrentFrameRig}
+                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 hover:text-neutral-300 min-h-[36px] min-w-[36px] flex items-center justify-center"
+                    title="Limpiar huesos del fotograma"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* INVERSE KINEMATICS (FABRIK IK) FLOATING CONTROL BAR */}
+        {selectedTool === 'inverse-kinematics' && !isPlaying && (() => {
+          const anchoredIds = getEffectiveAnchoredLayerIds();
+          const isCurrentAnchored = anchoredIds.includes(activeLayerId);
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-cyan-500/40 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
             >
-              Mover Marioneta
-            </button>
-            {bones.length > 0 && (
-              <>
-                {!isDrawingOnly && (
+              <span className="px-2 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 text-[11px] font-bold whitespace-nowrap">
+                IK
+              </span>
+              <select
+                value={activeLayerId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setActiveLayerId(nextId);
+                  activeLayerIdRef.current = nextId;
+                }}
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] max-w-[130px]"
+                title="Cambiar capa activa para colocar el siguiente hueso"
+              >
+                {[...project.layers].reverse().map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {anchoredIds.includes(l.id) ? `● ${l.name}` : l.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={handleToggleAnchorCurrentLayer}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  isCurrentAnchored
+                    ? 'bg-emerald-600/80 text-white'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-300'
+                }`}
+                title="Anclar la capa seleccionada al mismo esqueleto IK"
+              >
+                {isCurrentAnchored ? `Anclada (${anchoredIds.length})` : '+ Anclar Capa'}
+              </button>
+              <button
+                onClick={() => setBoneMode('place')}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  boneMode === 'place'
+                    ? 'bg-cyan-600 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                + Huesos ({bones.length})
+              </button>
+              <button
+                onClick={handleAutoDetectIkBones}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-cyan-200 whitespace-nowrap min-h-[36px]"
+                title="Detectar automáticamente 13 articulaciones del personaje"
+              >
+                Detectar 13 Juntas
+              </button>
+              <button
+                onClick={handleEnterBoneAnimateMode}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  boneMode === 'animate'
+                    ? 'bg-cyan-600 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                Mover IK
+              </button>
+              <button
+                onClick={() => setIkPinRoot((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  ikPinRoot
+                    ? 'bg-emerald-600/80 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+                title="Anclar articulación raíz al arrastrar extremidades"
+              >
+                {ikPinRoot ? 'Raíz Fija' : 'Raíz Libre'}
+              </button>
+              {bones.length > 0 && (
+                <>
                   <button
-                    onClick={handleNextBonePuppetFrame}
-                    className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
-                    title="Guardar pose y animar siguiente fotograma"
+                    onClick={handleResetIkPose}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-neutral-200 whitespace-nowrap min-h-[36px]"
                   >
-                    + Fotograma
+                    Restaurar Pose
                   </button>
-                )}
-                {boneMode === 'animate' && (
+                  {!isDrawingOnly && (
+                    <button
+                      onClick={handleNextBonePuppetFrame}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap min-h-[36px]"
+                    >
+                      + Fotograma
+                    </button>
+                  )}
+                  {boneMode === 'animate' && (
+                    <button
+                      onClick={handleApplyBonePuppet}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px]"
+                    >
+                      Aplicar
+                    </button>
+                  )}
                   <button
-                    onClick={handleApplyBonePuppet}
-                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-white whitespace-nowrap min-h-[36px]"
+                    onClick={clearCurrentFrameRig}
+                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[36px] flex items-center justify-center"
+                    title="Limpiar esqueleto IK del fotograma"
                   >
-                    Aplicar
+                    <X className="w-4 h-4" />
                   </button>
-                )}
+                </>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* HIERARCHICAL LAYER PEGS FLOATING CONTROL BAR */}
+        {selectedTool === 'pegs' && !isPlaying && (() => {
+          const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+          const currFrame = project.frames[currentFrameIndex];
+          const effPeg = activeLayer ? getEffectiveLayerPeg(activeLayer, currFrame?.pegPoses) : null;
+          const validParents = project.layers.filter(
+            (l) => l.id !== activeLayerId && !wouldCreatePegCycle(project.layers, activeLayerId, l.id)
+          );
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-emerald-500/40 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl z-30 overflow-x-auto"
+            >
+              <span className="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-bold whitespace-nowrap">
+                Peg · {activeLayer?.name || 'Capa'}
+              </span>
+              <select
+                value={activeLayer?.peg?.parentLayerId || ''}
+                onChange={(e) => handleSetLayerPegParent(e.target.value || null)}
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[34px] max-w-[140px]"
+                title="Capa padre en jerarquía Peg"
+              >
+                <option value="">Sin padre (Raíz)</option>
+                {validParents.map((pl) => (
+                  <option key={pl.id} value={pl.id}>
+                    Padre: {pl.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={() => setPegMode('transform')}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[34px] ${
+                  pegMode === 'transform'
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                Mover / Rotar
+              </button>
+              <button
+                onClick={() => setPegMode('pivot')}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[34px] ${
+                  pegMode === 'pivot'
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                Pivote
+              </button>
+              {effPeg && (
+                <label className="flex items-center gap-1.5 text-[11px] text-neutral-300 whitespace-nowrap bg-neutral-800/80 px-2 py-1 rounded-xl">
+                  <span>Escala</span>
+                  <input
+                    type="range"
+                    min={0.3}
+                    max={2.5}
+                    step={0.05}
+                    value={effPeg.scaleX}
+                    onChange={(e) => {
+                      const s = parseFloat(e.target.value) || 1;
+                      updateActiveLayerPegPose(() => ({ scaleX: s, scaleY: s }), false);
+                    }}
+                    onPointerUp={() => commitLiveStateSnapshot()}
+                    className="w-16 accent-emerald-400"
+                  />
+                  <span className="tabular-nums w-8 text-right">{effPeg.scaleX.toFixed(2)}x</span>
+                </label>
+              )}
+              <button
+                onClick={handleResetActivePeg}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-neutral-200 whitespace-nowrap min-h-[34px]"
+              >
+                Restaurar
+              </button>
+              {!isDrawingOnly && (
                 <button
-                  onClick={() => {
-                    setBones([]);
-                    setPuppetMesh(null);
-                    setSelectedBoneId(null);
-                    setBoneMode('place');
-                  }}
-                  className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 hover:text-neutral-300 min-h-[36px] min-w-[36px] flex items-center justify-center"
-                  title="Limpiar huesos"
+                  onClick={handleNextPegFrame}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white whitespace-nowrap min-h-[34px]"
+                  title="Duplicar pose de Pegs al siguiente fotograma"
                 >
-                  <X className="w-4 h-4" />
+                  + Fotograma
                 </button>
-              </>
-            )}
-          </div>
-        )}
+              )}
+              <button
+                onClick={() => setSelectedTool('pencil')}
+                className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center"
+                title="Salir de Pegs"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Floating Selection Action Strip */}
         {selection &&
+          selectedTool !== 'marquee' &&
           selectedTool !== 'transform' &&
           selectedTool !== 'mesh-warp' &&
           selectedTool !== 'body-motion' &&
@@ -10808,31 +11749,38 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 bg-neutral-900/95 border border-neutral-700 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-neutral-700 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
             <button
               onClick={handleCopy}
-              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
+              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px] whitespace-nowrap shrink-0"
             >
               <Copy className="w-3.5 h-3.5 text-neutral-300" /> Copiar
             </button>
             {clipboard && (
               <button
                 onClick={handlePaste}
-                className="px-3 py-1.5 bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
+                className="px-3 py-1.5 bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px] whitespace-nowrap shrink-0"
               >
                 <ClipboardPaste className="w-3.5 h-3.5" /> Pegar
               </button>
             )}
             <button
+              onClick={() => setMaterialsOpen(true)}
+              className="px-3 py-1.5 bg-neutral-700 hover:bg-neutral-600 border border-neutral-500/60 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 min-h-[36px] whitespace-nowrap shrink-0 studio-interactive"
+              title="Guardar selección como material"
+            >
+              <Package className="w-3.5 h-3.5 text-neutral-200" /> Guardar Material
+            </button>
+            <button
               onClick={handleCutSelection}
-              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px]"
+              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px] whitespace-nowrap shrink-0"
             >
               <Scissors className="w-3.5 h-3.5" /> Borrar
             </button>
             <button
               onClick={() => setSelection(null)}
-              className="p-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-xl min-h-[36px] min-w-[36px] flex items-center justify-center"
+              className="p-1.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 rounded-xl min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
               title="Deseleccionar"
             >
               <X className="w-4 h-4" />
@@ -13393,6 +14341,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
                 >
                   Copiar
+                </button>
+                {clipboard && (
+                  <button
+                    onClick={handlePaste}
+                    className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                  >
+                    Pegar
+                  </button>
+                )}
+                <button
+                  onClick={() => setMaterialsOpen(true)}
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 border border-neutral-500/60 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1 studio-interactive"
+                  title="Guardar área seleccionada como material"
+                >
+                  <Package className="w-3.5 h-3.5" /> Guardar Material
                 </button>
                 <button
                   onClick={handleCutSelection}
@@ -18329,6 +19292,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onClose={() => setMaterialsOpen(false)}
         materials={materials}
         selection={selection}
+        onPreviewMaterialCapture={handlePreviewMaterialCapture}
         onSaveMaterial={handleSaveMaterial}
         onInsertMaterial={handleInsertMaterial}
         onDeleteMaterial={handleDeleteMaterial}
