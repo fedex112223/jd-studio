@@ -60,12 +60,12 @@ const PRESET_PREVIEW_COLORS: Record<string, string> = {
 const previewUrlCache = new Map<string, string>();
 
 function buildSampleCurve(w: number, h: number): Point[] {
-  const padX = Math.max(10, w * 0.08);
+  const padX = Math.max(9, w * 0.075);
   const usableW = Math.max(20, w - padX * 2);
   const midY = h / 2;
   const amp = Math.max(4, h * 0.27);
   const pts: Point[] = [];
-  const count = 16;
+  const count = 42;
   for (let i = 0; i <= count; i++) {
     const t = i / count;
     pts.push({
@@ -76,6 +76,18 @@ function buildSampleCurve(w: number, h: number): Point[] {
   return pts;
 }
 
+function buildSampleWidths(count: number, baseWidth: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const t = count > 1 ? i / (count - 1) : 0.5;
+    // Expressive calligraphic S-curve profile: crisp entry, weighted arch, delicate lift, rich final downstroke
+    const arch = Math.sin(t * Math.PI);
+    const inflection = 0.84 + 0.34 * arch + 0.16 * Math.sin(t * Math.PI * 2.2);
+    out.push(Math.max(0.8, baseWidth * inflection));
+  }
+  return out;
+}
+
 function renderBrushPreviewDataUrl(
   brushStyle: BrushStyle,
   taperStart: number,
@@ -83,7 +95,7 @@ function renderBrushPreviewDataUrl(
   w: number,
   h: number
 ): string {
-  const key = `${brushStyle}|${taperStart.toFixed(2)}|${taperEnd.toFixed(2)}|${w}x${h}`;
+  const key = `v2|${brushStyle}|${taperStart.toFixed(2)}|${taperEnd.toFixed(2)}|${w}x${h}`;
   const cached = previewUrlCache.get(key);
   if (cached) return cached;
 
@@ -96,12 +108,21 @@ function renderBrushPreviewDataUrl(
 
   ctx.scale(dpr, dpr);
   const isDark = DARK_BG_BRUSHES.has(brushStyle);
-  ctx.fillStyle = isDark ? '#0b1120' : '#ffffff';
+  ctx.fillStyle = isDark ? '#090d16' : '#f8fafc';
   ctx.fillRect(0, 0, w, h);
 
+  // Subtle paper/desk grid hairline for pro studio contrast
+  ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.045)' : 'rgba(15,23,42,0.045)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, h / 2);
+  ctx.lineTo(w, h / 2);
+  ctx.stroke();
+
   const color = PRESET_PREVIEW_COLORS[brushStyle] || '#0f172a';
-  const baseWidth = Math.max(6, Math.min(13, h * 0.36));
+  const baseWidth = Math.max(5.5, Math.min(12.5, h * 0.34));
   const pts = buildSampleCurve(w, h);
+  const widths = buildSampleWidths(pts.length, baseWidth);
 
   drawSmoothStroke(
     ctx,
@@ -112,7 +133,8 @@ function renderBrushPreviewDataUrl(
     brushStyle,
     false,
     taperStart,
-    taperEnd
+    taperEnd,
+    widths
   );
 
   const url = canvas.toDataURL('image/png');
@@ -188,12 +210,13 @@ export const BrushStrokePreview: React.FC<BrushStrokePreviewProps> = ({
       ctx.fillStyle = 'rgba(37, 99, 235, 0.25)';
       ctx.fillRect(0, 0, width, height);
     } else {
-      ctx.fillStyle = isWhiteOrDarkGlow ? '#0b1120' : '#ffffff';
+      ctx.fillStyle = isWhiteOrDarkGlow ? '#090d16' : '#f8fafc';
       ctx.fillRect(0, 0, width, height);
     }
 
     const pts = buildSampleCurve(width, height);
-    const previewSize = Math.max(2, Math.min(height * 0.55, strokeWidth * 0.72));
+    const previewSize = Math.max(2, Math.min(height * 0.52, strokeWidth * 0.72));
+    const widths = buildSampleWidths(pts.length, previewSize);
     drawSmoothStroke(
       ctx,
       pts,
@@ -203,7 +226,8 @@ export const BrushStrokePreview: React.FC<BrushStrokePreviewProps> = ({
       brushStyle,
       isEraser,
       taperStart,
-      taperEnd
+      taperEnd,
+      widths
     );
     ctx.restore();
   }, [live, brushStyle, taperStart, taperEnd, color, strokeWidth, opacity, isEraser, width, height]);

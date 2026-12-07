@@ -742,7 +742,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
             <button
               type="button"
               onClick={onToggleGearDock}
-              className={`px-2.5 h-10 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition-colors ${
+              className={`px-2.5 h-10 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border studio-interactive ${
                 gearDocked
                   ? 'bg-neutral-800/25 border-neutral-400/60 text-neutral-200'
                   : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-300'
@@ -753,7 +753,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   : 'Anclar este icono de engranaje al panel derecho'
               }
             >
-              {gearDocked ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              {gearDocked ? <Pin className="w-3.5 h-3.5 icon-anim-spark" /> : <PinOff className="w-3.5 h-3.5 icon-anim-spark" />}
               <span className="hidden sm:inline">{gearDocked ? 'Anclado' : 'Anclar'}</span>
             </button>
 
@@ -787,7 +787,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
             <button
               key={item.id}
               onClick={() => setTab(item.id as ModalTab)}
-              className={`px-3 py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 min-h-[44px] ${
+              className={`px-3 py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 min-h-[44px] studio-interactive ${
                 tab === item.id
                   ? 'border-white/70 text-white'
                   : 'border-transparent text-neutral-400 hover:text-neutral-200'
@@ -809,11 +809,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     onClose();
                     onOpenNovelMechanics();
                   }}
-                  className="w-full p-3.5 rounded-2xl bg-neutral-100 hover:bg-white text-neutral-950 flex items-center justify-between gap-3 shadow-lg active:scale-[0.99] transition-all min-h-[54px]"
+                  className="w-full p-3.5 rounded-2xl bg-neutral-100 hover:bg-white text-neutral-950 flex items-center justify-between gap-3 shadow-lg min-h-[54px] studio-interactive studio-sheen-btn"
                 >
                   <div className="flex items-center gap-3 min-w-0 text-left">
                     <div className="w-9 h-9 rounded-xl bg-neutral-950 text-white flex items-center justify-center shrink-0">
-                      <Wand2 className="w-4 h-4" />
+                      <Wand2 className="w-4 h-4 icon-anim-spark" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-xs sm:text-sm font-bold truncate">
@@ -846,7 +846,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           onSelectTool(item.id);
                           onClose();
                         }}
-                        className={`py-2.5 px-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 min-h-[60px] transition-all ${
+                        className={`py-2.5 px-1.5 rounded-xl border flex flex-col items-center justify-center gap-1 min-h-[60px] studio-interactive studio-card-hover ${
                           active
                             ? 'bg-neutral-700 border-neutral-400 text-white shadow-md shadow-black/40'
                             : item.highlight
@@ -854,7 +854,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                             : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
                         }`}
                       >
-                        <Icon className="w-4 h-4" />
+                        <Icon className="w-4 h-4 icon-anim-spark" />
                         <span className="text-[10px] font-medium truncate max-w-full">{item.label}</span>
                       </button>
                     );
@@ -864,9 +864,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       onClose();
                       onOpenMaterials();
                     }}
-                    className="py-2.5 px-1.5 rounded-xl border border-neutral-500/50 bg-neutral-800/15 text-neutral-300 hover:border-neutral-400 flex flex-col items-center justify-center gap-1 min-h-[60px] transition-all"
+                    className="py-2.5 px-1.5 rounded-xl border border-neutral-500/50 bg-neutral-800/15 text-neutral-300 hover:border-neutral-400 flex flex-col items-center justify-center gap-1 min-h-[60px] studio-interactive studio-card-hover"
                   >
-                    <Package className="w-4 h-4" />
+                    <Package className="w-4 h-4 icon-anim-spark" />
                     <span className="text-[10px] font-medium truncate max-w-full">Materiales</span>
                   </button>
                 </div>
@@ -917,9 +917,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       </div>
                       <input
                         type="range"
-                        min={0.05}
+                        min={0.04}
                         max={1}
-                        step={0.05}
+                        step={0.02}
                         value={brushOpacity}
                         onChange={(e) => onChangeBrushOpacity(Number(e.target.value))}
                         className="w-full studio-slider"
@@ -940,7 +940,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     type="range"
                     min={0}
                     max={10}
-                    step={1}
+                    step={0.5}
                     value={stabilizer}
                     onChange={(e) => onChangeStabilizer(Number(e.target.value))}
                     className="w-full studio-slider"
@@ -1180,7 +1180,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               onChangeBrushStyle(b.id);
                               onSelectTool('pencil');
                             }}
-                            className={`p-2 rounded-xl border text-left transition-all flex flex-col gap-1.5 ${
+                            className={`p-2 rounded-xl border text-left flex flex-col gap-1.5 studio-interactive studio-card-hover ${
                               active
                                 ? 'bg-neutral-800/20 border-neutral-500 text-white shadow-sm'
                                 : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
@@ -1203,7 +1203,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                   {b.category || 'General'}
                                 </div>
                               </div>
-                              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-neutral-700' : 'bg-neutral-700'}`} />
+                              <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${active ? 'bg-white' : 'bg-neutral-700'}`} />
                             </div>
                           </button>
                         );
@@ -1354,9 +1354,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={0.05}
+                    min={0.02}
                     max={1}
-                    step={0.05}
+                    step={0.02}
                     value={taperStart}
                     onChange={(e) => onChangeTaperStart(Number(e.target.value))}
                     className="w-full studio-slider"
@@ -1372,9 +1372,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={0.05}
+                    min={0.02}
                     max={1}
-                    step={0.05}
+                    step={0.02}
                     value={taperEnd}
                     onChange={(e) => onChangeTaperEnd(Number(e.target.value))}
                     className="w-full studio-slider"

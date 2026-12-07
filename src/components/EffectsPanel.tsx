@@ -516,14 +516,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {anyLoopActive && onToggleLoopPreview && (
             <button
               onClick={onToggleLoopPreview}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 min-h-[34px] ${
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 min-h-[34px] studio-interactive ${
                 isLoopPreviewPlaying
                   ? 'bg-neutral-800/30 border border-neutral-400/60 text-neutral-200'
                   : 'bg-neutral-800 text-neutral-300'
               }`}
               title={isLoopPreviewPlaying ? 'Pausar bucle en vivo' : 'Reanudar bucle en vivo'}
             >
-              {isLoopPreviewPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {isLoopPreviewPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 icon-anim-play" />}
             </button>
           )}
         </div>
@@ -532,14 +532,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {!isDrawingOnly && totalFrames > 1 && (
             <button
               onClick={() => setScopeOpen((s) => !s)}
-              className={`px-2 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[38px] flex items-center gap-1 ${
+              className={`px-2 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[38px] flex items-center gap-1 studio-interactive ${
                 scopeOpen || scopeMode !== 'current'
                   ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
                   : 'bg-neutral-800 border-neutral-700 text-neutral-200'
               }`}
               title="Elegir en qué fotogramas hornear"
             >
-              <Film className="w-3.5 h-3.5" />
+              <Film className="w-3.5 h-3.5 icon-anim-play" />
               <span className="font-mono tabular-nums">{scopeLabel()}</span>
             </button>
           )}
@@ -547,7 +547,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {hasLiveOnLayer && onClearLive && (
             <button
               onClick={onClearLive}
-              className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 text-xs font-semibold min-h-[38px] flex items-center justify-center"
+              className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 text-xs font-semibold min-h-[38px] flex items-center justify-center studio-interactive"
               title="Quitar efecto en tiempo real de esta capa"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -556,7 +556,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
           <button
             onClick={onCancel}
-            className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap studio-interactive"
             title="Cerrar"
           >
             <X className="w-3.5 h-3.5" />
@@ -565,17 +565,17 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {onActivateLive && (
             <button
               onClick={onActivateLive}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-black/40"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-black/40 studio-sheen-btn"
               title="Mantener efectos activos en tiempo real en la capa (ideal para bucles y Mover Objeto)"
             >
-              <InfinityIcon className="w-3.5 h-3.5" />
+              <InfinityIcon className="w-3.5 h-3.5 icon-anim-spark" />
               <span>En Vivo</span>
             </button>
           )}
 
           <button
             onClick={onApply}
-            className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap"
+            className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap studio-interactive"
             title="Hornear efecto estático en los fotogramas"
           >
             <Check className="w-3.5 h-3.5" />
@@ -669,14 +669,14 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           <div className="flex items-center gap-1.5 touch-scroll-x pb-0.5">
             <button
               onClick={toggleAllActiveLoops}
-              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1 ${
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1 studio-interactive ${
                 anyLoopActive
                   ? 'bg-neutral-700 border-neutral-400 text-white'
                   : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:bg-neutral-700'
               }`}
               title="Activar o desactivar bucle en tiempo real para todos los efectos activos"
             >
-              <InfinityIcon className="w-3.5 h-3.5" /> Bucle en Activos
+              <InfinityIcon className="w-3.5 h-3.5 icon-anim-spark" /> Bucle en Activos
             </button>
             {(
               [
@@ -704,7 +704,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               <button
                 key={preset.id}
                 onClick={() => applyPreset(preset.id)}
-                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] ${
+                className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] studio-interactive ${
                   preset.id === 'kaiokenLive'
                     ? 'bg-neutral-800/25 border border-neutral-500/50 hover:bg-neutral-800/40 text-neutral-200'
                     : preset.id === 'roseLive'
@@ -721,10 +721,10 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             ))}
             <button
               onClick={() => applyPreset('reset')}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:bg-neutral-800 text-neutral-400 text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1"
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-950 border border-neutral-800 hover:bg-neutral-800 text-neutral-400 text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1 studio-interactive"
               title="Desactivar todos los efectos"
             >
-              <RotateCcw className="w-3 h-3" /> Limpiar
+              <RotateCcw className="w-3 h-3 icon-anim-undo" /> Limpiar
             </button>
           </div>
 
@@ -741,7 +741,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                     setActiveTab(t.id);
                     if (!t.enabled) toggleTabEnabled(t.id);
                   }}
-                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[38px] transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[38px] studio-interactive ${
                     isSelected
                       ? 'bg-neutral-700 border-neutral-400 text-white'
                       : t.enabled
@@ -749,7 +749,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5 icon-anim-spark" />
                   <span>{t.label}</span>
                   {t.enabled && (
                     <span className="text-[10px] font-mono text-neutral-300">ON</span>
@@ -864,6 +864,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       type="range"
                       min={2}
                       max={60}
+                      step={0.5}
                       value={config.outerGlow.radius}
                       onChange={(e) =>
                         onChangeConfig({
@@ -885,7 +886,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       type="range"
                       min={0.1}
                       max={1.5}
-                      step={0.05}
+                      step={0.02}
                       value={config.outerGlow.intensity}
                       onChange={(e) =>
                         onChangeConfig({
@@ -1162,6 +1163,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       type="range"
                       min={2}
                       max={48}
+                      step={0.5}
                       value={config.innerGlow.radius}
                       onChange={(e) =>
                         onChangeConfig({
@@ -1183,7 +1185,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       type="range"
                       min={0.1}
                       max={1}
-                      step={0.05}
+                      step={0.02}
                       value={config.innerGlow.intensity}
                       onChange={(e) =>
                         onChangeConfig({
@@ -1216,6 +1218,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       type="range"
                       min={0}
                       max={40}
+                      step={0.5}
                       value={config.dropShadow.blur}
                       onChange={(e) =>
                         onChangeConfig({
@@ -1300,7 +1303,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                       type="range"
                       min={0.1}
                       max={1}
-                      step={0.05}
+                      step={0.02}
                       value={config.dropShadow.opacity}
                       onChange={(e) =>
                         onChangeConfig({
@@ -1332,7 +1335,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                         })
                       }
                       style={{ backgroundColor: hex }}
-                      className={`w-7 h-7 rounded-full border-2 shrink-0 ${
+                      className={`w-7 h-7 rounded-full border-2 shrink-0 studio-interactive ${
                         config.outline.color.toLowerCase() === hex
                           ? 'border-neutral-400 scale-110'
                           : 'border-neutral-700'
@@ -1362,6 +1365,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                     type="range"
                     min={1}
                     max={24}
+                    step={0.5}
                     value={config.outline.width}
                     onChange={(e) =>
                       onChangeConfig({
@@ -1388,6 +1392,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                     type="range"
                     min={2}
                     max={28}
+                    step={0.5}
                     value={config.bloom.radius}
                     onChange={(e) =>
                       onChangeConfig({
@@ -1409,7 +1414,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                     type="range"
                     min={0.1}
                     max={1}
-                    step={0.05}
+                    step={0.02}
                     value={config.bloom.intensity}
                     onChange={(e) =>
                       onChangeConfig({
@@ -1439,6 +1444,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   type="range"
                   min={2}
                   max={24}
+                  step={0.5}
                   value={config.chromatic.shift}
                   onChange={(e) =>
                     onChangeConfig({
@@ -1463,6 +1469,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   type="range"
                   min={1}
                   max={18}
+                  step={0.5}
                   value={config.blur.radius}
                   onChange={(e) =>
                     onChangeConfig({

@@ -1220,11 +1220,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const pasteDragLastRef = useRef<Point | null>(null);
   const isDrawingRef = useRef<boolean>(false);
   const drawPointsRef = useRef<Point[]>([]);
+  const drawPointWidthsRef = useRef<number[]>([]);
+  const smoothWidthRef = useRef<number>(brushSize);
   const smoothPointRef = useRef<Point | null>(null);
   const shapeStartRef = useRef<Point | null>(null);
 
   const [activeStroke, setActiveStroke] = useState<{
     points: Point[];
+    pointWidths?: number[];
     color: string;
     width: number;
     opacity: number;
@@ -1836,6 +1839,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           ).map((pts) => ({
             ...activeStroke,
             points: pts,
+            pointWidths: activeStroke.pointWidths,
           }))
         : undefined;
 
@@ -7719,10 +7723,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       isDrawingRef.current = true;
       smoothPointRef.current = pt;
       drawPointsRef.current = [pt];
+      const initSymW = symmetryEraser ? eraserSize : brushSize;
+      smoothWidthRef.current = initSymW;
+      drawPointWidthsRef.current = [initSymW];
       setActiveStroke({
         points: [pt],
+        pointWidths: [initSymW],
         color: brushColor,
-        width: symmetryEraser ? eraserSize : brushSize,
+        width: initSymW,
         opacity: brushOpacity,
         brushStyle,
         taperStart,
@@ -7765,8 +7773,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       perspectiveSnapOriginRef.current = pt;
       smoothPointRef.current = pt;
       drawPointsRef.current = [pt];
+      smoothWidthRef.current = brushSize;
+      drawPointWidthsRef.current = [brushSize];
       setActiveStroke({
         points: [pt],
+        pointWidths: [brushSize],
         color: brushColor,
         width: brushSize,
         opacity: brushOpacity,
@@ -8143,12 +8154,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const isEr = selectedTool === 'eraser';
       const isInv = selectedTool === 'invisible-stroke';
       const startPt = !isEr ? snapPtIfGrid(pt) : pt;
+      const initW = isInv ? 2 : activeToolSize;
       smoothPointRef.current = startPt;
       drawPointsRef.current = [startPt];
+      smoothWidthRef.current = initW;
+      drawPointWidthsRef.current = [initW];
       setActiveStroke({
         points: [startPt],
+        pointWidths: [initW],
         color: isInv ? '#94a3b8' : brushColor,
-        width: isInv ? 2 : activeToolSize,
+        width: initW,
         opacity: isInv ? 0.9 : brushOpacity,
         brushStyle: selectedTool === 'vector-pencil' ? 'gpen' : brushStyle,
         taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
@@ -9030,24 +9045,41 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const pts = drawPointsRef.current;
       const last = pts[pts.length - 1];
       const spacingMin = Math.max(0.5, studioSettings.brushSpacing);
-      if (!last || Math.hypot(nextPt.x - last.x, nextPt.y - last.y) >= spacingMin) {
+      const stepDist = last ? Math.hypot(nextPt.x - last.x, nextPt.y - last.y) : 0;
+      if (!last || stepDist >= spacingMin) {
         const nextPts = [...pts, nextPt];
         drawPointsRef.current = nextPts;
-        const pressureWidth =
-          e.pointerType === 'pen' && e.pressure > 0 && studioSettings.pressureSensitivity > 0
-            ? Math.max(
-                0.5,
-                activeToolSize *
-                  (1 - studioSettings.pressureSensitivity * 0.45 +
-                    studioSettings.pressureSensitivity * 0.9 * e.pressure)
-              )
-            : undefined;
+        const baseW = selectedTool === 'invisible-stroke' ? 2 : activeToolSize;
+        let targetW = baseW;
+        if (e.pointerType === 'pen' && e.pressure > 0 && studioSettings.pressureSensitivity > 0) {
+          targetW = Math.max(
+            0.6,
+            baseW *
+              (1 -
+                studioSettings.pressureSensitivity * 0.55 +
+                studioSettings.pressureSensitivity * 1.05 * e.pressure)
+          );
+        } else if (
+          studioSettings.velocityDynamics &&
+          !isEr &&
+          selectedTool !== 'invisible-stroke' &&
+          last
+        ) {
+          const speedRatio = Math.min(1, stepDist / Math.max(18, baseW * 2.2 + 12));
+          const velFactor = Math.max(0.56, Math.min(1.14, 1.12 - speedRatio * 0.52));
+          targetW = Math.max(0.7, baseW * velFactor);
+        }
+        const damp = Math.min(0.84, 0.64 + stabilizer * 0.018);
+        smoothWidthRef.current = smoothWidthRef.current * damp + targetW * (1 - damp);
+        const nextWidths = [...drawPointWidthsRef.current, smoothWidthRef.current];
+        drawPointWidthsRef.current = nextWidths;
         setActiveStroke((prev) =>
           prev
             ? {
                 ...prev,
                 points: nextPts,
-                ...(pressureWidth !== undefined ? { width: pressureWidth } : {}),
+                pointWidths: nextWidths,
+                width: baseW,
               }
             : null
         );
@@ -9484,6 +9516,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'symmetry')
     ) {
       const pts = drawPointsRef.current;
+      const widths =
+        drawPointWidthsRef.current.length >= 2 ? [...drawPointWidthsRef.current] : undefined;
       if (pts.length > 0) {
         const symWidth = symmetryEraser ? eraserSize : brushSize;
         newEl = {
@@ -9493,6 +9527,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           x: 0,
           y: 0,
           points: pts,
+          pointWidths: widths,
           fill: 'transparent',
           stroke: brushColor,
           strokeWidth: symWidth,
@@ -9517,6 +9552,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             x: 0,
             y: 0,
             points: mPts,
+            pointWidths: widths,
             fill: 'transparent',
             stroke: brushColor,
             strokeWidth: symWidth,
@@ -9530,6 +9566,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         });
       }
       drawPointsRef.current = [];
+      drawPointWidthsRef.current = [];
       smoothPointRef.current = null;
       setActiveStroke(null);
     } else if (
@@ -9542,6 +9579,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective')
     ) {
       const isInv = selectedTool === 'invisible-stroke';
+      const widths =
+        drawPointWidthsRef.current.length >= 2 ? [...drawPointWidthsRef.current] : undefined;
       if (drawPointsRef.current.length > 0) {
         newEl = {
           id,
@@ -9550,6 +9589,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           x: 0,
           y: 0,
           points: drawPointsRef.current,
+          pointWidths: widths,
           fill: 'transparent',
           stroke: isInv ? '#94a3b8' : brushColor,
           strokeWidth: selectedTool === 'eraser' ? eraserSize : isInv ? 2 : brushSize,
@@ -9563,6 +9603,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         };
       }
       drawPointsRef.current = [];
+      drawPointWidthsRef.current = [];
       smoothPointRef.current = null;
       perspectiveSnapOriginRef.current = null;
       setActiveStroke(null);
@@ -9862,7 +9903,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const getFloatingButtonAppearance = (id: FloatingActionId) => {
     if (id === 'add-frame') {
       return {
-        icon: <Plus className="w-6 h-6" />,
+        icon: <Plus className="w-6 h-6 icon-anim-plus" />,
         title: 'Añadir fotograma rápido',
         className: 'bg-neutral-700 hover:bg-neutral-700 text-white border-2 border-neutral-400/80 shadow-black/40',
       };
@@ -9876,21 +9917,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     if (id === 'materials') {
       return {
-        icon: <Package className="w-5 h-5" />,
+        icon: <Package className="w-5 h-5 icon-anim-spark" />,
         title: 'Materiales (caras, ojos, bocas, cuerpos)',
         className: 'bg-neutral-900/95 hover:bg-neutral-800 text-neutral-300 border-2 border-neutral-500/75',
       };
     }
     if (id === 'undo') {
       return {
-        icon: <Undo2 className="w-5 h-5" />,
+        icon: <Undo2 className="w-5 h-5 icon-anim-undo" />,
         title: 'Deshacer',
         className: 'bg-neutral-900/95 hover:bg-neutral-800 text-neutral-200 border-2 border-neutral-700',
       };
     }
     if (id === 'redo') {
       return {
-        icon: <Redo2 className="w-5 h-5" />,
+        icon: <Redo2 className="w-5 h-5 icon-anim-redo" />,
         title: 'Rehacer',
         className: 'bg-neutral-900/95 hover:bg-neutral-800 text-neutral-200 border-2 border-neutral-700',
       };
@@ -10308,16 +10349,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={onGoHome}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 hover:text-white flex items-center justify-center shrink-0"
-              title="Volver al Inicio (JDstudio)"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 hover:text-white flex items-center justify-center shrink-0 studio-interactive"
+              title="Volver al Inicio (JD studio)"
             >
-              <Home className="w-4 h-4" />
+              <Home className="w-4 h-4 icon-anim-home" />
             </button>
-            <div className="w-9 h-7 rounded-lg bg-black border border-neutral-700/80 overflow-hidden hidden md:flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-xl bg-black border border-white/20 overflow-hidden hidden md:flex items-center justify-center shrink-0 studio-logo-badge">
               <img
-                src="/assets/aistudio/file_00000000cf24820e855ae2ee6e812cd9_d0b840f9.png"
-                alt="JDstudio"
-                className="w-full h-full object-cover scale-150"
+                src="/assets/aistudio/file_00000000413c820ebe8647528293cd78_6446a333.png"
+                alt="JD studio"
+                className="w-full h-full object-contain"
               />
             </div>
             <span className="hidden lg:inline text-sm font-semibold text-white truncate max-w-[180px]">
@@ -10330,12 +10371,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   onClick={() => setIsPlaying((p) => !p)}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[36px] transition-colors shrink-0 ${
-                    isPlaying ? 'bg-neutral-700 text-white' : 'bg-neutral-700 hover:bg-neutral-600 text-white'
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[36px] shrink-0 studio-interactive studio-sheen-btn ${
+                    isPlaying ? 'bg-neutral-600 text-white' : 'bg-neutral-700 hover:bg-neutral-600 text-white'
                   }`}
                   title="Reproducir o pausar animación"
                 >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  {isPlaying ? <Pause className="w-3.5 h-3.5 icon-anim-play" /> : <Play className="w-3.5 h-3.5 icon-anim-play" />}
                   <span className="font-mono tabular-nums">
                     {currentFrameIndex + 1}/{project.frames.length}
                   </span>
@@ -10343,14 +10384,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 <button
                   onClick={() => setTimelineVisible((v) => !v)}
-                  className={`w-9 h-9 rounded-xl text-xs font-medium flex items-center justify-center transition-colors shrink-0 ${
+                  className={`w-9 h-9 rounded-xl text-xs font-medium flex items-center justify-center shrink-0 studio-interactive ${
                     timelineVisible
                       ? 'bg-neutral-800 text-neutral-300'
                       : 'bg-neutral-800/50 text-neutral-400 hover:text-white'
                   }`}
                   title="Mostrar u ocultar línea de tiempo"
                 >
-                  <Film className="w-4 h-4" />
+                  <Film className="w-4 h-4 icon-anim-spark" />
                 </button>
               </div>
             ) : (
@@ -10362,14 +10403,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <div className="flex items-center gap-1 shrink-0 ml-auto">
               <button
                 onClick={() => applySyncedView(viewRef.current.zoom * 0.8, viewRef.current.rotation)}
-                className="hidden md:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
+                className="hidden md:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center studio-interactive"
                 title="Alejar zoom"
               >
                 <ZoomOut className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setOpenPopover((p) => (p === 'view' ? 'none' : 'view'))}
-                className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-mono tabular-nums flex items-center gap-1 min-h-[36px] transition-colors shrink-0 ${
+                className={`px-2 sm:px-2.5 py-1.5 rounded-xl text-[11px] font-mono tabular-nums flex items-center gap-1 min-h-[36px] shrink-0 studio-interactive ${
                   openPopover === 'view' || viewModified
                     ? 'bg-neutral-800/20 text-neutral-300 border border-neutral-500/40'
                     : 'bg-neutral-800/70 text-neutral-400 hover:text-white'
@@ -10382,7 +10423,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </button>
               <button
                 onClick={() => applySyncedView(viewRef.current.zoom * 1.25, viewRef.current.rotation)}
-                className="hidden md:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center transition-colors"
+                className="hidden md:flex p-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 min-h-[36px] min-w-[32px] items-center justify-center studio-interactive"
                 title="Acercar zoom (hasta 1600%)"
               >
                 <ZoomIn className="w-3.5 h-3.5" />
@@ -10390,16 +10431,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               {viewModified && (
                 <button
                   onClick={handleResetView}
-                  className="w-8 h-9 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center transition-colors shrink-0"
+                  className="w-8 h-9 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 flex items-center justify-center shrink-0 studio-interactive"
                   title="Restablecer vista (100% · 0°)"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className="w-3.5 h-3.5 icon-anim-gear" />
                 </button>
               )}
 
               <button
                 onClick={() => setGyxAiOpen((v) => !v)}
-                className={`px-2 py-1 rounded-xl border min-h-[36px] flex items-center gap-1.5 text-xs font-semibold studio-interactive shrink-0 ${
+                className={`px-2 py-1 rounded-xl border min-h-[36px] flex items-center gap-1.5 text-xs font-semibold studio-interactive studio-sheen-btn shrink-0 ${
                   gyxAiOpen
                     ? 'bg-neutral-700 border-neutral-400 text-white'
                     : 'bg-neutral-800/40 hover:bg-neutral-800 border-neutral-600/60 text-neutral-200'
@@ -10409,26 +10450,26 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <img
                   src={GYX_AI_ICON_SRC}
                   alt="Gyx Ai"
-                  className="w-5 h-5 rounded-md object-cover shrink-0"
+                  className="w-5 h-5 rounded-md object-cover shrink-0 icon-anim-spark"
                 />
                 <span className="hidden sm:inline">Gyx Ai</span>
               </button>
 
               <button
                 onClick={() => setStudio3DOpen(true)}
-                className="px-2 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold transition-colors studio-interactive shrink-0"
+                className="px-2 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold studio-interactive shrink-0"
                 title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
               >
-                <Box className="w-3.5 h-3.5" />
+                <Box className="w-3.5 h-3.5 icon-anim-spark" />
                 <span className="hidden sm:inline">3D</span>
               </button>
 
               <button
                 onClick={handleToggleFullscreen}
-                className="w-9 h-9 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center transition-colors shrink-0"
+                className="w-9 h-9 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center shrink-0 studio-interactive"
                 title="Modo Pantalla Completa (ocultar iconos)"
               >
-                <Expand className="w-4 h-4" />
+                <Expand className="w-4 h-4 icon-anim-spark" />
               </button>
             </div>
           </div>
@@ -16874,7 +16915,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {gearDocked && selectedTool !== 'effects' && (
                   <button
                     onClick={openGearModal}
-                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex items-center justify-center active:scale-95 transition-transform"
+                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex items-center justify-center studio-interactive"
                     title="Abrir panel de herramientas y ajustes"
                   >
                     <Settings
@@ -16886,18 +16927,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {selectedTool !== 'effects' && (
                   <button
                     onClick={() => setNovelMechanicsOpen(true)}
-                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-100 shadow-2xl flex items-center justify-center active:scale-95 transition-transform"
+                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-100 shadow-2xl flex items-center justify-center studio-interactive"
                     title="30 Mecánicas Inéditas de Animación"
                   >
-                    <Wand2 className="w-4 h-4" />
+                    <Wand2 className="w-4 h-4 icon-anim-spark" />
                   </button>
                 )}
                 <button
                   onClick={() => setRightPanelOpen(true)}
-                  className="w-10 min-h-[58px] rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 transition-all"
+                  className="w-10 min-h-[58px] rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
                   title="Mostrar panel derecho de iconos anclados"
                 >
-                  <PanelRightOpen className="w-4 h-4 text-neutral-300" />
+                  <PanelRightOpen className="w-4 h-4 text-neutral-300 icon-anim-spark" />
                   {(floatingButtons.some(
                     (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
                   ) || gearDocked) && (
@@ -17089,7 +17130,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => setCurrentFrameIndex((i) => Math.max(0, i - 1))}
               disabled={currentFrameIndex === 0}
-              className="p-2 rounded-xl bg-neutral-800 text-neutral-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center shrink-0"
+              className="p-2 rounded-xl bg-neutral-800 text-neutral-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center shrink-0 studio-interactive"
               title="Fotograma anterior"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -17103,7 +17144,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   <button
                     key={frame.id}
                     onClick={() => setCurrentFrameIndex(idx)}
-                    className={`relative min-w-[44px] h-[40px] px-2.5 rounded-xl border text-xs font-mono tabular-nums font-semibold transition-all shrink-0 flex items-center justify-center ${
+                    className={`relative min-w-[44px] h-[40px] px-2.5 rounded-xl border text-xs font-mono tabular-nums font-semibold shrink-0 flex items-center justify-center studio-interactive ${
                       active
                         ? 'bg-neutral-700 border-neutral-400 text-white shadow-md shadow-black/40'
                         : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
@@ -17122,31 +17163,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <button
                 onClick={() => setCurrentFrameIndex((i) => Math.min(project.frames.length - 1, i + 1))}
                 disabled={currentFrameIndex >= project.frames.length - 1}
-                className="p-2 rounded-xl bg-neutral-800 text-neutral-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center"
+                className="p-2 rounded-xl bg-neutral-800 text-neutral-300 disabled:opacity-30 min-h-[40px] min-w-[36px] flex items-center justify-center studio-interactive"
                 title="Fotograma siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
               <button
                 onClick={() => handleHoldDuplicateFrame(2)}
-                className="px-2 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-mono font-bold min-h-[40px] flex items-center justify-center"
+                className="px-2 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-mono font-bold min-h-[40px] flex items-center justify-center studio-interactive"
                 title="Exponer en 2s (duplicar fotograma para ritmo clásico)"
               >
                 2s
               </button>
               <button
                 onClick={handleDuplicateFrame}
-                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[40px] min-w-[40px] flex items-center justify-center"
+                className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
                 title="Duplicar fotograma"
               >
-                <Copy className="w-4 h-4" />
+                <Copy className="w-4 h-4 icon-anim-spark" />
               </button>
               <button
                 onClick={handleAddFrame}
-                className="px-3 py-2 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold min-h-[40px] flex items-center gap-1"
+                className="px-3 py-2 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold min-h-[40px] flex items-center gap-1 studio-interactive studio-sheen-btn"
                 title="Nuevo fotograma"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 icon-anim-plus" />
               </button>
             </div>
           </div>
@@ -17597,9 +17638,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </div>
                 <input
                   type="range"
-                  min={0.05}
+                  min={0.04}
                   max={1}
-                  step={0.05}
+                  step={0.02}
                   value={brushOpacity}
                   onChange={(e) => setBrushOpacity(Number(e.target.value))}
                   className="w-full studio-slider"
@@ -17616,9 +17657,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={0.05}
+                    min={0.02}
                     max={1}
-                    step={0.05}
+                    step={0.02}
                     value={taperStart}
                     onChange={(e) => setTaperStart(Number(e.target.value))}
                     className="w-full studio-slider"
@@ -17633,9 +17674,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={0.05}
+                    min={0.02}
                     max={1}
-                    step={0.05}
+                    step={0.02}
                     value={taperEnd}
                     onChange={(e) => setTaperEnd(Number(e.target.value))}
                     className="w-full studio-slider"
@@ -17654,7 +17695,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   type="range"
                   min={0}
                   max={10}
-                  step={1}
+                  step={0.5}
                   value={stabilizer}
                   onChange={(e) => setStabilizer(Number(e.target.value))}
                   className="w-full studio-slider"
@@ -17716,7 +17757,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               handleSelectToolUnified('pencil');
                             }
                           }}
-                          className={`p-1.5 rounded-xl border text-[11px] font-medium text-left flex flex-col gap-1 transition-colors ${
+                          className={`p-1.5 rounded-xl border text-[11px] font-medium text-left flex flex-col gap-1 studio-interactive studio-card-hover ${
                             active
                               ? 'bg-neutral-800/25 border-neutral-500 text-white'
                               : 'bg-neutral-950 border-neutral-800 text-neutral-300 hover:border-neutral-700'
@@ -18051,23 +18092,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           <button
             onClick={handleUndo}
             disabled={!canUndo}
-            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-200 flex items-center justify-center disabled:opacity-35"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-200 flex items-center justify-center disabled:opacity-35 studio-interactive"
             title="Deshacer"
           >
-            <Undo2 className="w-4 h-4" />
+            <Undo2 className="w-4 h-4 icon-anim-undo" />
           </button>
           <button
             onClick={() => handleSelectToolUnified(selectedTool === 'eraser' ? 'pencil' : 'eraser')}
-            className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center studio-interactive ${
               selectedTool === 'eraser' ? 'bg-neutral-700 text-white' : 'hover:bg-neutral-800 text-neutral-200'
             }`}
             title={selectedTool === 'eraser' ? 'Cambiar a Pincel' : 'Cambiar a Goma'}
           >
-            {selectedTool === 'eraser' ? <Eraser className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
+            {selectedTool === 'eraser' ? <Eraser className="w-4 h-4 icon-anim-brush" /> : <Pencil className="w-4 h-4 icon-anim-brush" />}
           </button>
           <button
             onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-            className="w-10 h-10 rounded-xl hover:bg-neutral-800 flex items-center justify-center"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 flex items-center justify-center studio-interactive"
             title="Color de pincel"
           >
             <span
@@ -18077,10 +18118,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </button>
           <button
             onClick={() => setOpenPopover((p) => (p === 'brush' ? 'none' : 'brush'))}
-            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-200 flex items-center justify-center"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-200 flex items-center justify-center studio-interactive"
             title="Tamaño y opacidad"
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-4 h-4 icon-anim-spark" />
           </button>
           <button
             onClick={() => setGyxAiOpen((v) => !v)}
@@ -18092,22 +18133,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <img
               src={GYX_AI_ICON_SRC}
               alt="Gyx Ai"
-              className="w-6 h-6 rounded-md object-cover"
+              className="w-6 h-6 rounded-md object-cover icon-anim-spark"
             />
           </button>
           <button
             onClick={() => setGearOpen(true)}
-            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 flex items-center justify-center"
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 flex items-center justify-center studio-interactive"
             title="Herramientas y opciones"
           >
-            <Settings className="w-4 h-4" />
+            <Settings className="w-4 h-4 icon-anim-gear" />
           </button>
           <button
             onClick={handleToggleFullscreen}
-            className="w-10 h-10 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white flex items-center justify-center"
+            className="w-10 h-10 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white flex items-center justify-center studio-interactive"
             title="Salir de Pantalla Completa"
           >
-            <Minimize2 className="w-4 h-4" />
+            <Minimize2 className="w-4 h-4 icon-anim-spark" />
           </button>
         </div>
       )}
@@ -18119,18 +18160,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           <button
             onClick={handleUndo}
             disabled={!canUndo}
-            className="w-11 h-11 rounded-2xl bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-neutral-200 flex items-center justify-center disabled:opacity-35 transition-all"
+            className="w-11 h-11 rounded-2xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center disabled:opacity-35 studio-interactive"
             title="Deshacer"
           >
-            <Undo2 className="w-5 h-5" />
+            <Undo2 className="w-5 h-5 icon-anim-undo" />
           </button>
           <button
             onClick={handleRedo}
             disabled={!canRedo}
-            className="w-11 h-11 rounded-2xl bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-neutral-200 flex items-center justify-center disabled:opacity-35 transition-all"
+            className="w-11 h-11 rounded-2xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center disabled:opacity-35 studio-interactive"
             title="Rehacer"
           >
-            <Redo2 className="w-5 h-5" />
+            <Redo2 className="w-5 h-5 icon-anim-redo" />
           </button>
         </div>
 
@@ -18139,48 +18180,48 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             onClick={() => {
               handleSelectToolUnified('pencil');
             }}
-            className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition-all ${
+            className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] studio-interactive studio-sheen-btn ${
               selectedTool === 'pencil'
                 ? 'bg-neutral-700 text-white shadow'
                 : 'text-neutral-400 hover:text-white'
             }`}
             title="Pincel"
           >
-            <Pencil className="w-4 h-4" />
+            <Pencil className="w-4 h-4 icon-anim-brush" />
             <span className="hidden sm:inline">{currentBrushName}</span>
           </button>
           <button
             onClick={() => {
               handleSelectToolUnified('eraser');
             }}
-            className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition-all ${
+            className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] studio-interactive ${
               selectedTool === 'eraser'
                 ? 'bg-neutral-700 text-white shadow'
                 : 'text-neutral-400 hover:text-white'
             }`}
             title="Goma de borrado"
           >
-            <Eraser className="w-4 h-4" />
+            <Eraser className="w-4 h-4 icon-anim-brush" />
             <span className="hidden sm:inline">Goma</span>
           </button>
           <button
             onClick={() => {
               handleSelectToolUnified(selectedTool === 'move-object' ? 'pencil' : 'move-object');
             }}
-            className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] transition-all ${
+            className={`px-2.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 min-h-[40px] studio-interactive ${
               selectedTool === 'move-object'
                 ? 'bg-neutral-700 text-white shadow'
                 : 'text-neutral-300 hover:text-white hover:bg-neutral-800/80'
             }`}
             title="Mover Objeto (Arriba/Abajo, Izq/Der, Rotar y Bucle)"
           >
-            <Move className="w-4 h-4" />
+            <Move className="w-4 h-4 icon-anim-spark" />
             <span className="hidden md:inline">Mover Obj.</span>
           </button>
           {extraToolIcon() && selectedTool !== 'move-object' && (
             <button
               onClick={() => setGearOpen(true)}
-              className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-neutral-800/25 text-neutral-300 border border-neutral-500/40 min-h-[40px] flex items-center justify-center"
+              className="px-2.5 py-2 rounded-xl text-xs font-semibold bg-neutral-800/25 text-neutral-300 border border-neutral-500/40 min-h-[40px] flex items-center justify-center studio-interactive"
               title="Herramienta activa (toca para cambiar)"
             >
               {extraToolIcon()}
@@ -18191,21 +18232,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => setOpenPopover((p) => (p === 'layers' ? 'none' : 'layers'))}
-            className={`px-2.5 h-11 rounded-2xl border flex items-center gap-1.5 text-xs font-semibold transition-colors ${
+            className={`px-2.5 h-11 rounded-2xl border flex items-center gap-1.5 text-xs font-semibold studio-interactive ${
               openPopover === 'layers'
                 ? 'bg-neutral-800/20 border-neutral-500 text-white'
                 : 'bg-neutral-800 border-neutral-700 text-neutral-200 hover:bg-neutral-700'
             }`}
             title="Posición y orden de capas"
           >
-            <Layers className="w-4 h-4 text-neutral-300" />
+            <Layers className="w-4 h-4 text-neutral-300 icon-anim-spark" />
             <span className="hidden sm:inline">Capas</span>
             <span className="font-mono text-[11px] text-neutral-400">{project.layers.length}</span>
           </button>
 
           <button
             onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-            className={`w-11 h-11 rounded-2xl border-2 flex items-center justify-center transition-transform active:scale-95 ${
+            className={`w-11 h-11 rounded-2xl border-2 flex items-center justify-center studio-interactive ${
               openPopover === 'color' ? 'border-neutral-500' : 'border-neutral-700 bg-neutral-800'
             }`}
             title="Color de pincel"
@@ -18218,14 +18259,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
           <button
             onClick={() => setOpenPopover((p) => (p === 'brush' ? 'none' : 'brush'))}
-            className={`px-2.5 h-11 rounded-2xl border flex items-center gap-1.5 text-xs font-mono tabular-nums transition-colors ${
+            className={`px-2.5 h-11 rounded-2xl border flex items-center gap-1.5 text-xs font-mono tabular-nums studio-interactive ${
               openPopover === 'brush'
                 ? 'bg-neutral-800/20 border-neutral-500 text-white'
                 : 'bg-neutral-800 border-neutral-700 text-neutral-200'
             }`}
             title="Tamaño, Opacidad, Inicio/Fin y Estabilizador"
           >
-            <SlidersHorizontal className="w-4 h-4" />
+            <SlidersHorizontal className="w-4 h-4 icon-anim-spark" />
             <span>{activeToolSize}px</span>
           </button>
         </div>

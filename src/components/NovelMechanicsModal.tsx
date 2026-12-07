@@ -141,7 +141,7 @@ export const NovelMechanicsModal: React.FC<NovelMechanicsModalProps> = ({
         <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0 text-white">
-              <Wand2 className="w-5 h-5" />
+              <Wand2 className="w-5 h-5 icon-anim-spark" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-white truncate">
@@ -199,10 +199,10 @@ export const NovelMechanicsModal: React.FC<NovelMechanicsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSeed((s) => (s + 37) % 9999)}
-                className="h-11 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-mono text-neutral-200 flex items-center gap-1.5 shrink-0"
+                className="h-11 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-mono text-neutral-200 flex items-center gap-1.5 shrink-0 studio-interactive"
                 title="Cambiar variación aleatoria (Seed)"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
+                <RefreshCw className="w-3.5 h-3.5 icon-anim-gear" />
                 <span>#{seed}</span>
               </button>
             </div>
@@ -257,7 +257,7 @@ export const NovelMechanicsModal: React.FC<NovelMechanicsModalProps> = ({
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap shrink-0 min-h-[44px] transition-colors ${
+                className={`px-3 py-2.5 text-xs font-semibold border-b-2 whitespace-nowrap shrink-0 min-h-[44px] studio-interactive ${
                   active
                     ? 'border-white text-white'
                     : 'border-transparent text-neutral-400 hover:text-neutral-200'
@@ -283,7 +283,7 @@ export const NovelMechanicsModal: React.FC<NovelMechanicsModalProps> = ({
                 return (
                   <div
                     key={m.id}
-                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 studio-card-hover ${
                       isRecent
                         ? 'bg-neutral-800/75 border-neutral-500'
                         : 'bg-neutral-950/75 border-neutral-800 hover:border-neutral-700'
@@ -293,7 +293,7 @@ export const NovelMechanicsModal: React.FC<NovelMechanicsModalProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-9 h-9 rounded-xl bg-neutral-800/90 border border-neutral-700/80 text-neutral-100 flex items-center justify-center shrink-0">
-                            <Icon className="w-4 h-4" />
+                            <Icon className="w-4 h-4 icon-anim-spark" />
                           </div>
                           <div className="min-w-0">
                             <div className="text-[10px] font-mono text-neutral-400 tabular-nums truncate">
@@ -320,9 +320,9 @@ export const NovelMechanicsModal: React.FC<NovelMechanicsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => handleTrigger(m)}
-                        className="w-full min-h-[44px] px-3 rounded-xl bg-neutral-100 hover:bg-white active:scale-[0.98] text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+                        className="w-full min-h-[44px] px-3 rounded-xl bg-neutral-100 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 studio-interactive studio-sheen-btn"
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Sparkles className="w-3.5 h-3.5 icon-anim-spark" />
                         <span>Aplicar Mecánica</span>
                         <ChevronRight className="w-3.5 h-3.5" />
                       </button>

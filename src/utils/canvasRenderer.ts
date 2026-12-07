@@ -747,18 +747,18 @@ function deterministicRand(seed: number): number {
 /**
  * Generates evenly-spaced smoothed points along a quadratic curve through input points.
  */
-function sampleSmoothCurve(points: Point[], stepPx = 3): Point[] {
+function sampleSmoothCurve(points: Point[], stepPx = 2.2): Point[] {
   if (points.length <= 2) return points;
   let approxTotal = 0;
   for (let i = 1; i < points.length; i++) {
     approxTotal += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   }
-  const effectiveStep = Math.max(stepPx, approxTotal / 480);
+  const effectiveStep = Math.max(1.25, Math.max(stepPx, approxTotal / 680));
   const out: Point[] = [points[0]];
 
   const pushSegment = (p0: Point, p1: Point, p2: Point) => {
     const approxLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    const steps = Math.max(1, Math.min(18, Math.ceil(approxLen / effectiveStep)));
+    const steps = Math.max(2, Math.min(28, Math.ceil(approxLen / effectiveStep)));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       const mt = 1 - t;
@@ -787,25 +787,103 @@ function strokeVariableWidth(
   sampled: Point[],
   getW: (i: number) => number
 ) {
-  if (sampled.length < 2) return;
-  let segStart = 0;
-  let currW = getW(1);
-  ctx.beginPath();
-  ctx.moveTo(sampled[0].x, sampled[0].y);
-  for (let i = 1; i < sampled.length; i++) {
-    const w = getW(i);
-    if (Math.abs(w - currW) > Math.max(0.35, currW * 0.08) && i - segStart >= 1) {
-      ctx.lineWidth = currW;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(sampled[i - 1].x, sampled[i - 1].y);
-      currW = w;
-      segStart = i - 1;
-    }
-    ctx.lineTo(sampled[i].x, sampled[i].y);
+  const n = sampled.length;
+  if (n < 2) return;
+  if (n === 2) {
+    ctx.lineWidth = Math.max(0.5, (getW(0) + getW(1)) * 0.5);
+    ctx.beginPath();
+    ctx.moveTo(sampled[0].x, sampled[0].y);
+    ctx.lineTo(sampled[1].x, sampled[1].y);
+    ctx.stroke();
+    return;
   }
-  ctx.lineWidth = currW;
-  ctx.stroke();
+
+  // Smooth unit normals across neighbors so sharp corners never pinch or staircase
+  const nxArr = new Float64Array(n);
+  const nyArr = new Float64Array(n);
+  const rArr = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const pPrev = sampled[Math.max(0, i - 1)];
+    const pNext = sampled[Math.min(n - 1, i + 1)];
+    let dx = pNext.x - pPrev.x;
+    let dy = pNext.y - pPrev.y;
+    let len = Math.hypot(dx, dy);
+    if (len < 1e-4) {
+      const altA = sampled[Math.max(0, i - 2)];
+      const altB = sampled[Math.min(n - 1, i + 2)];
+      dx = altB.x - altA.x;
+      dy = altB.y - altA.y;
+      len = Math.hypot(dx, dy) || 1;
+    }
+    nxArr[i] = -dy / len;
+    nyArr[i] = dx / len;
+    rArr[i] = Math.max(0.24, getW(i) * 0.5);
+  }
+
+  // Lightly smooth normals & radii for organic calligraphic ribbon flow
+  const sNx = new Float64Array(n);
+  const sNy = new Float64Array(n);
+  const sR = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const i0 = Math.max(0, i - 1);
+    const i1 = Math.min(n - 1, i + 1);
+    const rx = nxArr[i0] + nxArr[i] * 2 + nxArr[i1];
+    const ry = nyArr[i0] + nyArr[i] * 2 + nyArr[i1];
+    const rLen = Math.hypot(rx, ry) || 1;
+    sNx[i] = rx / rLen;
+    sNy[i] = ry / rLen;
+    sR[i] = (rArr[i0] + rArr[i] * 2 + rArr[i1]) * 0.25;
+  }
+
+  const leftX = new Float64Array(n);
+  const leftY = new Float64Array(n);
+  const rightX = new Float64Array(n);
+  const rightY = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    leftX[i] = sampled[i].x + sNx[i] * sR[i];
+    leftY[i] = sampled[i].y + sNy[i] * sR[i];
+    rightX[i] = sampled[i].x - sNx[i] * sR[i];
+    rightY[i] = sampled[i].y - sNy[i] * sR[i];
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(leftX[0], leftY[0]);
+  for (let i = 1; i < n - 1; i++) {
+    const mx = (leftX[i] + leftX[i + 1]) * 0.5;
+    const my = (leftY[i] + leftY[i + 1]) * 0.5;
+    ctx.quadraticCurveTo(leftX[i], leftY[i], mx, my);
+  }
+  ctx.lineTo(leftX[n - 1], leftY[n - 1]);
+
+  // Smooth rounded end cap (or clean razor point when heavily tapered)
+  const endR = sR[n - 1];
+  const endAng = Math.atan2(sNy[n - 1], sNx[n - 1]);
+  if (endR > 0.65) {
+    ctx.arc(sampled[n - 1].x, sampled[n - 1].y, endR, endAng, endAng - Math.PI, true);
+  } else {
+    ctx.lineTo(rightX[n - 1], rightY[n - 1]);
+  }
+
+  for (let i = n - 2; i > 0; i--) {
+    const mx = (rightX[i] + rightX[i - 1]) * 0.5;
+    const my = (rightY[i] + rightY[i - 1]) * 0.5;
+    ctx.quadraticCurveTo(rightX[i], rightY[i], mx, my);
+  }
+  ctx.lineTo(rightX[0], rightY[0]);
+
+  const startR = sR[0];
+  const startAng = Math.atan2(-sNy[0], -sNx[0]);
+  if (startR > 0.65) {
+    ctx.arc(sampled[0].x, sampled[0].y, startR, startAng, startAng - Math.PI, true);
+  } else {
+    ctx.lineTo(leftX[0], leftY[0]);
+  }
+  ctx.closePath();
+
+  const prevFill = ctx.fillStyle;
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.fill();
+  ctx.fillStyle = prevFill;
 }
 
 export function drawSmoothStroke(
@@ -931,7 +1009,7 @@ export function drawSmoothStroke(
     return;
   }
 
-  const baseStep = Math.max(3, Math.min(7, strokeWidth * 0.25));
+  const baseStep = Math.max(1.5, Math.min(4.2, strokeWidth * 0.16));
   const sampled = sampleSmoothCurve(points, baseStep);
   const cumDist: number[] = [0];
   let totalLen = 0;
@@ -1093,8 +1171,10 @@ export function drawSmoothStroke(
 
     const targetAngle = Math.PI / 4;
     strokeVariableWidth(ctx, sampled, (i) => {
-      const dx = sampled[i].x - sampled[i - 1].x;
-      const dy = sampled[i].y - sampled[i - 1].y;
+      const i0 = Math.max(0, i - 1);
+      const i1 = Math.min(sampled.length - 1, i + 1);
+      const dx = sampled[i1].x - sampled[i0].x;
+      const dy = sampled[i1].y - sampled[i0].y;
       const angle = Math.atan2(dy, dx);
       let nibFactor = 0.35 + 0.85 * Math.abs(Math.sin(angle - targetAngle));
       if (brushStyle === 'copperplate') {
@@ -3361,37 +3441,45 @@ export function drawSmoothStroke(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (brushStyle === 'mechanical') {
-    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 110, 1.15);
+    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 96, 1.24);
   }
-  if (!hasTaper && brushStyle !== 'ink' && brushStyle !== 'kaburapen' && brushStyle !== 'fudepen') {
-    const mult =
-      brushStyle === 'technicalpen'
-        ? 0.48
-        : brushStyle === 'marupen'
-        ? 0.42
-        : brushStyle === 'mechanical'
-        ? 0.65
-        : 1;
-    ctx.lineWidth = Math.max(0.9, strokeWidth * mult);
+  if (brushStyle === 'technicalpen' && !hasCustomWidths && taperStart >= 0.99 && taperEnd >= 0.99) {
+    ctx.lineWidth = Math.max(0.85, strokeWidth * 0.48);
     ctx.beginPath();
     ctx.moveTo(sampled[0].x, sampled[0].y);
-    for (let i = 1; i < sampled.length; i++) ctx.lineTo(sampled[i].x, sampled[i].y);
+    for (let i = 1; i < sampled.length - 1; i++) {
+      const mx = (sampled[i].x + sampled[i + 1].x) * 0.5;
+      const my = (sampled[i].y + sampled[i + 1].y) * 0.5;
+      ctx.quadraticCurveTo(sampled[i].x, sampled[i].y, mx, my);
+    }
+    ctx.lineTo(sampled[sampled.length - 1].x, sampled[sampled.length - 1].y);
     ctx.stroke();
   } else {
     strokeVariableWidth(ctx, sampled, (i) => {
       let w = getWidthAt(i);
-      if (brushStyle === 'mechanical') w = Math.max(0.9, w * 0.65);
-      else if (brushStyle === 'technicalpen') w = Math.max(0.9, strokeWidth * 0.48);
-      else if (brushStyle === 'marupen') w = Math.max(0.8, w * 0.44);
-      else if (brushStyle === 'kaburapen') {
-        w = Math.max(1, w * (0.78 + 0.16 * Math.sin((cumDist[i] / Math.max(1, totalLen)) * Math.PI)));
+      const t = cumDist[i] / Math.max(1, totalLen);
+      const iPrev = Math.max(0, i - 1);
+      const iNext = Math.min(sampled.length - 1, i + 1);
+      const dx = sampled[iNext].x - sampled[iPrev].x;
+      const dy = sampled[iNext].y - sampled[iPrev].y;
+      const segLen = Math.hypot(dx, dy) || 1;
+      if (brushStyle === 'mechanical') {
+        w = Math.max(0.85, w * 0.65);
+      } else if (brushStyle === 'technicalpen') {
+        w = Math.max(0.85, strokeWidth * 0.48 * (hasCustomWidths ? w / Math.max(1, strokeWidth) : 1));
+      } else if (brushStyle === 'marupen') {
+        w = Math.max(0.65, w * (0.4 + 0.14 * Math.sin(t * Math.PI)));
+      } else if (brushStyle === 'kaburapen') {
+        w = Math.max(0.9, w * (0.76 + 0.2 * Math.sin(t * Math.PI)));
+      } else if (brushStyle === 'gpen') {
+        w = Math.max(0.75, w * (0.86 + 0.22 * Math.sin(t * Math.PI)));
       } else if (brushStyle === 'ink') {
-        const swell = 1 + 0.14 * Math.sin((cumDist[i] / Math.max(1, totalLen)) * Math.PI);
+        const downBias = Math.abs(dy) / segLen;
+        const swell = 0.88 + 0.22 * Math.sin(t * Math.PI) + 0.14 * downBias;
         w *= swell;
       } else if (brushStyle === 'fudepen') {
-        const dy = Math.abs(sampled[i].y - sampled[i - 1].y);
-        const d = Math.hypot(sampled[i].x - sampled[i - 1].x, dy) || 1;
-        w *= 0.55 + 0.85 * (dy / d);
+        const downBias = Math.abs(dy) / segLen;
+        w *= 0.46 + 0.88 * Math.pow(downBias, 0.85) + 0.14 * Math.sin(t * Math.PI);
       }
       return w;
     });
@@ -3979,6 +4067,7 @@ export interface RenderOptions {
   showGrid: boolean;
   activeStroke?: {
     points: Point[];
+    pointWidths?: number[];
     color: string;
     width: number;
     opacity: number;
@@ -4032,6 +4121,7 @@ export interface RenderOptions {
   autoFillSession?: AutoFillSession | null;
   extraActiveStrokes?: {
     points: Point[];
+    pointWidths?: number[];
     color: string;
     width: number;
     opacity: number;
@@ -4322,6 +4412,7 @@ export function renderCompositeCanvas(
       x: 0,
       y: 0,
       points: opts.activeStroke.points,
+      pointWidths: opts.activeStroke.pointWidths,
       fill: 'transparent',
       stroke: opts.activeStroke.color,
       strokeWidth: opts.activeStroke.width,
@@ -4346,6 +4437,7 @@ export function renderCompositeCanvas(
           x: 0,
           y: 0,
           points: st.points,
+          pointWidths: st.pointWidths,
           fill: 'transparent',
           stroke: st.color,
           strokeWidth: st.width,

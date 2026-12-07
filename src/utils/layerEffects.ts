@@ -1108,6 +1108,14 @@ function boxBlurRgba(imgData: ImageData, radius: number): ImageData {
   return new ImageData(dst, w, h);
 }
 
+function gaussianBlurRgba(imgData: ImageData, radius: number): ImageData {
+  const r = Math.max(0.6, Math.min(28, radius));
+  const r1 = Math.max(1, Math.round(r * 0.44));
+  const r2 = Math.max(1, Math.round(r * 0.52));
+  const r3 = Math.max(1, Math.round(r * 0.58));
+  return boxBlurRgba(boxBlurRgba(boxBlurRgba(imgData, r1), r2), r3);
+}
+
 export function createEffectsSession(
   project: Project,
   frameIndex: number,
@@ -2013,6 +2021,7 @@ export function renderEffectsPreview(
 
     const img = baseCtx.getImageData(0, 0, w, h);
     const d = img.data;
+    const aa = Math.max(0.035, 1.15 / dotSize);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const idx = (y * w + x) * 4;
@@ -2025,15 +2034,16 @@ export function renderEffectsPreview(
         const gy = ((ry % dotSize) + dotSize) % dotSize / dotSize - 0.5;
         const dist = Math.hypot(gx, gy);
         const radius = Math.sqrt(1 - adjLum) * 0.56;
-        if (dist <= radius) {
-          d[idx] = Math.round(d[idx] * (1 - mix) + cr * mix);
-          d[idx + 1] = Math.round(d[idx + 1] * (1 - mix) + cg * mix);
-          d[idx + 2] = Math.round(d[idx + 2] * (1 - mix) + cb * mix);
-        } else {
-          d[idx] = Math.round(d[idx] * (1 - mix * 0.5) + 255 * (mix * 0.5));
-          d[idx + 1] = Math.round(d[idx + 1] * (1 - mix * 0.5) + 255 * (mix * 0.5));
-          d[idx + 2] = Math.round(d[idx + 2] * (1 - mix * 0.5) + 255 * (mix * 0.5));
-        }
+        const cov = Math.max(0, Math.min(1, (radius + aa - dist) / (2 * aa)));
+        const tr = d[idx] * (1 - mix * 0.5) + 255 * (mix * 0.5);
+        const tg = d[idx + 1] * (1 - mix * 0.5) + 255 * (mix * 0.5);
+        const tb = d[idx + 2] * (1 - mix * 0.5) + 255 * (mix * 0.5);
+        const dr = d[idx] * (1 - mix) + cr * mix;
+        const dg = d[idx + 1] * (1 - mix) + cg * mix;
+        const db = d[idx + 2] * (1 - mix) + cb * mix;
+        d[idx] = Math.round(tr * (1 - cov) + dr * cov);
+        d[idx + 1] = Math.round(tg * (1 - cov) + dg * cov);
+        d[idx + 2] = Math.round(tb * (1 - cov) + db * cov);
       }
     }
     baseCtx.putImageData(img, 0, 0);
@@ -2903,15 +2913,27 @@ export function renderEffectsPreview(
     outputCtx.restore();
   }
 
-  // 3. Outer Glow
+  // 3. Outer Glow (dual-tier atmospheric scatter + tight optical core)
   if (config.outerGlow.enabled) {
     const sil = makeTintedSilhouette(baseCanvas, config.outerGlow.color, 'sil_outer');
-    const passes = config.outerGlow.intensity > 0.85 ? 2 : 1;
+    const baseRad = Math.max(2, config.outerGlow.radius);
+    const inten = Math.max(0.05, config.outerGlow.intensity);
+    // Tier 1: Wide soft ambient bloom
+    outputCtx.save();
+    outputCtx.globalAlpha = Math.min(1, inten * 0.52);
+    outputCtx.shadowColor = config.outerGlow.color;
+    outputCtx.shadowBlur = baseRad * 1.45;
+    outputCtx.shadowOffsetX = 0;
+    outputCtx.shadowOffsetY = 0;
+    outputCtx.drawImage(sil, drawPad, drawPad);
+    outputCtx.restore();
+    // Tier 2: Crisp inner rim radiance
+    const passes = inten > 0.85 ? 2 : 1;
     for (let p = 0; p < passes; p++) {
       outputCtx.save();
-      outputCtx.globalAlpha = Math.min(1, config.outerGlow.intensity / passes);
+      outputCtx.globalAlpha = Math.min(1, (inten * 0.72) / passes);
       outputCtx.shadowColor = config.outerGlow.color;
-      outputCtx.shadowBlur = Math.max(2, config.outerGlow.radius);
+      outputCtx.shadowBlur = Math.max(1.5, baseRad * 0.55);
       outputCtx.shadowOffsetX = 0;
       outputCtx.shadowOffsetY = 0;
       outputCtx.drawImage(sil, drawPad, drawPad);
@@ -2919,12 +2941,12 @@ export function renderEffectsPreview(
     }
   }
 
-  // 4. Sticker Outline (Contorno)
+  // 4. Sticker Outline (Contorno suave de alta precisión)
   if (config.outline.enabled && config.outline.width > 0) {
     const sil = makeTintedSilhouette(baseCanvas, config.outline.color, 'sil_outline');
     const w = config.outline.width;
-    const rings = w > 10 ? [w * 0.5, w] : [w];
-    const steps = 20;
+    const rings = w > 14 ? [w * 0.34, w * 0.68, w] : w > 6 ? [w * 0.52, w] : [w];
+    const steps = Math.max(24, Math.min(48, Math.round(w * 3.4)));
     outputCtx.save();
     for (const rad of rings) {
       for (let i = 0; i < steps; i++) {
@@ -3014,7 +3036,7 @@ export function renderEffectsPreview(
       );
     }
 
-    // Bevel & Emboss 3D
+    // Bevel & Emboss 3D (Dual-step sculpted soft slope + crisp specular edge)
     if (config.bevelEmboss?.enabled && config.bevelEmboss.depth > 0) {
       const depth = config.bevelEmboss.depth;
       const angRad = (config.bevelEmboss.angle * Math.PI) / 180;
@@ -3037,8 +3059,10 @@ export function renderEffectsPreview(
         artCtx.restore();
       };
 
-      stampBevel('#ffffff', ox, oy, config.bevelEmboss.highlightOpacity);
-      stampBevel('#020617', -ox, -oy, config.bevelEmboss.shadowOpacity);
+      stampBevel('#ffffff', ox * 0.45, oy * 0.45, config.bevelEmboss.highlightOpacity * 0.55);
+      stampBevel('#ffffff', ox, oy, config.bevelEmboss.highlightOpacity * 0.72);
+      stampBevel('#020617', -ox * 0.45, -oy * 0.45, config.bevelEmboss.shadowOpacity * 0.55);
+      stampBevel('#020617', -ox, -oy, config.bevelEmboss.shadowOpacity * 0.72);
     }
 
     // Gradient Overlay
@@ -3070,32 +3094,37 @@ export function renderEffectsPreview(
       }
     }
 
-    // Soft Blur on artwork layer
+    // Optical 3-pass Gaussian Blur on artwork layer
     if (config.blur.enabled && config.blur.radius > 0) {
       const img = artCtx.getImageData(0, 0, pw, ph);
-      const blurred = boxBlurRgba(boxBlurRgba(img, config.blur.radius), config.blur.radius);
+      const blurred = gaussianBlurRgba(img, config.blur.radius);
       artCtx.putImageData(blurred, 0, 0);
     }
 
     outputCtx.drawImage(artWorkLayer, 0, 0);
   }
 
-  // 6. Bloom / Neón Luminance
+  // 6. Dual-Tier Optical Bloom / Neón Luminance
   if (config.bloom.enabled && config.bloom.intensity > 0) {
     const { canvas: bloomCanvas, ctx: bCtx } = getPooledCanvas('bloom', pw, ph, true);
     if (bCtx) {
       bCtx.drawImage(baseCanvas, drawPad, drawPad);
       const bImg = bCtx.getImageData(0, 0, pw, ph);
-      const blurred = boxBlurRgba(
-        boxBlurRgba(bImg, Math.max(2, config.bloom.radius)),
-        Math.max(2, config.bloom.radius)
-      );
-      bCtx.putImageData(blurred, 0, 0);
+      const wideBlur = gaussianBlurRgba(bImg, Math.max(2, config.bloom.radius));
+      bCtx.putImageData(wideBlur, 0, 0);
 
       outputCtx.save();
       outputCtx.globalCompositeOperation = 'lighter';
-      outputCtx.globalAlpha = Math.min(1, config.bloom.intensity);
+      outputCtx.globalAlpha = Math.min(1, config.bloom.intensity * 0.78);
       outputCtx.drawImage(bloomCanvas, 0, 0);
+
+      // Tight inner luminance core for crisp anime halation
+      if (config.bloom.radius >= 4) {
+        const tightBlur = gaussianBlurRgba(bImg, Math.max(1.5, config.bloom.radius * 0.36));
+        bCtx.putImageData(tightBlur, 0, 0);
+        outputCtx.globalAlpha = Math.min(1, config.bloom.intensity * 0.42);
+        outputCtx.drawImage(bloomCanvas, 0, 0);
+      }
       outputCtx.restore();
     }
   }

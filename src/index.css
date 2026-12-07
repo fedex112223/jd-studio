@@ -86,16 +86,166 @@ input[type="range"].studio-slider::-webkit-slider-thumb:hover {
   }
 }
 
+@keyframes studioLogoPulse {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(255, 255, 255, 0.28), 0 8px 24px rgba(0, 0, 0, 0.65);
+  }
+}
+
+@keyframes iconBrushSwing {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  35% { transform: rotate(-14deg) scale(1.1); }
+  70% { transform: rotate(8deg) scale(1.06); }
+}
+
+@keyframes iconSparkTwinkle {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  45% { transform: scale(1.18) rotate(12deg); }
+  75% { transform: scale(0.96) rotate(-6deg); }
+}
+
+@keyframes iconHomeHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-2.5px) scale(1.08); }
+}
+
+@keyframes iconFloatBreathe {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.5px); }
+}
+
 .studio-interactive {
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  position: relative;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.24s ease,
+    border-color 0.2s ease,
+    filter 0.2s ease;
 }
 
 .studio-interactive:hover {
-  transform: translateY(-1px) scale(1.03);
+  transform: translateY(-1.5px) scale(1.035);
+  box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 
 .studio-interactive:active {
-  transform: translateY(0) scale(0.95);
+  transform: translateY(0) scale(0.94);
+  transition-duration: 0.08s;
+}
+
+.studio-sheen-btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.22s ease,
+    box-shadow 0.26s ease,
+    border-color 0.22s ease;
+}
+
+.studio-sheen-btn::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -65%;
+  width: 48%;
+  background: linear-gradient(105deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
+  transform: skewX(-18deg) translateX(0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+}
+
+.studio-sheen-btn:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.72), 0 0 18px rgba(255, 255, 255, 0.14);
+}
+
+.studio-sheen-btn:hover::after {
+  opacity: 1;
+  transform: skewX(-18deg) translateX(430%);
+}
+
+.studio-sheen-btn:active {
+  transform: translateY(0) scale(0.96);
+}
+
+.studio-card-hover {
+  transition:
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease,
+    box-shadow 0.28s ease,
+    background-color 0.24s ease;
+}
+
+.studio-card-hover:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 34px -12px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.studio-logo-badge {
+  animation: studioLogoPulse 4.2s ease-in-out infinite;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.25s ease;
+}
+
+.studio-logo-badge:hover {
+  transform: scale(1.07) rotate(-2deg);
+  filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.42));
+}
+
+.icon-anim-gear,
+.icon-anim-play,
+.icon-anim-spark,
+.icon-anim-brush,
+.icon-anim-home,
+.icon-anim-plus,
+.icon-anim-undo,
+.icon-anim-redo {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.22s ease;
+}
+
+button:hover .icon-anim-gear,
+a:hover .icon-anim-gear {
+  transform: rotate(90deg) scale(1.08);
+}
+
+button:hover .icon-anim-plus {
+  transform: rotate(90deg) scale(1.12);
+}
+
+button:hover .icon-anim-play,
+a:hover .icon-anim-play {
+  transform: translateX(1.5px) scale(1.14);
+}
+
+button:hover .icon-anim-spark,
+a:hover .icon-anim-spark {
+  animation: iconSparkTwinkle 0.65s ease-in-out;
+}
+
+button:hover .icon-anim-brush,
+a:hover .icon-anim-brush {
+  animation: iconBrushSwing 0.55s ease-in-out;
+}
+
+button:hover .icon-anim-home {
+  animation: iconHomeHop 0.48s ease-in-out;
+}
+
+button:hover .icon-anim-undo {
+  transform: rotate(-22deg) scale(1.08);
+}
+
+button:hover .icon-anim-redo {
+  transform: rotate(22deg) scale(1.08);
+}
+
+.icon-anim-float {
+  animation: iconFloatBreathe 3.2s ease-in-out infinite;
 }
 
 .studio-modal-backdrop {
@@ -186,13 +336,63 @@ input[type="range"].studio-slider::-webkit-slider-thumb:hover {
   --glass-subtle-shadow: none;
 }
 
-[data-ui-glass="flat"] .studio-interactive {
+[data-ui-glass="flat"] .studio-interactive,
+[data-ui-glass="flat"] .studio-sheen-btn,
+[data-ui-glass="flat"] .studio-card-hover {
   transition: background-color 0.1s ease, color 0.1s ease, border-color 0.1s ease;
+  animation: none !important;
 }
 
 [data-ui-glass="flat"] .studio-interactive:hover,
-[data-ui-glass="flat"] .studio-interactive:active {
-  transform: none;
+[data-ui-glass="flat"] .studio-interactive:active,
+[data-ui-glass="flat"] .studio-sheen-btn:hover,
+[data-ui-glass="flat"] .studio-sheen-btn:active,
+[data-ui-glass="flat"] .studio-card-hover:hover,
+[data-ui-glass="flat"] .studio-logo-badge:hover {
+  transform: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+[data-ui-glass="flat"] .studio-sheen-btn::after,
+[data-ui-glass="flat"] .studio-logo-badge,
+[data-ui-glass="flat"] .icon-anim-float {
+  animation: none !important;
+}
+
+[data-ui-glass="flat"] .studio-sheen-btn::after {
+  display: none;
+}
+
+[data-ui-glass="flat"] button:hover .icon-anim-gear,
+[data-ui-glass="flat"] a:hover .icon-anim-gear,
+[data-ui-glass="flat"] button:hover .icon-anim-plus,
+[data-ui-glass="flat"] button:hover .icon-anim-play,
+[data-ui-glass="flat"] a:hover .icon-anim-play,
+[data-ui-glass="flat"] button:hover .icon-anim-spark,
+[data-ui-glass="flat"] a:hover .icon-anim-spark,
+[data-ui-glass="flat"] button:hover .icon-anim-brush,
+[data-ui-glass="flat"] a:hover .icon-anim-brush,
+[data-ui-glass="flat"] button:hover .icon-anim-home,
+[data-ui-glass="flat"] button:hover .icon-anim-undo,
+[data-ui-glass="flat"] button:hover .icon-anim-redo {
+  transform: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-logo-badge,
+  .icon-anim-float,
+  button:hover .icon-anim-spark,
+  button:hover .icon-anim-brush,
+  button:hover .icon-anim-home {
+    animation: none !important;
+  }
+  .studio-interactive:hover,
+  .studio-sheen-btn:hover,
+  .studio-card-hover:hover {
+    transform: none !important;
+  }
 }
 
 [data-ui-glass="flat"] .studio-matte-ui .bg-neutral-800,
@@ -223,6 +423,7 @@ input[type="range"].studio-slider::-webkit-slider-thumb:hover {
 [data-ui-glass="flat"] svg.lucide {
   filter: grayscale(1);
 }
+
 
 .frosted-matte {
   background-color: var(--glass-bg) !important;

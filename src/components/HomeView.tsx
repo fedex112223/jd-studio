@@ -98,7 +98,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           !Array.isArray(parsed.layers) ||
           !Array.isArray(parsed.frames)
         ) {
-          setImportError('Archivo .json inválido para proyecto JDstudio.');
+          setImportError('Archivo .json inválido para proyecto JD studio.');
           return;
         }
         onImportProject(parsed as Project);
@@ -188,16 +188,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* Clean Single-Row Top Bar */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3.5 sm:px-6 md:px-10 py-3 border-b border-white/15 frosted-matte">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
-          <div className="w-10 h-8 sm:w-12 sm:h-9 rounded-xl bg-black border border-neutral-700/80 overflow-hidden flex items-center justify-center shadow-lg shadow-black/40 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shrink-0 studio-logo-badge">
             <img
-              src="/assets/aistudio/file_00000000cf24820e855ae2ee6e812cd9_d0b840f9.png"
-              alt="JDstudio logo"
-              className="w-full h-full object-cover scale-150"
+              src="/assets/aistudio/file_00000000413c820ebe8647528293cd78_6446a333.png"
+              alt="JD studio logo"
+              className="w-full h-full object-contain"
             />
           </div>
           <span className="text-base sm:text-lg font-bold tracking-tight text-neutral-100 whitespace-nowrap">
-            JDstudio
+            JD studio
           </span>
         </div>
 
@@ -205,17 +205,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => setGlassMenuOpen(true)}
-            className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl transition-all flex items-center justify-center shrink-0 studio-interactive"
+            className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
             title="Estilo de vidrio de la interfaz (UI)"
           >
-            <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-neutral-200" />
+            <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-neutral-200 icon-anim-gear" />
           </button>
 
           <label
-            className="h-10 sm:h-11 px-3 sm:px-3.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shrink-0 studio-interactive"
+            className="h-10 sm:h-11 px-3 sm:px-3.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shrink-0 studio-interactive"
             title="Importar respaldo de proyecto (.json)"
           >
-            <Upload className="w-4 h-4 text-neutral-300" />
+            <Upload className="w-4 h-4 text-neutral-300 icon-anim-home" />
             <span className="hidden sm:inline">Importar .json</span>
             <input
               type="file"
@@ -230,9 +230,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </label>
           <button
             onClick={() => setCreatorOpen(true)}
-            className="h-10 sm:h-11 px-3 sm:px-4 bg-neutral-200 hover:bg-white active:scale-[0.98] text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 studio-interactive"
+            className="h-10 sm:h-11 px-3 sm:px-4 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 studio-sheen-btn"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 icon-anim-plus" />
             <span>Nuevo Lienzo</span>
           </button>
         </div>
@@ -262,21 +262,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
               href="#como-usar-guia"
               className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-neutral-300 hover:text-white transition-colors pt-1"
             >
-              <Settings className="w-4 h-4 text-neutral-300" aria-hidden="true" />
+              <Settings className="w-4 h-4 text-neutral-300 icon-anim-gear" aria-hidden="true" />
               Cómo usar herramientas y efectos
             </a>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
             <button
               onClick={() => {
                 setProjectMode('animation');
                 setProjectName('Nueva Animación');
                 setCreatorOpen(true);
               }}
-              className="flex-1 md:flex-initial px-5 py-3.5 bg-neutral-200 hover:bg-white active:scale-[0.98] text-neutral-950 text-sm font-semibold rounded-2xl transition-all flex items-center justify-center gap-2 min-h-[48px] shadow-lg shadow-black/30 whitespace-nowrap"
+              className="w-full sm:w-auto flex-1 px-5 py-3.5 bg-neutral-200 hover:bg-white text-neutral-950 text-sm font-semibold rounded-2xl flex items-center justify-center gap-2 min-h-[48px] shadow-lg shadow-black/30 whitespace-nowrap studio-sheen-btn"
             >
-              <Film className="w-4 h-4" />
+              <Film className="w-4 h-4 icon-anim-play" />
               Nueva Animación
             </button>
             <button
@@ -285,9 +285,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 setProjectName('Nuevo Dibujo');
                 setCreatorOpen(true);
               }}
-              className="flex-1 md:flex-initial px-5 py-3.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 active:scale-[0.98] text-neutral-100 text-sm font-semibold rounded-2xl transition-all flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap"
+              className="w-full sm:w-auto flex-1 px-5 py-3.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-sm font-semibold rounded-2xl flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap studio-interactive"
             >
-              <Pencil className="w-4 h-4 text-neutral-300" />
+              <Pencil className="w-4 h-4 text-neutral-300 icon-anim-brush" />
               Modo Solo Dibujo
             </button>
           </div>
@@ -309,7 +309,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   setProjectName(preset.name);
                   setCreatorOpen(true);
                 }}
-                className="bg-neutral-900 hover:bg-neutral-800/90 border border-neutral-800 hover:border-neutral-600 rounded-2xl p-4 text-left transition-all flex flex-col justify-between gap-3 min-h-[112px] active:scale-[0.98]"
+                className="bg-neutral-900 hover:bg-neutral-800/90 border border-neutral-800 hover:border-neutral-600 rounded-2xl p-4 text-left flex flex-col justify-between gap-3 min-h-[112px] studio-card-hover studio-interactive"
               >
                 <div className="flex items-center justify-between w-full">
                   <span className="text-xs font-mono text-neutral-300 font-medium">{preset.aspectLabel}</span>
@@ -345,10 +345,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {/* Primary Discord Main Server Invite Card */}
-            <div className="lg:col-span-6 relative overflow-hidden bg-gradient-to-br from-neutral-800/70 via-neutral-900 to-neutral-900 border border-neutral-700 rounded-2xl p-5 md:p-6 flex flex-col justify-between gap-5 shadow-lg shadow-black/20">
+            <div className="lg:col-span-6 relative overflow-hidden bg-gradient-to-br from-neutral-800/70 via-neutral-900 to-neutral-900 border border-neutral-700 rounded-2xl p-5 md:p-6 flex flex-col justify-between gap-5 shadow-lg shadow-black/20 studio-card-hover">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex items-start gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-neutral-800 border border-neutral-600 text-neutral-200 flex items-center justify-center shrink-0">
+                  <div className="w-12 h-12 rounded-2xl bg-neutral-800 border border-neutral-600 text-neutral-200 flex items-center justify-center shrink-0 icon-anim-float">
                     <svg
                       viewBox="0 0 24 24"
                       fill="currentColor"
@@ -378,15 +378,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   href={DISCORD_INVITE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex-1 sm:flex-initial px-4 py-2.5 bg-neutral-200 hover:bg-white active:scale-[0.98] text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl transition-all flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap"
+                  className="flex-1 sm:flex-initial px-4 py-2.5 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap studio-sheen-btn"
                 >
                   Unirse al Discord
-                  <ExternalLink className="w-4 h-4" />
+                  <ExternalLink className="w-4 h-4 icon-anim-play" />
                 </a>
                 <button
                   type="button"
                   onClick={handleCopyDiscordInvite}
-                  className="px-3.5 py-2.5 bg-neutral-800/90 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-medium rounded-xl transition-colors flex items-center gap-2 min-h-[44px]"
+                  className="px-3.5 py-2.5 bg-neutral-800/90 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-medium rounded-xl flex items-center gap-2 min-h-[44px] studio-interactive"
                   title="Copiar enlace de invitación"
                 >
                   {copiedInvite ? (
@@ -405,9 +405,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
 
             {/* Suggestion Card 2: Feedback & Animation Challenges */}
-            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all">
+            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
               <div className="space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
                   <Users className="w-5 h-5" />
                 </div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
@@ -422,18 +422,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 href={DISCORD_INVITE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 min-h-[42px]"
+                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[42px] studio-interactive"
               >
                 Compartir en el Servidor
-                <ExternalLink className="w-3.5 h-3.5 text-neutral-300" />
+                <ExternalLink className="w-3.5 h-3.5 text-neutral-300 icon-anim-play" />
               </a>
             </div>
 
             {/* Suggestion Card 3: Pro Animation Styles & 3D References */}
-            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all">
+            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
               <div className="space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center">
-                  <Sparkles className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
+                  <Sparkles className="w-5 h-5 icon-anim-spark" />
                 </div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                   Sugerencia · Estudio Pro
@@ -456,9 +456,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   setSelectedPresetId('custom');
                   setCreatorOpen(true);
                 }}
-                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-600 text-neutral-100 text-xs font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 min-h-[42px]"
+                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-600 text-neutral-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[42px] studio-interactive"
               >
-                <Layers className="w-3.5 h-3.5 text-neutral-300" />
+                <Layers className="w-3.5 h-3.5 text-neutral-300 icon-anim-spark" />
                 Crear Escena Pro
               </button>
             </div>
@@ -487,7 +487,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {projects.map((proj) => (
                 <div
                   key={proj.id}
-                  className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden flex flex-col hover:border-neutral-600 transition-all"
+                  className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden flex flex-col hover:border-neutral-600 studio-card-hover"
                 >
                   <button
                     onClick={() => onOpenProject(proj.id)}
@@ -497,7 +497,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       <img
                         src={thumbnails[proj.id]}
                         alt={proj.name}
-                        className="max-h-full max-w-full rounded-lg shadow-md border border-neutral-700/50 object-contain group-hover:scale-[1.02] transition-transform"
+                        className="max-h-full max-w-full rounded-lg shadow-md border border-neutral-700/50 object-contain group-hover:scale-[1.03] transition-transform duration-300"
                       />
                     ) : (
                       <div className="w-28 h-20 bg-white rounded-lg" />
@@ -520,14 +520,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         onClick={() => onOpenProject(proj.id)}
-                        className="p-2.5 bg-neutral-800 hover:bg-neutral-200 text-neutral-200 hover:text-neutral-950 rounded-xl transition-colors min-h-[42px] min-w-[42px] flex items-center justify-center"
+                        className="p-2.5 bg-neutral-800 hover:bg-neutral-200 text-neutral-200 hover:text-neutral-950 rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
                         title="Abrir estudio"
                       >
-                        <Play className="w-4 h-4" />
+                        <Play className="w-4 h-4 icon-anim-play" />
                       </button>
                       <button
                         onClick={() => onDuplicateProject(proj.id)}
-                        className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white rounded-xl transition-colors min-h-[42px] min-w-[42px] flex items-center justify-center"
+                        className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
                         title="Duplicar proyecto"
                       >
                         <CopyPlus className="w-4 h-4" />
@@ -535,7 +535,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       {projects.length > 1 && (
                         <button
                           onClick={() => onDeleteProject(proj.id)}
-                          className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-xl transition-colors min-h-[42px] min-w-[42px] flex items-center justify-center"
+                          className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
                           title="Eliminar proyecto"
                         >
                           <Trash2 className="w-4 h-4" />
