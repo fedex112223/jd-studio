@@ -225,7 +225,6 @@ interface GearMenuModalProps {
   onInsertAutoBreakdown?: () => void;
   onDuplicateFrameToEnd?: () => void;
   onOpenNovelMechanics?: () => void;
-  onOpenQuantumHyper?: () => void;
 }
 
 type ModalTab =
@@ -375,7 +374,6 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onInsertAutoBreakdown,
   onDuplicateFrameToEnd,
   onOpenNovelMechanics,
-  onOpenQuantumHyper,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [glassMode, setGlassMode] = useUiGlassMode();
@@ -836,36 +834,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               )}
 
-              {onOpenQuantumHyper && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenQuantumHyper();
-                  }}
-                  className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 hover:from-sky-400 hover:to-purple-500 text-white flex items-center justify-between gap-3 shadow-xl shadow-purple-500/20 min-h-[56px] studio-interactive studio-sheen-btn"
-                >
-                  <div className="flex items-center gap-3 min-w-0 text-left">
-                    <div className="w-9 h-9 rounded-xl bg-neutral-950/80 text-sky-300 border border-sky-400/40 flex items-center justify-center shrink-0">
-                      <Sparkles className="w-4 h-4 icon-anim-spark" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <div className="text-xs sm:text-sm font-bold truncate">JD Quantum Hyper-Studio™</div>
-                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-black/40 border border-white/20 text-sky-200">
-                          JD 2 : 1 TB
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-sky-100/85 truncate">
-                        Interpolación Cuántica · Hologramas 4D · IA Emocional · Enjambres
-                      </div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-bold shrink-0 px-3 py-1.5 rounded-xl bg-neutral-950 text-white border border-white/20">
-                    Abrir Mega
-                  </span>
-                </button>
-              )}
+
 
               {/* Search Tools */}
               <div className="relative">
