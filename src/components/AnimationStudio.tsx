@@ -380,6 +380,7 @@ import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
 import { NodeViewOverlay } from './NodeViewOverlay';
 import { NovelMechanicsModal } from './NovelMechanicsModal';
+import { QuantumHyperStudioModal } from './QuantumHyperStudioModal';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
 import {
   applyNovelMechanic,
@@ -652,6 +653,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [materialsOpen, setMaterialsOpen] = useState<boolean>(false);
   const [studio3DOpen, setStudio3DOpen] = useState<boolean>(false);
   const [novelMechanicsOpen, setNovelMechanicsOpen] = useState<boolean>(false);
+  const [quantumHyperOpen, setQuantumHyperOpen] = useState<boolean>(false);
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [toast, setToast] = useState<string>('');
   const [bitmapTick, setBitmapTick] = useState<number>(0);
@@ -18490,6 +18492,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onInsertAutoBreakdown={handleInsertAutoBreakdownFrame}
         onDuplicateFrameToEnd={handleDuplicateFrameToEnd}
         onOpenNovelMechanics={() => setNovelMechanicsOpen(true)}
+        onOpenQuantumHyper={() => setQuantumHyperOpen(true)}
       />
 
       {/* 30 NOVEL ANIMATION MECHANICS MODAL */}
@@ -18504,6 +18507,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         isDrawingOnly={isDrawingOnly}
         defaultColor={brushColor}
         onApplyMechanic={handleApplyNovelMechanic}
+      />
+
+      {/* QUANTUM HYPER-STUDIO MODAL (JD 2 : 1 TOON BOOM) */}
+      <QuantumHyperStudioModal
+        open={quantumHyperOpen}
+        onClose={() => setQuantumHyperOpen(false)}
+        onApplyQuantumFeature={(featId, intensity) => {
+          setToast(`¡Motor cuántico ${featId} aplicado con intensidad ${intensity}x!`);
+          setTimeout(() => setToast(''), 3500);
+        }}
       />
 
       {/* NODE VIEW COMPOSITOR OVERLAY */}

@@ -225,11 +225,13 @@ interface GearMenuModalProps {
   onInsertAutoBreakdown?: () => void;
   onDuplicateFrameToEnd?: () => void;
   onOpenNovelMechanics?: () => void;
+  onOpenQuantumHyper?: () => void;
 }
 
 type ModalTab =
   | 'herramientas'
   | 'pinceles'
+  | 'efectos'
   | 'interfaz'
   | 'vista'
   | 'capas'
@@ -373,6 +375,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onInsertAutoBreakdown,
   onDuplicateFrameToEnd,
   onOpenNovelMechanics,
+  onOpenQuantumHyper,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [glassMode, setGlassMode] = useUiGlassMode();
@@ -380,6 +383,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
   const [brushCategory, setBrushCategory] = useState<'Todas' | BrushCategory>('Todas');
   const [brushQuery, setBrushQuery] = useState<string>('');
+  const [toolQuery, setToolQuery] = useState<string>('');
+  const [effectQuery, setEffectQuery] = useState<string>('');
   const [importNewLayer, setImportNewLayer] = useState(true);
   const [importOpacity, setImportOpacity] = useState(0.85);
   const [importScale, setImportScale] = useState(1);
@@ -772,6 +777,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           {[
             { id: 'herramientas', label: 'Herramientas' },
             { id: 'pinceles', label: `${BRUSH_PRESETS.length} Pinceles` },
+            { id: 'efectos', label: 'Efectos' },
             { id: 'interfaz', label: 'Interfaz Libre' },
             { id: 'vista', label: 'Vista' },
             { id: 'capas', label: `Capas (${project.layers.length})` },
@@ -830,13 +836,70 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               )}
 
+              {onOpenQuantumHyper && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenQuantumHyper();
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 hover:from-sky-400 hover:to-purple-500 text-white flex items-center justify-between gap-3 shadow-xl shadow-purple-500/20 min-h-[56px] studio-interactive studio-sheen-btn"
+                >
+                  <div className="flex items-center gap-3 min-w-0 text-left">
+                    <div className="w-9 h-9 rounded-xl bg-neutral-950/80 text-sky-300 border border-sky-400/40 flex items-center justify-center shrink-0">
+                      <Sparkles className="w-4 h-4 icon-anim-spark" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <div className="text-xs sm:text-sm font-bold truncate">JD Quantum Hyper-Studio™</div>
+                        <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-black/40 border border-white/20 text-sky-200">
+                          JD 2 : 1 TB
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-sky-100/85 truncate">
+                        Interpolación Cuántica · Hologramas 4D · IA Emocional · Enjambres
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold shrink-0 px-3 py-1.5 rounded-xl bg-neutral-950 text-white border border-white/20">
+                    Abrir Mega
+                  </span>
+                </button>
+              )}
+
+              {/* Search Tools */}
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={toolQuery}
+                  onChange={(e) => setToolQuery(e.target.value)}
+                  placeholder="Buscar herramienta (pincel, goma, lazo, nodos, simetría)..."
+                  className="w-full pl-8 pr-8 py-2 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
+                />
+                {toolQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setToolQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
               {/* Drawing & Selection & Bone Puppet Grid */}
               <div>
                 <label className="block text-xs font-semibold text-neutral-300 mb-2">
-                  Herramienta activa
+                  Herramienta activa {toolQuery && `(${toolItems.filter(i => i.label.toLowerCase().includes(toolQuery.toLowerCase())).length})`}
                 </label>
                 <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                  {toolItems.map((item) => {
+                  {toolItems
+                    .filter((item) => {
+                      const q = toolQuery.trim().toLowerCase();
+                      return !q || item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q);
+                    })
+                    .map((item) => {
                     const Icon = item.icon;
                     const active = selectedTool === item.id;
                     return (
@@ -1380,6 +1443,117 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     className="w-full studio-slider"
                   />
                 </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'efectos' && (
+            <div className="space-y-5">
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-neutral-900 text-white flex items-center justify-center border border-white/10">
+                      <Sparkles className="w-4 h-4 text-neutral-200 icon-anim-spark" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-white">Efectos y Filtros del Estudio</div>
+                      <div className="text-[10px] text-neutral-400">Brillo, grano, trama, desenfoque y shaders de capa</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Search Effects */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={effectQuery}
+                    onChange={(e) => setEffectQuery(e.target.value)}
+                    placeholder="Buscar efecto (glow, bloom, halftone, grano, viñeta, sepia)..."
+                    className="w-full pl-8 pr-8 py-2 bg-neutral-900 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
+                  />
+                  {effectQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setEffectQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {(() => {
+                  const effectToolIds = [
+                    'effects',
+                    'node-fx-pack',
+                    'canvas-soft-glow',
+                    'canvas-film-grain',
+                    'canvas-vignette-frame',
+                    'canvas-sepia-tone',
+                    'canvas-invert-colors',
+                    'canvas-sharpen-edges',
+                    'canvas-posterize-tones',
+                    'canvas-gradient-map',
+                    'canvas-fill-pattern',
+                    'halftone-shader',
+                    'speedlines',
+                    'cel-shade',
+                    'color-adjust',
+                    'smudge',
+                    'liquify',
+                    'pixel',
+                    'scatter',
+                    'canvas-auto-contrast',
+                    'canvas-desaturate-art',
+                    'canvas-normalize-layer',
+                    'canvas-trim-alpha',
+                    'chroma-key',
+                    'auto-rim-outline',
+                    'palette-recolor',
+                    'motion-smear',
+                    'camera-shake-fx',
+                    'auto-shadow-drop',
+                  ];
+                  const q = effectQuery.trim().toLowerCase();
+                  const list = toolItems.filter(
+                    (item) =>
+                      effectToolIds.includes(item.id) &&
+                      (!q || item.label.toLowerCase().includes(q) || item.id.toLowerCase().includes(q))
+                  );
+                  if (list.length === 0) {
+                    return (
+                      <p className="text-xs text-neutral-400 py-6 text-center">
+                        No hay efectos que coincidan con "{effectQuery}".
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 max-h-[360px] overflow-y-auto pr-1">
+                      {list.map((item) => {
+                        const Icon = item.icon;
+                        const active = selectedTool === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              onSelectTool(item.id);
+                              onClose();
+                            }}
+                            className={`p-3 rounded-xl border flex flex-col items-center justify-center gap-1.5 text-center min-h-[72px] studio-interactive studio-card-hover ${
+                              active
+                                ? 'bg-neutral-700 border-neutral-400 text-white shadow-md'
+                                : 'bg-neutral-900 border-neutral-800 text-neutral-300 hover:border-neutral-700'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4 icon-anim-spark" />
+                            <span className="text-[11px] font-semibold truncate max-w-full">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           )}
