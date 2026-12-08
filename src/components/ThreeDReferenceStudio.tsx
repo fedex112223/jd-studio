@@ -1090,9 +1090,9 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
 
         {/* Subtle status / error / loading banners */}
         {(loadingMsg || errorMsg || statusMsg) && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 max-w-[90%] pointer-events-none">
+          <div className="absolute top-3 inset-x-3 z-20 flex justify-center pointer-events-none">
             <div
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xl border ${
+              className={`max-w-full px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xl border ${
                 errorMsg
                   ? 'bg-neutral-800/95 border-neutral-500/60 text-neutral-200'
                   : 'bg-neutral-900/95 border-neutral-500/50 text-neutral-200'

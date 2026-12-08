@@ -590,8 +590,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [toolDockOffset, setToolDockOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [toolDockHidden, setToolDockHidden] = useState<boolean>(false);
   const [popoverOffset, setPopoverOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const toolDockInnerRef = useRef<HTMLDivElement | null>(null);
   const dockDragCleanupRef = useRef<(() => void) | null>(null);
   const popoverDragCleanupRef = useRef<(() => void) | null>(null);
+
+  const getToolDockBounds = () => {
+    const containerW = viewportRef.current?.clientWidth || screen.width;
+    const containerH =
+      viewportRef.current?.clientHeight ||
+      Math.max(200, screen.visualHeight - screen.headerHeight - screen.footerHeight);
+    const innerRect = toolDockInnerRef.current?.getBoundingClientRect();
+    const contentW = innerRect?.width || Math.min(340, containerW - 16);
+    const contentH = innerRect?.height || 80;
+    const maxX = Math.max(0, Math.floor((containerW - 16 - contentW) / 2));
+    const baseTop = screen.isLandscapeMobile ? 6 : 10;
+    const maxY = Math.max(0, Math.floor(containerH - baseTop - contentH - 8));
+    return { maxX, maxY };
+  };
 
   useEffect(() => {
     if (openPopover === 'none') {
@@ -616,11 +631,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const origX = toolDockOffset.x;
     const origY = toolDockOffset.y;
     const onMove = (me: PointerEvent) => {
-      const maxX = Math.max(24, screen.width / 2 - 72);
-      const maxY = Math.max(64, screen.visualHeight - screen.headerHeight - screen.footerHeight - 72);
+      const { maxX, maxY } = getToolDockBounds();
       setToolDockOffset({
         x: Math.max(-maxX, Math.min(maxX, origX + (me.clientX - startX))),
-        y: Math.max(-4, Math.min(maxY, origY + (me.clientY - startY))),
+        y: Math.max(0, Math.min(maxY, origY + (me.clientY - startY))),
       });
     };
     const onUp = () => {
@@ -1531,8 +1545,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const maxGearX = Math.max(12, screen.width - 68);
     const maxBtnY = Math.max(minY, screen.visualHeight - screen.footerHeight - 66);
     const maxBtnX = Math.max(10, screen.width - 60);
-    const maxDockX = Math.max(24, screen.width / 2 - 72);
-    const maxDockY = Math.max(64, screen.visualHeight - screen.headerHeight - screen.footerHeight - 72);
+    const { maxX: maxDockX, maxY: maxDockY } = getToolDockBounds();
 
     setGearPos((pos) => ({
       x: Math.max(12, Math.min(maxGearX, pos.x)),
@@ -1547,7 +1560,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     );
     setToolDockOffset((off) => ({
       x: Math.max(-maxDockX, Math.min(maxDockX, off.x)),
-      y: Math.max(-4, Math.min(maxDockY, off.y)),
+      y: Math.max(0, Math.min(maxDockY, off.y)),
     }));
     setReferenceWindow((rw) => {
       const safeW = Math.min(rw.width, Math.max(140, screen.width - 24));
@@ -1560,7 +1573,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         y: Math.max(8, Math.min(Math.max(8, screen.visualHeight - safeH - 80), rw.y)),
       };
     });
-  }, [screen.width, screen.visualHeight, screen.headerHeight, screen.footerHeight, screen.orientation]);
+  }, [
+    screen.width,
+    screen.visualHeight,
+    screen.headerHeight,
+    screen.footerHeight,
+    screen.orientation,
+    selectedTool,
+    floatingPasteId,
+    toolDockHidden,
+  ]);
 
   useEffect(() => {
     if (!project.audio?.dataUrl) {
@@ -11430,45 +11452,60 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {/* MOVABLE, HIDEABLE & TOUCH-SCROLLABLE TOOL DOCK FOR ALL ACTIVE TOOLBARS */}
         <div
           style={{
-            left: `calc(50% + ${toolDockOffset.x}px)`,
-            top: `${Math.max(6, (screen.isLandscapeMobile ? 6 : 10) + toolDockOffset.y)}px`,
-            transform: 'translateX(-50%)',
-            maxWidth: 'calc(100% - 16px)',
+            top: `${screen.isLandscapeMobile ? 6 : 10}px`,
           }}
-          className="absolute z-30 hidden has-[>.tool-bar-slot:not(:empty)]:flex flex-col items-center pointer-events-none"
+          className="absolute inset-x-2 z-30 hidden has-[.tool-bar-slot:not(:empty)]:flex flex-col items-center pointer-events-none"
         >
           <div
-            onPointerDown={handleToolDockDragStart}
-            onWheel={(e) => e.stopPropagation()}
-            style={{ touchAction: 'none' }}
-            className="pointer-events-auto frosted-matte border border-white/20 rounded-full px-2.5 py-1 mb-1.5 flex items-center gap-2 text-[11px] text-white shadow-xl cursor-grab active:cursor-grabbing select-none"
+            ref={toolDockInnerRef}
+            style={{
+              transform: `translate3d(${toolDockOffset.x}px, ${toolDockOffset.y}px, 0)`,
+            }}
+            className="w-full flex flex-col items-center pointer-events-none"
           >
-            <GripHorizontal className="w-3.5 h-3.5 text-neutral-200 shrink-0" />
-            <span className="text-[10px] font-medium text-neutral-200 hidden xs:inline">
-              Mover panel
-            </span>
-            <button
-              type="button"
-              onClick={() => setToolDockHidden((h) => !h)}
-              className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10px] font-semibold flex items-center gap-1 studio-interactive"
-              title={toolDockHidden ? 'Mostrar barra de herramientas' : 'Ocultar para ver más lienzo'}
+            <div
+              onPointerDown={handleToolDockDragStart}
+              onDoubleClick={() => setToolDockOffset({ x: 0, y: 0 })}
+              onWheel={(e) => e.stopPropagation()}
+              style={{ touchAction: 'none' }}
+              className="pointer-events-auto frosted-matte border border-white/20 rounded-full px-2.5 py-1 mb-1.5 flex items-center gap-2 text-[11px] text-white shadow-xl cursor-grab active:cursor-grabbing select-none"
             >
-              {toolDockHidden ? (
-                <>
-                  <Eye className="w-3 h-3" /> Mostrar
-                </>
-              ) : (
-                <>
-                  <EyeOff className="w-3 h-3" /> Ocultar
-                </>
+              <GripHorizontal className="w-3.5 h-3.5 text-neutral-200 shrink-0" />
+              <span className="text-[10px] font-medium text-neutral-200 hidden xs:inline">
+                Mover panel
+              </span>
+              {(Math.abs(toolDockOffset.x) > 4 || Math.abs(toolDockOffset.y) > 4) && (
+                <button
+                  type="button"
+                  onClick={() => setToolDockOffset({ x: 0, y: 0 })}
+                  className="px-1.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10px] font-semibold studio-interactive"
+                  title="Centrar panel arriba"
+                >
+                  Centrar
+                </button>
               )}
-            </button>
-          </div>
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            onWheel={(e) => e.stopPropagation()}
-            className={toolDockHidden ? 'tool-bar-slot hidden' : 'tool-bar-slot'}
-          >
+              <button
+                type="button"
+                onClick={() => setToolDockHidden((h) => !h)}
+                className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10px] font-semibold flex items-center gap-1 studio-interactive"
+                title={toolDockHidden ? 'Mostrar barra de herramientas' : 'Ocultar para ver más lienzo'}
+              >
+                {toolDockHidden ? (
+                  <>
+                    <Eye className="w-3 h-3" /> Mostrar
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="w-3 h-3" /> Ocultar
+                  </>
+                )}
+              </button>
+            </div>
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+              className={toolDockHidden ? 'tool-bar-slot hidden' : 'tool-bar-slot'}
+            >
         {/* BONE PUPPET / BONE DEFORMER FLOATING CONTROL BAR */}
         {(selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying && (() => {
           const anchoredIds = getEffectiveAnchoredLayerIds();
@@ -17887,6 +17924,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           );
         })()}
           </div>
+          </div>
         </div>
 
         {/* RIGHT-SIDE COLLAPSIBLE ANCHOR PANEL (hidden in Fullscreen) */}
@@ -18047,8 +18085,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
         {/* Toast Feedback */}
         {toast && (
-          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-neutral-900/95 border border-neutral-700 text-white text-xs font-medium px-4 py-2 rounded-xl shadow-xl pointer-events-none z-30">
-            {toast}
+          <div className="absolute bottom-3 inset-x-3 flex justify-center pointer-events-none z-30">
+            <div className="bg-neutral-900/95 border border-neutral-700 text-white text-xs font-medium px-4 py-2 rounded-xl shadow-xl max-w-full truncate">
+              {toast}
+            </div>
           </div>
         )}
       </div>

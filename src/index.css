@@ -520,23 +520,26 @@ button:hover .icon-anim-redo {
 
 /* Touch-scrollable & centered layout inside the movable tool dock */
 .tool-bar-slot {
-  pointer-events: auto;
+  pointer-events: none;
+  width: 100%;
   display: flex;
   justify-content: center;
-  max-width: min(94vw, calc(var(--app-vw, 100vw) - 16px));
 }
 
 .tool-bar-slot > div {
+  pointer-events: auto;
   position: relative !important;
   top: auto !important;
   right: auto !important;
   bottom: auto !important;
   left: auto !important;
+  --tw-translate-x: 0px !important;
+  --tw-translate-y: 0px !important;
+  translate: 0px 0px !important;
   transform: none !important;
-  translate: none !important;
-  margin: 0 !important;
-  width: max-content !important;
-  max-width: min(94vw, calc(var(--app-vw, 100vw) - 16px)) !important;
+  margin: 0 auto !important;
+  width: fit-content !important;
+  max-width: 100% !important;
   max-height: min(42dvh, calc(var(--app-vh, 100dvh) * 0.4));
   overflow-x: auto;
   overflow-y: auto;

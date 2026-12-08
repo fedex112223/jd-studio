@@ -142,7 +142,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   const dragCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const maxX = Math.max(24, screen.width / 2 - 80);
+    const panelW = Math.min(576, Math.max(240, screen.width - 16));
+    const maxX = Math.max(0, Math.floor((screen.width - 16 - panelW) / 2));
     const minY = -(screen.visualHeight - 130);
     setDragOffset((prev) => ({
       x: Math.max(-maxX, Math.min(maxX, prev.x)),
@@ -168,7 +169,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     const onMove = (me: PointerEvent) => {
       const dx = origX + (me.clientX - startX);
       const dy = origY + (me.clientY - startY);
-      const maxX = Math.max(24, screen.width / 2 - 80);
+      const panelW = Math.min(576, Math.max(240, screen.width - 16));
+      const maxX = Math.max(0, Math.floor((screen.width - 16 - panelW) / 2));
       const minY = -(screen.visualHeight - 130);
       setDragOffset({
         x: Math.max(-maxX, Math.min(maxX, dx)),
@@ -501,7 +503,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
         left: `calc(50% + ${dragOffset.x}px)`,
         bottom: `${Math.max(8, 12 - dragOffset.y)}px`,
         transform: 'translateX(-50%)',
-        width: 'min(36rem, calc(100vw - 16px))',
+        width: 'min(36rem, calc(var(--app-vw, 100vw) - 16px))',
       }}
       className="fixed z-40 max-h-[calc(var(--app-vh,100dvh)-84px)] frosted-matte border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col safe-pb"
     >
