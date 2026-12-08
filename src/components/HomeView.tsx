@@ -606,284 +606,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
 
-        {/* How to Use Tools & Effects Visual Guide */}
-        <HowToGuideSection onOpenCreator={() => setCreatorOpen(true)} />
-
-        {/* Suggested Community & Invitation Cards */}
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base md:text-lg font-semibold text-neutral-100">Comunidad y Sugerencias</h2>
-              <p className="text-xs text-neutral-400">
-                Invitaciones recomendadas para compartir tus animaciones y conectar con otros creadores
-              </p>
-            </div>
-            <span className="text-[11px] font-mono text-neutral-300 bg-neutral-900 border border-neutral-700 px-2.5 py-1 rounded-lg">
-              Invitación oficial
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Primary Discord Main Server Invite Card */}
-            <div className="lg:col-span-6 relative overflow-hidden bg-gradient-to-br from-neutral-800/70 via-neutral-900 to-neutral-900 border border-neutral-700 rounded-2xl p-5 md:p-6 flex flex-col justify-between gap-5 shadow-lg shadow-black/20 studio-card-hover">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-neutral-800 border border-neutral-600 text-neutral-200 flex items-center justify-center shrink-0 icon-anim-float">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      className="w-6 h-6"
-                      aria-hidden="true"
-                    >
-                      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
-                    </svg>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                      Servidor Main · Discord
-                    </div>
-                    <h3 className="text-base md:text-lg font-bold text-neutral-100 leading-snug">
-                      Kamraland Army
-                    </h3>
-                  </div>
-                </div>
-              </div>
-
-              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                Únete a Kamraland Army, el servidor principal de Discord de JD studio, para compartir tus animaciones 2D, pedir feedback de tus poses 3D, intercambiar pinceles y participar en retos creativos.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <a
-                  href={DISCORD_INVITE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 sm:flex-initial px-4 py-2.5 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap studio-sheen-btn"
-                >
-                  Unirse al Discord
-                  <ExternalLink className="w-4 h-4 icon-anim-play" />
-                </a>
-                <button
-                  type="button"
-                  onClick={handleCopyDiscordInvite}
-                  className="px-3.5 py-2.5 bg-neutral-800/90 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-medium rounded-xl flex items-center gap-2 min-h-[44px] studio-interactive"
-                  title="Copiar enlace de invitación"
-                >
-                  {copiedInvite ? (
-                    <>
-                      <Check className="w-4 h-4 text-neutral-200" />
-                      <span className="text-neutral-100">Enlace copiado</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4 text-neutral-300" />
-                      <span className="font-mono text-[11px]">discord.gg/4XWZmVvm3</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Suggestion Card 2: Feedback & Animation Challenges */}
-            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
-              <div className="space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
-                  <Users className="w-5 h-5" />
-                </div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                  Sugerencia · Showcase
-                </div>
-                <h3 className="text-sm font-bold text-neutral-100">Retos de Animación y WIPs</h3>
-                <p className="text-xs text-neutral-400 leading-relaxed">
-                  Muestra tus escenas estilo anime, caricatura o bocetos frame a frame en los canales de feedback de la comunidad.
-                </p>
-              </div>
-              <a
-                href={DISCORD_INVITE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[42px] studio-interactive"
-              >
-                Compartir en el Servidor
-                <ExternalLink className="w-3.5 h-3.5 text-neutral-300 icon-anim-play" />
-              </a>
-            </div>
-
-            {/* Suggestion Card 3: Pro Animation Styles & 3D References */}
-            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
-              <div className="space-y-2.5">
-                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
-                  <Sparkles className="w-5 h-5 icon-anim-spark" />
-                </div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                  Sugerencia · Estudio Pro
-                </div>
-                <h3 className="text-sm font-bold text-neutral-100">Escena Anime 24 FPS + 3D</h3>
-                <p className="text-xs text-neutral-400 leading-relaxed">
-                  Abre un lienzo 1920×1080 listo para pinceles Sakuga, rotación 3D→2D, caricatura y referencias 3D articulables.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setProjectMode('animation');
-                  setProjectName('Escena Anime 24 FPS');
-                  setWidth(1920);
-                  setHeight(1080);
-                  setDpi(150);
-                  setFps(24);
-                  setInitialFrames(6);
-                  setSelectedPresetId('custom');
-                  setCreatorOpen(true);
-                }}
-                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-600 text-neutral-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[42px] studio-interactive"
-              >
-                <Layers className="w-3.5 h-3.5 text-neutral-300 icon-anim-spark" />
-                Crear Escena Pro
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Private Encrypted Project Folders & Public Name Search */}
-        <section className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base md:text-lg font-semibold text-neutral-100 flex items-center gap-2">
-                <FolderLock className="w-5 h-5 text-emerald-400" />
-                Proyectos Privados (Cifrados con Contraseña)
-              </h2>
-              <p className="text-xs text-neutral-400">
-                Busca cualquier carpeta por su nombre público e ingresa la contraseña de su dueño para descifrar su animación 2D o dibujo
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setCreatePrivateSourceId(null);
-                setCreatePrivateOpen(true);
-              }}
-              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[42px] studio-interactive"
-            >
-              <Plus className="w-4 h-4" />
-              Crear Carpeta Privada
-            </button>
-          </div>
-
-          {/* Search Public Name Input */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={privateSearchQuery}
-              onChange={(e) => setPrivateSearchQuery(e.target.value)}
-              placeholder="Buscar proyecto privado por nombre público o dueño..."
-              className="w-full bg-neutral-900 border border-neutral-800 focus:border-emerald-400 rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-colors"
-            />
-            {privateSearchQuery && (
-              <button
-                type="button"
-                onClick={() => setPrivateSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-400 hover:text-white"
-                title="Limpiar búsqueda"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-
-          {privateSearchLoading && privateVaults.length === 0 ? (
-            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-6 text-center text-xs text-neutral-400">
-              Buscando proyectos privados...
-            </div>
-          ) : privateVaults.length === 0 ? (
-            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-7 text-center space-y-2">
-              <div className="w-11 h-11 rounded-2xl bg-neutral-800 border border-neutral-700 text-emerald-400 flex items-center justify-center mx-auto">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
-              <p className="text-sm font-medium text-neutral-200">
-                {privateSearchQuery.trim()
-                  ? `No se encontraron carpetas privadas con "${privateSearchQuery.trim()}"`
-                  : 'Aún no hay carpetas de proyectos privados'}
-              </p>
-              <p className="text-xs text-neutral-400 max-w-md mx-auto">
-                Crea una carpeta privada con nombre público y contraseña para guardar animaciones 2D o dibujos completamente cifrados.
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {privateVaults.map((vault) => (
-                <div
-                  key={vault.id}
-                  className="bg-neutral-900 border border-neutral-800 hover:border-emerald-500/45 rounded-2xl overflow-hidden flex flex-col studio-card-hover"
-                >
-                  {/* Encrypted Vault Cover (never leaks secret artwork thumbnail) */}
-                  <button
-                    type="button"
-                    onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                    className="relative bg-neutral-950 h-36 w-full flex flex-col items-center justify-center gap-2 p-4 overflow-hidden group cursor-pointer"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center group-hover:scale-105 transition-transform">
-                      <Lock className="w-6 h-6" />
-                    </div>
-                    <span className="text-[11px] font-semibold text-neutral-300 flex items-center gap-1.5">
-                      <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-                      Contenido cifrado · Toca para acceder
-                    </span>
-                    <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300">
-                      {vault.mode === 'drawing' ? 'Dibujo' : 'Animación 2D'}
-                    </span>
-                  </button>
-
-                  <div className="p-4 flex items-center justify-between gap-2 border-t border-neutral-800">
-                    <button
-                      type="button"
-                      onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                      className="text-left flex-1 min-w-0"
-                    >
-                      <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
-                        <span className="truncate">{vault.publicName}</span>
-                      </div>
-                      <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
-                        {vault.mode === 'drawing'
-                          ? `${vault.width}×${vault.height} · ${vault.layerCount} capas`
-                          : `${vault.width}×${vault.height} · ${vault.frameCount} fot. · ${vault.fps} FPS`}
-                      </div>
-                      {vault.ownerAlias && (
-                        <div className="text-[11px] text-emerald-300/80 mt-0.5 truncate">
-                          Dueño: {vault.ownerAlias}
-                        </div>
-                      )}
-                    </button>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                        className="px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-neutral-950 border border-emerald-500/40 rounded-xl min-h-[40px] text-xs font-bold flex items-center gap-1.5 studio-interactive"
-                        title="Abrir con contraseña"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>Acceder</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUnlockModalState({ vault, mode: 'delete' })}
-                        className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
-                        title="Eliminar carpeta privada (requiere contraseña)"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
         {/* Saved Projects & Folders Gallery */}
-        <section className="space-y-4 pb-8">
+        <section className="space-y-4">
           {/* Header / Breadcrumb Bar */}
           {!activeFolder ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1304,6 +1028,282 @@ export const HomeView: React.FC<HomeViewProps> = ({
               ))}
             </div>
           )}
+        </section>
+
+        {/* Private Encrypted Project Folders & Public Name Search */}
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base md:text-lg font-semibold text-neutral-100 flex items-center gap-2">
+                <FolderLock className="w-5 h-5 text-emerald-400" />
+                Proyectos Privados (Cifrados con Contraseña)
+              </h2>
+              <p className="text-xs text-neutral-400">
+                Busca cualquier carpeta por su nombre público e ingresa la contraseña de su dueño para descifrar su animación 2D o dibujo
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCreatePrivateSourceId(null);
+                setCreatePrivateOpen(true);
+              }}
+              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[42px] studio-interactive"
+            >
+              <Plus className="w-4 h-4" />
+              Crear Carpeta Privada
+            </button>
+          </div>
+
+          {/* Search Public Name Input */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={privateSearchQuery}
+              onChange={(e) => setPrivateSearchQuery(e.target.value)}
+              placeholder="Buscar proyecto privado por nombre público o dueño..."
+              className="w-full bg-neutral-900 border border-neutral-800 focus:border-emerald-400 rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-colors"
+            />
+            {privateSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setPrivateSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-400 hover:text-white"
+                title="Limpiar búsqueda"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {privateSearchLoading && privateVaults.length === 0 ? (
+            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-6 text-center text-xs text-neutral-400">
+              Buscando proyectos privados...
+            </div>
+          ) : privateVaults.length === 0 ? (
+            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-7 text-center space-y-2">
+              <div className="w-11 h-11 rounded-2xl bg-neutral-800 border border-neutral-700 text-emerald-400 flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-medium text-neutral-200">
+                {privateSearchQuery.trim()
+                  ? `No se encontraron carpetas privadas con "${privateSearchQuery.trim()}"`
+                  : 'Aún no hay carpetas de proyectos privados'}
+              </p>
+              <p className="text-xs text-neutral-400 max-w-md mx-auto">
+                Crea una carpeta privada con nombre público y contraseña para guardar animaciones 2D o dibujos completamente cifrados.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {privateVaults.map((vault) => (
+                <div
+                  key={vault.id}
+                  className="bg-neutral-900 border border-neutral-800 hover:border-emerald-500/45 rounded-2xl overflow-hidden flex flex-col studio-card-hover"
+                >
+                  {/* Encrypted Vault Cover (never leaks secret artwork thumbnail) */}
+                  <button
+                    type="button"
+                    onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                    className="relative bg-neutral-950 h-36 w-full flex flex-col items-center justify-center gap-2 p-4 overflow-hidden group cursor-pointer"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center group-hover:scale-105 transition-transform">
+                      <Lock className="w-6 h-6" />
+                    </div>
+                    <span className="text-[11px] font-semibold text-neutral-300 flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                      Contenido cifrado · Toca para acceder
+                    </span>
+                    <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300">
+                      {vault.mode === 'drawing' ? 'Dibujo' : 'Animación 2D'}
+                    </span>
+                  </button>
+
+                  <div className="p-4 flex items-center justify-between gap-2 border-t border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                      className="text-left flex-1 min-w-0"
+                    >
+                      <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
+                        <span className="truncate">{vault.publicName}</span>
+                      </div>
+                      <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
+                        {vault.mode === 'drawing'
+                          ? `${vault.width}×${vault.height} · ${vault.layerCount} capas`
+                          : `${vault.width}×${vault.height} · ${vault.frameCount} fot. · ${vault.fps} FPS`}
+                      </div>
+                      {vault.ownerAlias && (
+                        <div className="text-[11px] text-emerald-300/80 mt-0.5 truncate">
+                          Dueño: {vault.ownerAlias}
+                        </div>
+                      )}
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                        className="px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-neutral-950 border border-emerald-500/40 rounded-xl min-h-[40px] text-xs font-bold flex items-center gap-1.5 studio-interactive"
+                        title="Abrir con contraseña"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>Acceder</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnlockModalState({ vault, mode: 'delete' })}
+                        className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
+                        title="Eliminar carpeta privada (requiere contraseña)"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* How to Use Tools & Effects Visual Guide */}
+        <HowToGuideSection onOpenCreator={() => setCreatorOpen(true)} />
+
+        {/* Suggested Community & Invitation Cards */}
+        <section className="space-y-4 pb-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base md:text-lg font-semibold text-neutral-100">Comunidad y Sugerencias</h2>
+              <p className="text-xs text-neutral-400">
+                Invitaciones recomendadas para compartir tus animaciones y conectar con otros creadores
+              </p>
+            </div>
+            <span className="text-[11px] font-mono text-neutral-300 bg-neutral-900 border border-neutral-700 px-2.5 py-1 rounded-lg">
+              Invitación oficial
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Primary Discord Main Server Invite Card */}
+            <div className="lg:col-span-6 relative overflow-hidden bg-gradient-to-br from-neutral-800/70 via-neutral-900 to-neutral-900 border border-neutral-700 rounded-2xl p-5 md:p-6 flex flex-col justify-between gap-5 shadow-lg shadow-black/20 studio-card-hover">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-12 h-12 rounded-2xl bg-neutral-800 border border-neutral-600 text-neutral-200 flex items-center justify-center shrink-0 icon-anim-float">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      className="w-6 h-6"
+                      aria-hidden="true"
+                    >
+                      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+                    </svg>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                      Servidor Main · Discord
+                    </div>
+                    <h3 className="text-base md:text-lg font-bold text-neutral-100 leading-snug">
+                      Kamraland Army
+                    </h3>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
+                Únete a Kamraland Army, el servidor principal de Discord de JD studio, para compartir tus animaciones 2D, pedir feedback de tus poses 3D, intercambiar pinceles y participar en retos creativos.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <a
+                  href={DISCORD_INVITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex-1 sm:flex-initial px-4 py-2.5 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap studio-sheen-btn"
+                >
+                  Unirse al Discord
+                  <ExternalLink className="w-4 h-4 icon-anim-play" />
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopyDiscordInvite}
+                  className="px-3.5 py-2.5 bg-neutral-800/90 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-medium rounded-xl flex items-center gap-2 min-h-[44px] studio-interactive"
+                  title="Copiar enlace de invitación"
+                >
+                  {copiedInvite ? (
+                    <>
+                      <Check className="w-4 h-4 text-neutral-200" />
+                      <span className="text-neutral-100">Enlace copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4 text-neutral-300" />
+                      <span className="font-mono text-[11px]">discord.gg/4XWZmVvm3</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* Suggestion Card 2: Feedback & Animation Challenges */}
+            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
+              <div className="space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
+                  <Users className="w-5 h-5" />
+                </div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                  Sugerencia · Showcase
+                </div>
+                <h3 className="text-sm font-bold text-neutral-100">Retos de Animación y WIPs</h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Muestra tus escenas estilo anime, caricatura o bocetos frame a frame en los canales de feedback de la comunidad.
+                </p>
+              </div>
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[42px] studio-interactive"
+              >
+                Compartir en el Servidor
+                <ExternalLink className="w-3.5 h-3.5 text-neutral-300 icon-anim-play" />
+              </a>
+            </div>
+
+            {/* Suggestion Card 3: Pro Animation Styles & 3D References */}
+            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
+              <div className="space-y-2.5">
+                <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
+                  <Sparkles className="w-5 h-5 icon-anim-spark" />
+                </div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                  Sugerencia · Estudio Pro
+                </div>
+                <h3 className="text-sm font-bold text-neutral-100">Escena Anime 24 FPS + 3D</h3>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Abre un lienzo 1920×1080 listo para pinceles Sakuga, rotación 3D→2D, caricatura y referencias 3D articulables.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectMode('animation');
+                  setProjectName('Escena Anime 24 FPS');
+                  setWidth(1920);
+                  setHeight(1080);
+                  setDpi(150);
+                  setFps(24);
+                  setInitialFrames(6);
+                  setSelectedPresetId('custom');
+                  setCreatorOpen(true);
+                }}
+                className="w-full px-3.5 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-600 text-neutral-100 text-xs font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[42px] studio-interactive"
+              >
+                <Layers className="w-3.5 h-3.5 text-neutral-300 icon-anim-spark" />
+                Crear Escena Pro
+              </button>
+            </div>
+          </div>
         </section>
       </main>
 
