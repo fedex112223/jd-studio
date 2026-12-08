@@ -1148,6 +1148,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   // Transform Tool State (Free, Perspective, Warp)
   const [transformSession, setTransformSession] = useState<TransformSession | null>(null);
+  const lastTransformModeRef = useRef<TransformMode>('uniform');
   const [activeTransformHandle, setActiveTransformHandle] = useState<number | 'rotate' | 'move' | null>(null);
   const activeTransformHandleRef = useRef<number | 'rotate' | 'move' | null>(null);
   const transformDragLastRef = useRef<Point | null>(null);
@@ -1234,6 +1235,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const moveRepeatTimerRef = useRef<number | null>(null);
   const moveRepeatMovedRef = useRef<boolean>(false);
   const [moveObjectPanelExpanded, setMoveObjectPanelExpanded] = useState<boolean>(true);
+  const [moveObjectPinned, setMoveObjectPinned] = useState<boolean>(false);
   const projectRef = useRef(project);
   projectRef.current = project;
   const activeLayerIdRef = useRef(activeLayerId);
@@ -1539,7 +1541,6 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setScatterCursor(null);
 
     const hasStaleSession =
-      transformSession ||
       rotate3D2DSession ||
       meshWarpSession ||
       liquifySession ||
@@ -1565,7 +1566,6 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       envelopeDeformerSession;
 
     if (hasStaleSession) {
-      setTransformSession(null);
       setRotate3D2DSession(null);
       setMeshWarpSession(null);
       setLiquifySession(null);
@@ -1596,7 +1596,6 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setEnvelopeDeformerSession(null);
       setPencilEditorTarget(null);
       if (
-        selectedTool === 'transform' ||
         selectedTool === 'rotate-3d-2d' ||
         selectedTool === 'mesh-warp' ||
         selectedTool === 'liquify' ||
@@ -1623,6 +1622,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       ) {
         setSelectedTool('pencil');
       }
+    }
+
+    if (selectedTool === 'transform') {
+      const nextTransform = createTransformSession(
+        projectRef.current,
+        currentFrameIndex,
+        activeLayerId,
+        selection,
+        lastTransformModeRef.current
+      );
+      setTransformSession(nextTransform);
+    } else if (transformSession) {
+      setTransformSession(null);
     }
     if (arcTrackerSession && arcTrackerSession.mode === 'auto') {
       setArcTrackerSession((prev) =>
@@ -5217,6 +5229,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   // Transform Tool Actions
   const activateTransformTool = (mode: TransformMode = 'uniform') => {
+    lastTransformModeRef.current = mode;
     const session = createTransformSession(
       project,
       currentFrameIndex,
@@ -5235,6 +5248,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const handleChangeTransformMode = (mode: TransformMode) => {
+    lastTransformModeRef.current = mode;
     if (!transformSession) {
       activateTransformTool(mode);
       return;
@@ -6488,8 +6502,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       frames: nextFrames,
       updatedAt: Date.now(),
     });
-    setSelectedTool('pencil');
-    showToastMsg('Posición fijada en el fotograma');
+    showToastMsg(`Posición fijada en F${currentFrameIndexRef.current + 1}`);
   };
 
   const handleApplyEffects = () => {
@@ -12984,7 +12997,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         )}
 
         {/* MOVER OBJETO FLOATING CONTROL BAR (Arriba/Abajo, Izq/Der, Rotación y Bucle Automático) */}
-        {selectedTool === 'move-object' && !isPlaying && (() => {
+        {(selectedTool === 'move-object' || moveObjectPinned) && !isPlaying && (() => {
           const lt = getActiveLayerLiveTransform();
           const activeLayerObj = project.layers.find((l) => l.id === activeLayerId);
           return (
@@ -12996,7 +13009,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <Move className="w-4 h-4 text-neutral-300 shrink-0" />
                   <span className="text-xs font-bold text-white truncate">
-                    Mover Objeto · {activeLayerObj?.name || 'Capa'}
+                    Mover Objeto · {activeLayerObj?.name || 'Capa'} (F{currentFrameIndex + 1})
                   </span>
                   <button
                     onClick={() => setMoveObjectPanelExpanded((v) => !v)}
@@ -13007,6 +13020,28 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {selectedTool !== 'move-object' && (
+                    <button
+                      onClick={() => handleSelectToolUnified('move-object')}
+                      className="px-2 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[11px] font-semibold min-h-[34px] flex items-center gap-1"
+                      title="Activar arrastre directo en el lienzo"
+                    >
+                      <Move className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Arrastrar</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setMoveObjectPinned((p) => !p)}
+                    className={`px-2 py-1 rounded-xl border text-[11px] font-semibold min-h-[34px] flex items-center gap-1 ${
+                      moveObjectPinned
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                        : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-300'
+                    }`}
+                    title="Mantener este panel fijo en todos los fotogramas aunque cambies de herramienta"
+                  >
+                    {moveObjectPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+                    <span className="hidden sm:inline">{moveObjectPinned ? 'Fijado' : 'Fijar Panel'}</span>
+                  </button>
                   <button
                     onClick={handleResetMoveObject}
                     className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px] min-w-[34px] flex items-center justify-center"
@@ -13023,9 +13058,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     <span>Fijar</span>
                   </button>
                   <button
-                    onClick={() => setSelectedTool('pencil')}
+                    onClick={() => {
+                      setMoveObjectPinned(false);
+                      if (selectedTool === 'move-object') setSelectedTool('pencil');
+                    }}
                     className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold min-h-[34px]"
-                    title="Mantener en tiempo real y volver al pincel"
+                    title="Cerrar panel de Mover Objeto y volver al pincel"
                   >
                     Listo
                   </button>
@@ -13383,7 +13421,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 {m.label}
               </button>
             ))}
-            {transformSession && (
+            {transformSession ? (
               <>
                 <button
                   onClick={handleResetTransform}
@@ -13399,6 +13437,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   <Check className="w-3.5 h-3.5" /> Aplicar
                 </button>
               </>
+            ) : (
+              <span className="px-2 py-1 text-[11px] text-neutral-400 whitespace-nowrap shrink-0">
+                F{currentFrameIndex + 1} · Sin trazos en capa
+              </span>
             )}
             <button
               onClick={() => {
