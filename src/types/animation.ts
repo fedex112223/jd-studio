@@ -848,10 +848,19 @@ export interface AnimationStylePreset {
   palette: string[];
 }
 
+export interface ProjectFolder {
+  id: string;
+  name: string;
+  color: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface Project {
   id: string;
   name: string;
   mode?: ProjectMode;
+  folderId?: string | null;
   width: number;
   height: number;
   dpi: number;

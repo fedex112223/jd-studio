@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { createStarterProjects } from './data/presets';
-import { Project, ProjectMode, UnlockedPrivateSession } from './types/animation';
+import { Project, ProjectFolder, ProjectMode, UnlockedPrivateSession } from './types/animation';
 import { HomeView } from './components/HomeView';
 import { AnimationStudio } from './components/AnimationStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -15,11 +15,14 @@ import { useUiGlassMode } from './utils/uiGlassTheme';
 import { updatePrivateVaultContent } from './utils/privateVaultApi';
 import {
   deleteProjectFromDevice,
+  loadFoldersFromDevice,
   loadStoredProjectsFromDevice,
+  saveFoldersToDevice,
   saveProjectToDevice,
 } from './utils/deviceStorage';
 
 const LEGACY_STORAGE_KEY = 'animatestudio_projects_v1';
+const LEGACY_FOLDERS_KEY = 'jdstudio_project_folders_v1';
 
 function loadInitialProjectsFast(): Project[] {
   try {
@@ -36,9 +39,25 @@ function loadInitialProjectsFast(): Project[] {
   return createStarterProjects();
 }
 
+function loadInitialFoldersFast(): ProjectFolder[] {
+  try {
+    const raw = localStorage.getItem(LEGACY_FOLDERS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    }
+  } catch {
+    // fallback to empty folders list
+  }
+  return [];
+}
+
 export default function App() {
   useUiGlassMode();
   const [projects, setProjects] = useState<Project[]>(loadInitialProjectsFast);
+  const [folders, setFolders] = useState<ProjectFolder[]>(loadInitialFoldersFast);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [unlockedPrivateSession, setUnlockedPrivateSession] =
     useState<UnlockedPrivateSession | null>(null);
@@ -51,11 +70,14 @@ export default function App() {
   const privateSaveTimerRef = useRef<number | null>(null);
   const deviceHydratedRef = useRef<boolean>(false);
 
-  // Hydrate projects from real device storage (Capacitor Filesystem or persistent IndexedDB)
+  // Hydrate projects & folders from real device storage (Capacitor Filesystem or persistent IndexedDB)
   useEffect(() => {
     let active = true;
     (async () => {
-      const stored = await loadStoredProjectsFromDevice();
+      const [stored, storedFolders] = await Promise.all([
+        loadStoredProjectsFromDevice(),
+        loadFoldersFromDevice(),
+      ]);
       if (!active) return;
       if (stored && stored.length > 0) {
         setProjects(stored);
@@ -64,6 +86,9 @@ export default function App() {
         for (const p of starters) {
           await saveProjectToDevice(p);
         }
+      }
+      if (storedFolders) {
+        setFolders(storedFolders);
       }
       deviceHydratedRef.current = true;
     })();
@@ -120,6 +145,7 @@ export default function App() {
     fps: number;
     paperColor: string;
     initialFrames: number;
+    folderId?: string | null;
   }) => {
     const newId = `proj-${Date.now()}`;
     const frameCount = config.mode === 'drawing' ? 1 : Math.max(1, config.initialFrames);
@@ -132,6 +158,7 @@ export default function App() {
       dpi: config.dpi,
       fps: config.fps,
       paperColor: config.paperColor,
+      folderId: config.folderId ?? null,
       updatedAt: Date.now(),
       layers: [
         { id: 'layer-sketch', name: 'Boceto', visible: true, opacity: 1 },
@@ -239,6 +266,68 @@ export default function App() {
     setActiveProjectId(newId);
   };
 
+  const handleCreateFolder = (name: string, color: string): ProjectFolder => {
+    const now = Date.now();
+    const newFolder: ProjectFolder = {
+      id: `folder-${now}-${Math.random().toString(36).slice(2, 6)}`,
+      name: name.trim() || 'Nueva Carpeta',
+      color,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const nextFolders = [newFolder, ...folders];
+    setFolders(nextFolders);
+    void saveFoldersToDevice(nextFolders);
+    return newFolder;
+  };
+
+  const handleUpdateFolder = (folderId: string, updates: { name: string; color: string }) => {
+    const nextFolders = folders.map((f) =>
+      f.id === folderId
+        ? {
+            ...f,
+            name: updates.name.trim() || f.name,
+            color: updates.color,
+            updatedAt: Date.now(),
+          }
+        : f
+    );
+    setFolders(nextFolders);
+    void saveFoldersToDevice(nextFolders);
+  };
+
+  const handleDeleteFolder = (folderId: string) => {
+    const nextFolders = folders.filter((f) => f.id !== folderId);
+    setFolders(nextFolders);
+    void saveFoldersToDevice(nextFolders);
+
+    const affected = projects.filter((p) => p.folderId === folderId);
+    if (affected.length > 0) {
+      const now = Date.now();
+      const updatedList = projects.map((p) =>
+        p.folderId === folderId ? { ...p, folderId: null, updatedAt: now } : p
+      );
+      setProjects(updatedList);
+      for (const proj of updatedList) {
+        if (affected.some((a) => a.id === proj.id)) {
+          void saveProjectToDevice(proj);
+        }
+      }
+    }
+  };
+
+  const handleMoveProjectToFolder = (projectId: string, folderId: string | null) => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target || (target.folderId ?? null) === folderId) return;
+    const updated: Project = {
+      ...target,
+      folderId,
+      updatedAt: Date.now(),
+    };
+    setProjects((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
+    void saveProjectToDevice(updated);
+  };
+
   if (unlockedPrivateSession) {
     return (
       <>
@@ -275,6 +364,7 @@ export default function App() {
     <>
       <HomeView
         projects={projects}
+        folders={folders}
         onOpenProject={(id) => {
           setUnlockedPrivateSession(null);
           setActiveProjectId(id);
@@ -283,6 +373,10 @@ export default function App() {
         onDeleteProject={handleDeleteProject}
         onDuplicateProject={handleDuplicateProject}
         onImportProject={handleImportProject}
+        onCreateFolder={handleCreateFolder}
+        onUpdateFolder={handleUpdateFolder}
+        onDeleteFolder={handleDeleteFolder}
+        onMoveProjectToFolder={handleMoveProjectToFolder}
         onOpenPrivateSession={(session) => {
           setActiveProjectId(null);
           setUnlockedPrivateSession(session);

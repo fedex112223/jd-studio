@@ -3,13 +3,15 @@ import { createPortal } from 'react-dom';
 import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
   ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
-  FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, RefreshCw
+  FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, RefreshCw,
+  Folder, FolderPlus, FolderInput, FolderOpen, ArrowLeft, ChevronRight, Edit3
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import {
   CanvasPreset,
   PrivateProjectPublicSummary,
   Project,
+  ProjectFolder,
   ProjectMode,
   UnlockedPrivateSession,
 } from '../types/animation';
@@ -46,8 +48,18 @@ import { useScreenAdapter } from '../hooks/useScreenAdapter';
 
 const DISCORD_INVITE_URL = 'https://discord.gg/4XWZmVvm3';
 
+const FOLDER_COLOR_PRESETS = [
+  { id: 'neutral', label: 'Grafito', hex: '#a3a3a3' },
+  { id: 'sky', label: 'Cielo', hex: '#38bdf8' },
+  { id: 'emerald', label: 'Esmeralda', hex: '#34d399' },
+  { id: 'amber', label: 'Ámbar', hex: '#fbbf24' },
+  { id: 'violet', label: 'Violeta', hex: '#a78bfa' },
+  { id: 'rose', label: 'Rosa', hex: '#fb7185' },
+];
+
 interface HomeViewProps {
   projects: Project[];
+  folders: ProjectFolder[];
   onOpenProject: (projectId: string) => void;
   onCreateProject: (config: {
     name: string;
@@ -58,20 +70,30 @@ interface HomeViewProps {
     fps: number;
     paperColor: string;
     initialFrames: number;
+    folderId?: string | null;
   }) => void;
   onDeleteProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
   onImportProject: (project: Project) => void;
+  onCreateFolder: (name: string, color: string) => ProjectFolder;
+  onUpdateFolder: (folderId: string, updates: { name: string; color: string }) => void;
+  onDeleteFolder: (folderId: string) => void;
+  onMoveProjectToFolder: (projectId: string, folderId: string | null) => void;
   onOpenPrivateSession: (session: UnlockedPrivateSession) => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
   projects,
+  folders,
   onOpenProject,
   onCreateProject,
   onDeleteProject,
   onDuplicateProject,
   onImportProject,
+  onCreateFolder,
+  onUpdateFolder,
+  onDeleteFolder,
+  onMoveProjectToFolder,
   onOpenPrivateSession,
 }) => {
   const screen = useScreenAdapter();
@@ -93,6 +115,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
     vault: PrivateProjectPublicSummary;
     mode: 'open' | 'delete';
   } | null>(null);
+
+  // Home project organization folders state
+  const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
+  const [folderModal, setFolderModal] = useState<{
+    mode: 'create' | 'edit';
+    folder?: ProjectFolder;
+  } | null>(null);
+  const [folderNameInput, setFolderNameInput] = useState('');
+  const [folderColorInput, setFolderColorInput] = useState('#38bdf8');
+  const [confirmDeleteFolder, setConfirmDeleteFolder] = useState<ProjectFolder | null>(null);
+  const [moveModalProjectId, setMoveModalProjectId] = useState<string | null>(null);
+  const [newFolderInMoveName, setNewFolderInMoveName] = useState('');
+  const [addExistingToFolderOpen, setAddExistingToFolderOpen] = useState(false);
+  const [draggingProjectId, setDraggingProjectId] = useState<string | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
 
   // Real device storage & Native APK settings (inside Home Configuration modal)
   const [settingsTab, setSettingsTab] = useState<'appearance' | 'storage'>('appearance');
@@ -255,6 +292,72 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return map;
   }, [projects]);
 
+  const folderIdsSet = useMemo(() => new Set(folders.map((f) => f.id)), [folders]);
+
+  const activeFolder = useMemo(
+    () => folders.find((f) => f.id === activeFolderId) || null,
+    [folders, activeFolderId]
+  );
+
+  useEffect(() => {
+    if (activeFolderId && !folders.some((f) => f.id === activeFolderId)) {
+      setActiveFolderId(null);
+    }
+  }, [activeFolderId, folders]);
+
+  const projectsByFolder = useMemo(() => {
+    const map: Record<string, Project[]> = {};
+    for (const f of folders) {
+      map[f.id] = [];
+    }
+    for (const p of projects) {
+      if (p.folderId && map[p.folderId]) {
+        map[p.folderId].push(p);
+      }
+    }
+    return map;
+  }, [projects, folders]);
+
+  const displayedProjects = useMemo(() => {
+    if (activeFolder) {
+      return projects.filter((p) => p.folderId === activeFolder.id);
+    }
+    return projects.filter((p) => !p.folderId || !folderIdsSet.has(p.folderId));
+  }, [projects, activeFolder, folderIdsSet]);
+
+  const moveModalProject = useMemo(
+    () => projects.find((p) => p.id === moveModalProjectId) || null,
+    [projects, moveModalProjectId]
+  );
+
+  const projectsEligibleForActiveFolder = useMemo(() => {
+    if (!activeFolder) return [];
+    return projects.filter((p) => p.folderId !== activeFolder.id);
+  }, [projects, activeFolder]);
+
+  const openCreateFolderModal = () => {
+    setFolderNameInput('');
+    setFolderColorInput('#38bdf8');
+    setFolderModal({ mode: 'create' });
+  };
+
+  const openEditFolderModal = (folder: ProjectFolder) => {
+    setFolderNameInput(folder.name);
+    setFolderColorInput(folder.color || '#38bdf8');
+    setFolderModal({ mode: 'edit', folder });
+  };
+
+  const handleSaveFolderModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = folderNameInput.trim() || 'Nueva Carpeta';
+    if (folderModal?.mode === 'edit' && folderModal.folder) {
+      onUpdateFolder(folderModal.folder.id, { name: trimmed, color: folderColorInput });
+    } else {
+      onCreateFolder(trimmed, folderColorInput);
+    }
+    setFolderModal(null);
+  };
+
   const applyPreset = (preset: CanvasPreset) => {
     setSelectedPresetId(preset.id);
     setWidth(preset.width);
@@ -282,6 +385,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       fps,
       paperColor,
       initialFrames: projectMode === 'drawing' ? 1 : initialFrames,
+      folderId: activeFolderId,
     });
     setCreatorOpen(false);
   };
@@ -776,29 +880,340 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
         </section>
 
-        {/* Saved Projects Gallery */}
+        {/* Saved Projects & Folders Gallery */}
         <section className="space-y-4 pb-8">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base md:text-lg font-semibold text-neutral-100">Tus Proyectos</h2>
-            <span className="text-xs text-neutral-400 tabular-nums">{projects.length} proyectos</span>
-          </div>
-
-          {projects.length === 0 ? (
-            <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-10 text-center space-y-3">
-              <p className="text-sm text-neutral-400">Aún no tienes proyectos guardados.</p>
+          {/* Header / Breadcrumb Bar */}
+          {!activeFolder ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base md:text-lg font-semibold text-neutral-100">Tus Proyectos</h2>
+                <p className="text-xs text-neutral-400 tabular-nums">
+                  {folders.length > 0
+                    ? `${folders.length} ${folders.length === 1 ? 'carpeta' : 'carpetas'} · ${displayedProjects.length} en inicio (${projects.length} total)`
+                    : `${projects.length} ${projects.length === 1 ? 'proyecto' : 'proyectos'}`}
+                </p>
+              </div>
               <button
-                onClick={() => setCreatorOpen(true)}
-                className="px-5 py-2.5 bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-semibold rounded-xl min-h-[44px]"
+                type="button"
+                onClick={openCreateFolderModal}
+                className="px-3.5 py-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 hover:border-neutral-500 text-neutral-100 text-xs font-semibold rounded-xl flex items-center gap-2 min-h-[42px] studio-interactive"
               >
-                Crear Primer Lienzo
+                <FolderPlus className="w-4 h-4 text-sky-400" />
+                <span>Nueva Carpeta</span>
               </button>
             </div>
           ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 bg-neutral-900/90 border border-neutral-800 rounded-2xl p-3.5 sm:p-4">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveFolderId(null)}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverTarget !== 'root') setDragOverTarget('root');
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverTarget === 'root') setDragOverTarget(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const droppedId = e.dataTransfer.getData('text/plain') || draggingProjectId;
+                    if (droppedId) {
+                      onMoveProjectToFolder(droppedId, null);
+                    }
+                    setDraggingProjectId(null);
+                    setDragOverTarget(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors studio-interactive ${
+                    dragOverTarget === 'root'
+                      ? 'bg-sky-500/20 border border-sky-400 text-sky-200'
+                      : 'bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200'
+                  }`}
+                  title="Volver a Inicio (también puedes soltar un proyecto aquí para sacarlo de la carpeta)"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Inicio</span>
+                </button>
+                <ChevronRight className="w-4 h-4 text-neutral-500 shrink-0" />
+                <div className="flex items-center gap-2 min-w-0">
+                  <div
+                    className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: `${activeFolder.color}20`,
+                      borderColor: `${activeFolder.color}55`,
+                      color: activeFolder.color,
+                    }}
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                      {activeFolder.name}
+                    </h2>
+                    <p className="text-[11px] text-neutral-400 tabular-nums">
+                      {displayedProjects.length}{' '}
+                      {displayedProjects.length === 1 ? 'elemento' : 'elementos'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openEditFolderModal(activeFolder)}
+                  className="p-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-300 hover:text-white rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
+                  title="Renombrar o cambiar color de carpeta"
+                >
+                  <Edit3 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAddExistingToFolderOpen(true)}
+                  className="px-3 py-2 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-xs font-semibold rounded-xl flex items-center gap-1.5 min-h-[40px] studio-interactive"
+                >
+                  <FolderInput className="w-4 h-4 text-sky-400" />
+                  <span>Mover aquí</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreatorOpen(true)}
+                  className="px-3.5 py-2 bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-semibold rounded-xl flex items-center gap-1.5 min-h-[40px] studio-sheen-btn"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nuevo Lienzo</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Folders Grid (Root View) */}
+          {!activeFolder && folders.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+                  Carpetas
+                </span>
+                {draggingProjectId && (
+                  <span className="text-[11px] text-sky-300 font-medium">
+                    Suelta sobre una carpeta para moverlo dentro
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                {folders.map((folder) => {
+                  const folderItems = projectsByFolder[folder.id] || [];
+                  const isDropActive = dragOverTarget === folder.id;
+                  return (
+                    <div
+                      key={folder.id}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        if (dragOverTarget !== folder.id) setDragOverTarget(folder.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverTarget === folder.id) setDragOverTarget(null);
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const droppedId = e.dataTransfer.getData('text/plain') || draggingProjectId;
+                        if (droppedId) {
+                          onMoveProjectToFolder(droppedId, folder.id);
+                        }
+                        setDraggingProjectId(null);
+                        setDragOverTarget(null);
+                      }}
+                      className={`bg-neutral-900 rounded-2xl p-4 flex flex-col justify-between gap-3 border transition-all studio-card-hover ${
+                        isDropActive
+                          ? 'border-sky-400 ring-2 ring-sky-400/30 bg-neutral-800/90 scale-[1.01]'
+                          : 'border-neutral-800 hover:border-neutral-600'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveFolderId(folder.id)}
+                          className="flex items-center gap-3 flex-1 min-w-0 text-left group cursor-pointer"
+                        >
+                          <div
+                            className="w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform"
+                            style={{
+                              backgroundColor: `${folder.color}20`,
+                              borderColor: `${folder.color}55`,
+                              color: folder.color,
+                            }}
+                          >
+                            <Folder className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-neutral-100 truncate">
+                              {folder.name}
+                            </div>
+                            <div className="text-xs text-neutral-400 tabular-nums mt-0.5">
+                              {folderItems.length}{' '}
+                              {folderItems.length === 1 ? 'elemento' : 'elementos'}
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditFolderModal(folder)}
+                            className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-xl min-h-[38px] min-w-[38px] flex items-center justify-center studio-interactive"
+                            title="Renombrar o cambiar color"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteFolder(folder)}
+                            className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[38px] min-w-[38px] flex items-center justify-center studio-interactive"
+                            title="Eliminar carpeta"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Mini Preview Strip */}
+                      <button
+                        type="button"
+                        onClick={() => setActiveFolderId(folder.id)}
+                        className="w-full h-16 rounded-xl bg-neutral-950 border border-neutral-800/80 p-1.5 flex items-center gap-1.5 overflow-hidden cursor-pointer hover:border-neutral-700 transition-colors"
+                      >
+                        {folderItems.length === 0 ? (
+                          <div className="w-full h-full flex items-center justify-center text-[11px] text-neutral-500">
+                            Carpeta vacía · Toca para abrir o arrastra aquí
+                          </div>
+                        ) : (
+                          <>
+                            {folderItems.slice(0, 3).map((item) => (
+                              <div
+                                key={item.id}
+                                className="h-full flex-1 bg-neutral-900 rounded-lg overflow-hidden border border-neutral-800 flex items-center justify-center"
+                              >
+                                {thumbnails[item.id] ? (
+                                  <img
+                                    src={thumbnails[item.id]}
+                                    alt={item.name}
+                                    className="w-full h-full object-contain"
+                                  />
+                                ) : (
+                                  <div className="w-6 h-4 bg-white/80 rounded-sm" />
+                                )}
+                              </div>
+                            ))}
+                            {folderItems.length > 3 && (
+                              <div className="h-full px-2.5 bg-neutral-900 rounded-lg border border-neutral-800 flex items-center justify-center text-[11px] font-mono text-neutral-300 shrink-0">
+                                +{folderItems.length - 3}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Projects Subheader when root has folders */}
+          {!activeFolder && folders.length > 0 && displayedProjects.length > 0 && (
+            <div className="pt-1">
+              <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+                En Inicio (sin carpeta)
+              </span>
+            </div>
+          )}
+
+          {/* Projects Grid or Empty State */}
+          {displayedProjects.length === 0 ? (
+            activeFolder ? (
+              <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-8 sm:p-10 text-center space-y-4">
+                <div
+                  className="w-12 h-12 rounded-2xl border flex items-center justify-center mx-auto"
+                  style={{
+                    backgroundColor: `${activeFolder.color}20`,
+                    borderColor: `${activeFolder.color}55`,
+                    color: activeFolder.color,
+                  }}
+                >
+                  <FolderOpen className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-neutral-200">
+                    La carpeta "{activeFolder.name}" está vacía
+                  </p>
+                  <p className="text-xs text-neutral-400">
+                    Mueve dibujos o animaciones existentes aquí, o crea un lienzo nuevo dentro de esta carpeta.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAddExistingToFolderOpen(true)}
+                    className="px-4 py-2.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-xs font-semibold rounded-xl min-h-[44px] flex items-center gap-2 studio-interactive"
+                  >
+                    <FolderInput className="w-4 h-4 text-sky-400" />
+                    Mover proyectos aquí
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreatorOpen(true)}
+                    className="px-4 py-2.5 bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-semibold rounded-xl min-h-[44px] flex items-center gap-2 studio-sheen-btn"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Crear Lienzo Aquí
+                  </button>
+                </div>
+              </div>
+            ) : folders.length > 0 ? (
+              <div className="bg-neutral-900/60 border border-neutral-800 rounded-2xl p-6 text-center space-y-2.5">
+                <p className="text-xs sm:text-sm text-neutral-400">
+                  Todos tus dibujos y animaciones están organizados dentro de carpetas.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setCreatorOpen(true)}
+                  className="px-4 py-2 bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-semibold rounded-xl min-h-[40px] inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  Nuevo Lienzo en Inicio
+                </button>
+              </div>
+            ) : (
+              <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-10 text-center space-y-3">
+                <p className="text-sm text-neutral-400">Aún no tienes proyectos guardados.</p>
+                <button
+                  onClick={() => setCreatorOpen(true)}
+                  className="px-5 py-2.5 bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-semibold rounded-xl min-h-[44px]"
+                >
+                  Crear Primer Lienzo
+                </button>
+              </div>
+            )
+          ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {projects.map((proj) => (
+              {displayedProjects.map((proj) => (
                 <div
                   key={proj.id}
-                  className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden flex flex-col hover:border-neutral-600 studio-card-hover"
+                  draggable
+                  onDragStart={(e) => {
+                    setDraggingProjectId(proj.id);
+                    e.dataTransfer.setData('text/plain', proj.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragEnd={() => {
+                    setDraggingProjectId(null);
+                    setDragOverTarget(null);
+                  }}
+                  className={`bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden flex flex-col hover:border-neutral-600 studio-card-hover transition-opacity ${
+                    draggingProjectId === proj.id ? 'opacity-60' : 'opacity-100'
+                  }`}
                 >
                   <button
                     onClick={() => onOpenProject(proj.id)}
@@ -835,6 +1250,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         title="Abrir estudio"
                       >
                         <Play className="w-4 h-4 icon-anim-play" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewFolderInMoveName('');
+                          setMoveModalProjectId(proj.id);
+                        }}
+                        className="p-2.5 bg-neutral-800 hover:bg-sky-500/20 text-neutral-300 hover:text-sky-300 rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
+                        title="Mover a carpeta"
+                      >
+                        <FolderInput className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => {
@@ -895,7 +1321,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 shrink-0">
               <div>
                 <h2 className="text-lg font-bold text-neutral-100">Crear Nuevo Lienzo</h2>
-                <p className="text-xs text-neutral-300/80">Elige tamaño, resolución y fotogramas por segundo</p>
+                <p className="text-xs text-neutral-300/80">
+                  {activeFolder
+                    ? `Se guardará dentro de la carpeta "${activeFolder.name}"`
+                    : 'Elige tamaño, resolución y fotogramas por segundo'}
+                </p>
               </div>
               <button
                 type="button"
@@ -1546,6 +1976,383 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="w-full py-2.5 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 studio-interactive"
               >
                 <Check className="w-4 h-4" />
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* CREATE / EDIT FOLDER MODAL */}
+      {folderModal && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setFolderModal(null)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+        >
+          <form
+            onSubmit={handleSaveFolderModal}
+            onClick={(e) => e.stopPropagation()}
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md flex flex-col shadow-2xl overflow-hidden studio-modal-content"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="w-9 h-9 rounded-xl border flex items-center justify-center"
+                  style={{
+                    backgroundColor: `${folderColorInput}20`,
+                    borderColor: `${folderColorInput}55`,
+                    color: folderColorInput,
+                  }}
+                >
+                  <FolderPlus className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    {folderModal.mode === 'edit' ? 'Editar Carpeta' : 'Nueva Carpeta'}
+                  </h3>
+                  <p className="text-[11px] text-neutral-300/80">
+                    Organiza tus dibujos y animaciones en Inicio
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFolderModal(null)}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
+                  Nombre de la carpeta
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={folderNameInput}
+                  onChange={(e) => setFolderNameInput(e.target.value)}
+                  placeholder="Ej. Personajes, Fondos, Escena 1..."
+                  className="w-full bg-neutral-950 border border-neutral-800 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-200 mb-2">
+                  Color identificador
+                </label>
+                <div className="grid grid-cols-6 gap-2">
+                  {FOLDER_COLOR_PRESETS.map((preset) => {
+                    const selected = folderColorInput.toLowerCase() === preset.hex.toLowerCase();
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setFolderColorInput(preset.hex)}
+                        title={preset.label}
+                        className={`h-10 rounded-xl border flex items-center justify-center transition-transform ${
+                          selected
+                            ? 'border-white scale-105 ring-2 ring-white/30'
+                            : 'border-white/15 hover:border-white/40'
+                        }`}
+                        style={{ backgroundColor: `${preset.hex}25` }}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-full border border-white/30"
+                          style={{ backgroundColor: preset.hex }}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-white/10 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setFolderModal(null)}
+                className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold min-h-[40px]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold min-h-[40px] flex items-center gap-1.5"
+              >
+                <Check className="w-4 h-4" />
+                {folderModal.mode === 'edit' ? 'Guardar Cambios' : 'Crear Carpeta'}
+              </button>
+            </div>
+          </form>
+        </div>,
+        document.body
+      )}
+
+      {/* DELETE FOLDER CONFIRM MODAL */}
+      {confirmDeleteFolder && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setConfirmDeleteFolder(null)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-sm p-5 space-y-4 shadow-2xl studio-modal-content"
+          >
+            <div className="space-y-1.5">
+              <h3 className="text-base font-bold text-white">
+                ¿Eliminar "{confirmDeleteFolder.name}"?
+              </h3>
+              <p className="text-xs text-neutral-300 leading-relaxed">
+                Los dibujos y animaciones dentro de esta carpeta no se eliminarán; se moverán automáticamente de vuelta a Inicio.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteFolder(null)}
+                className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold min-h-[40px]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteFolder(confirmDeleteFolder.id);
+                  setConfirmDeleteFolder(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold min-h-[40px]"
+              >
+                Eliminar Carpeta
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* MOVE PROJECT TO FOLDER MODAL */}
+      {moveModalProject && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setMoveModalProjectId(null)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden studio-modal-content"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Mover "{moveModalProject.name}"
+                </h3>
+                <p className="text-[11px] text-neutral-300/80">
+                  Elige una carpeta o devuélvelo a Inicio
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoveModalProjectId(null)}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5 touch-scroll-y flex-1 min-h-0">
+              {/* Root / Inicio option */}
+              <button
+                type="button"
+                onClick={() => {
+                  onMoveProjectToFolder(moveModalProject.id, null);
+                  setMoveModalProjectId(null);
+                }}
+                className={`w-full px-3.5 py-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors ${
+                  !moveModalProject.folderId || !folderIdsSet.has(moveModalProject.folderId)
+                    ? 'bg-sky-500/15 border-sky-400/60 text-white'
+                    : 'bg-neutral-900/80 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-neutral-800 border border-neutral-700 flex items-center justify-center shrink-0">
+                    <ArrowLeft className="w-4 h-4 text-neutral-300" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold">Inicio (Sin carpeta)</div>
+                    <div className="text-[11px] text-neutral-400">Visible en la galería principal</div>
+                  </div>
+                </div>
+                {(!moveModalProject.folderId || !folderIdsSet.has(moveModalProject.folderId)) && (
+                  <Check className="w-4 h-4 text-sky-400 shrink-0" />
+                )}
+              </button>
+
+              {folders.map((folder) => {
+                const isCurrent = moveModalProject.folderId === folder.id;
+                const count = (projectsByFolder[folder.id] || []).length;
+                return (
+                  <button
+                    key={folder.id}
+                    type="button"
+                    onClick={() => {
+                      onMoveProjectToFolder(moveModalProject.id, folder.id);
+                      setMoveModalProjectId(null);
+                    }}
+                    className={`w-full px-3.5 py-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-colors ${
+                      isCurrent
+                        ? 'bg-sky-500/15 border-sky-400/60 text-white'
+                        : 'bg-neutral-900/80 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: `${folder.color}20`,
+                          borderColor: `${folder.color}55`,
+                          color: folder.color,
+                        }}
+                      >
+                        <Folder className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold truncate">{folder.name}</div>
+                        <div className="text-[11px] text-neutral-400 tabular-nums">
+                          {count} {count === 1 ? 'elemento' : 'elementos'}
+                        </div>
+                      </div>
+                    </div>
+                    {isCurrent && <Check className="w-4 h-4 text-sky-400 shrink-0" />}
+                  </button>
+                );
+              })}
+
+              {/* Quick Create Folder + Move */}
+              <div className="pt-2 border-t border-white/10 space-y-2">
+                <label className="block text-[11px] font-semibold text-neutral-300">
+                  O crea una carpeta nueva y muévelo ahí
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newFolderInMoveName}
+                    onChange={(e) => setNewFolderInMoveName(e.target.value)}
+                    placeholder="Nombre de nueva carpeta..."
+                    className="flex-1 bg-neutral-950 border border-neutral-800 focus:border-sky-400 rounded-xl px-3 py-2 text-xs text-white placeholder:text-neutral-500 outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={!newFolderInMoveName.trim()}
+                    onClick={() => {
+                      const trimmed = newFolderInMoveName.trim();
+                      if (!trimmed) return;
+                      const created = onCreateFolder(trimmed, '#38bdf8');
+                      onMoveProjectToFolder(moveModalProject.id, created.id);
+                      setNewFolderInMoveName('');
+                      setMoveModalProjectId(null);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-neutral-200 hover:bg-white disabled:opacity-40 text-neutral-950 text-xs font-bold whitespace-nowrap min-h-[38px]"
+                  >
+                    Crear y Mover
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ADD EXISTING PROJECTS INTO OPEN FOLDER MODAL */}
+      {addExistingToFolderOpen && activeFolder && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setAddExistingToFolderOpen(false)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-lg max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden studio-modal-content"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-white truncate">
+                  Mover a "{activeFolder.name}"
+                </h3>
+                <p className="text-[11px] text-neutral-300/80">
+                  Toca cualquier dibujo o animación para traerlo a esta carpeta
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddExistingToFolderOpen(false)}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5 touch-scroll-y flex-1 min-h-0">
+              {projectsEligibleForActiveFolder.length === 0 ? (
+                <div className="py-8 text-center text-xs text-neutral-400">
+                  Todos tus dibujos y animaciones ya están dentro de esta carpeta.
+                </div>
+              ) : (
+                projectsEligibleForActiveFolder.map((proj) => {
+                  const originFolder = proj.folderId
+                    ? folders.find((f) => f.id === proj.folderId)
+                    : null;
+                  return (
+                    <div
+                      key={proj.id}
+                      className="bg-neutral-900/85 border border-neutral-800 rounded-2xl p-2.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-14 h-11 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-center overflow-hidden shrink-0">
+                          {thumbnails[proj.id] ? (
+                            <img
+                              src={thumbnails[proj.id]}
+                              alt={proj.name}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <div className="w-6 h-4 bg-white/80 rounded-sm" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{proj.name}</div>
+                          <div className="text-[11px] text-neutral-400 truncate">
+                            {proj.mode === 'drawing' ? 'Solo Dibujo' : `${proj.frames.length} fot. · ${proj.fps} FPS`}
+                            {originFolder ? ` · En "${originFolder.name}"` : ' · En Inicio'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onMoveProjectToFolder(proj.id, activeFolder.id)}
+                        className="px-3 py-2 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold flex items-center gap-1.5 shrink-0 min-h-[38px]"
+                      >
+                        <FolderInput className="w-3.5 h-3.5" />
+                        <span>Mover aquí</span>
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-white/10 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setAddExistingToFolderOpen(false)}
+                className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 text-xs font-semibold min-h-[40px]"
+              >
                 Listo
               </button>
             </div>

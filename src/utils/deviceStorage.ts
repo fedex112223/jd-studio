@@ -1,10 +1,11 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
-import { MaterialItem, PrivateProjectVaultRecord, Project } from '../types/animation';
+import { MaterialItem, PrivateProjectVaultRecord, Project, ProjectFolder } from '../types/animation';
 
 const LEGACY_PROJECTS_KEY = 'animatestudio_projects_v1';
 const LEGACY_VAULTS_KEY = 'jdstudio_private_vaults_v1';
 const LEGACY_MATERIALS_KEY = 'animatestudio_materials_v1';
+const LEGACY_FOLDERS_KEY = 'jdstudio_project_folders_v1';
 
 const IDB_NAME = 'jdstudio_device_storage_v1';
 const IDB_VERSION = 1;
@@ -16,6 +17,7 @@ const NATIVE_ROOT_DIR = 'JDstudio';
 const NATIVE_PROJECTS_DIR = `${NATIVE_ROOT_DIR}/projects`;
 const NATIVE_VAULTS_DIR = `${NATIVE_ROOT_DIR}/private-vaults`;
 const NATIVE_MATERIALS_FILE = `${NATIVE_ROOT_DIR}/materials.json`;
+const NATIVE_FOLDERS_FILE = `${NATIVE_ROOT_DIR}/folders.json`;
 
 export interface DeviceStorageDiagnostics {
   backend: 'capacitor-native' | 'indexeddb-persistent';
@@ -419,6 +421,72 @@ export async function saveMaterialsToDevice(items: MaterialItem[]): Promise<void
       return;
     }
     await idbSetMeta('materials_v1', items);
+  } catch {
+    // ignore
+  }
+}
+
+// ============================================================
+// Home Project Folders Persistence
+// ============================================================
+
+export async function loadFoldersFromDevice(): Promise<ProjectFolder[] | null> {
+  try {
+    if (isNative()) {
+      await ensureNativeDirectories();
+      try {
+        const res = await Filesystem.readFile({
+          path: NATIVE_FOLDERS_FILE,
+          directory: Directory.Data,
+          encoding: Encoding.UTF8,
+        });
+        if (typeof res.data === 'string') {
+          const parsed = JSON.parse(res.data);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch {
+        // not created yet
+      }
+      return null;
+    }
+
+    const stored = await idbGetMeta<ProjectFolder[]>('folders_v1');
+    if (Array.isArray(stored)) {
+      return stored;
+    }
+
+    const legacyRaw = localStorage.getItem(LEGACY_FOLDERS_KEY);
+    if (legacyRaw) {
+      const parsed = JSON.parse(legacyRaw);
+      if (Array.isArray(parsed)) {
+        await idbSetMeta('folders_v1', parsed);
+        return parsed;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveFoldersToDevice(folders: ProjectFolder[]): Promise<void> {
+  try {
+    try {
+      localStorage.setItem(LEGACY_FOLDERS_KEY, JSON.stringify(folders));
+    } catch {
+      // ignore quota
+    }
+    if (isNative()) {
+      await ensureNativeDirectories();
+      await Filesystem.writeFile({
+        path: NATIVE_FOLDERS_FILE,
+        directory: Directory.Data,
+        data: JSON.stringify(folders),
+        encoding: Encoding.UTF8,
+      });
+      return;
+    }
+    await idbSetMeta('folders_v1', folders);
   } catch {
     // ignore
   }
