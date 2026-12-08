@@ -1129,7 +1129,7 @@ export function drawSmoothStroke(
   if (brushStyle.startsWith('custom-') || customBrushCache.has(brushStyle)) {
     const customCanvas = customBrushCache.get(brushStyle) || getCachedBitmap(brushStyle);
     if (customCanvas) {
-      const stampSpacing = Math.max(3, strokeWidth * 0.45);
+      const stampSpacing = Math.max(1.2, strokeWidth * 0.12);
       let distSinceLastStamp = stampSpacing;
       ctx.globalAlpha = opacity;
 
@@ -4336,10 +4336,8 @@ export function renderSingleFrameLayers(
     }
 
     if (!isDeformModal && hasAnyActiveLayerTransform(layer.liveTransform)) {
-      const elsForCenter = layerElsForBounds || elements.filter((el) => el.layerId === layer.id);
-      const b = computeLayerElementsBounds(width, height, elsForCenter);
-      const cx = b ? b.x + b.width / 2 : width / 2;
-      const cy = b ? b.y + b.height / 2 : height / 2;
+      const cx = width / 2;
+      const cy = height / 2;
       const evalT = evaluateLayerLiveTransform(layer.liveTransform, liveTimeSec);
       targetCtx.translate(cx + evalT.offsetX, cy + evalT.offsetY);
       targetCtx.rotate((evalT.rotation * Math.PI) / 180);

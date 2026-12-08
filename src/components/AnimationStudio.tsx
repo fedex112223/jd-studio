@@ -18653,7 +18653,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   <input
                     type="range"
                     min={1}
-                    max={80}
+                    max={1500}
                     value={activeToolSize}
                     onPointerDown={() => setIsAdjustingSize(true)}
                     onPointerUp={() => setIsAdjustingSize(false)}
@@ -18662,6 +18662,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     className="w-full studio-slider"
                   />
                 </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="font-semibold text-neutral-200">Espaciado de trazo</span>
+                  <span className="font-mono tabular-nums text-neutral-300">
+                    {studioSettings.brushSpacing.toFixed(2)} px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={8}
+                  step={0.2}
+                  value={studioSettings.brushSpacing}
+                  onChange={(e) =>
+                    setStudioSettings((prev) => ({
+                      ...prev,
+                      brushSpacing: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full studio-slider"
+                  title="Separar o unir los trazos y sellos del pincel"
+                />
               </div>
 
               <div>

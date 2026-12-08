@@ -933,7 +933,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       <input
                         type="range"
                         min={1}
-                        max={80}
+                        max={1500}
                         value={currentSize}
                         onChange={(e) => onChangeToolSize(Number(e.target.value))}
                         className="w-full studio-slider"

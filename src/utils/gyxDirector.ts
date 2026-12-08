@@ -664,15 +664,15 @@ export function applyGyxDirectionToProject(
           ? rawType
           : 'path';
 
-      const cx = clamp(Number(pe.x) || w / 2, -w * 0.25, w * 1.25);
-      const cy = clamp(Number(pe.y) || h / 2, -h * 0.25, h * 1.25);
+      const cx = clamp(Number(pe.x) || w / 2, 20, w - 20);
+      const cy = clamp(Number(pe.y) || h / 2, 20, h - 20);
 
       let cleanPoints: Point[] | undefined = Array.isArray(pe.points)
         ? pe.points
             .filter((p) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)))
             .map((p) => ({
-              x: clamp(Number(p.x), -w * 0.25, w * 1.25),
-              y: clamp(Number(p.y), -h * 0.25, h * 1.25),
+              x: clamp(Number(p.x), 0, w),
+              y: clamp(Number(p.y), 0, h),
             }))
         : undefined;
 
