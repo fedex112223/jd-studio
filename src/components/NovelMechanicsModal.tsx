@@ -131,7 +131,7 @@ export const NovelMechanicsModal: React.FC<NovelMechanicsModalProps> = ({
       }}
     >
       <div
-        className="frosted-matte border border-white/15 rounded-t-3xl md:rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+        className="frosted-matte border border-white/15 rounded-t-3xl md:rounded-3xl w-full max-w-4xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden safe-pb"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >

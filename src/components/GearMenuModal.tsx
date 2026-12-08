@@ -719,7 +719,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
       }}
     >
       <div
-        className="frosted-matte border border-white/15 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-[gearPanelDeploy_0.34s_cubic-bezier(0.16,1,0.3,1)] origin-bottom md:origin-center"
+        className="frosted-matte border border-white/15 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden animate-[gearPanelDeploy_0.34s_cubic-bezier(0.16,1,0.3,1)] origin-bottom md:origin-center safe-pb"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
       >
@@ -2705,7 +2705,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               onSelectTool('move-object');
                               onClose();
                             }}
-                            className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800/25 text-neutral-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                            className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white min-h-[38px] min-w-[36px] flex items-center justify-center"
                             title="Mover / Rotar / Bucle en esta capa"
                           >
                             <Move className="w-4 h-4" />
@@ -2715,7 +2715,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               e.stopPropagation();
                               onToggleLayerVisible(layer.id);
                             }}
-                            className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                            className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white min-h-[38px] min-w-[36px] flex items-center justify-center"
                             title="Mostrar u ocultar capa"
                           >
                             {layer.visible ? <Eye className="w-4 h-4 text-neutral-300" /> : <EyeOff className="w-4 h-4 text-neutral-600" />}
@@ -2726,7 +2726,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                 e.stopPropagation();
                                 onDeleteLayer(layer.id);
                               }}
-                              className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800/20 text-neutral-400 hover:text-neutral-300 min-h-[38px] min-w-[36px] flex items-center justify-center"
+                              className="p-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white min-h-[38px] min-w-[36px] flex items-center justify-center"
                               title="Eliminar capa"
                             >
                               <Trash2 className="w-4 h-4" />

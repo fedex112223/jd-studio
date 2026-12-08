@@ -1295,7 +1295,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                               key={mp.label}
                               type="button"
                               onClick={() => setProportions(mp.p)}
-                              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-800/30 border border-neutral-700 text-[11px] font-semibold text-neutral-200"
+                              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-[11px] font-semibold text-neutral-200"
                             >
                               {mp.label}
                             </button>
@@ -1645,7 +1645,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                             <button
                               type="button"
                               onClick={handleStampSequence}
-                              className="flex-1 py-2 px-3 rounded-xl bg-neutral-700 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                              className="flex-1 py-2 px-3 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
                             >
                               <Film className="w-4 h-4" />
                               Secuencia → 2D
@@ -1656,7 +1656,7 @@ export const ThreeDReferenceStudio: React.FC<ThreeDReferenceStudioProps> = ({
                         <button
                           type="button"
                           onClick={handleProject3DSkeletonTo2D}
-                          className="py-2 px-3 rounded-xl bg-neutral-800/20 hover:bg-neutral-800/30 border border-neutral-500/50 text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                          className="py-2 px-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-500/50 text-neutral-200 text-xs font-semibold flex items-center justify-center gap-1.5"
                           title="Proyecta las juntas del personaje 3D al Bone Puppet 2D de tu dibujo"
                         >
                           <PersonStanding className="w-4 h-4" />

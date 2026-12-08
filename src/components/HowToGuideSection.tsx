@@ -241,7 +241,7 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar herramienta o efecto..."
-              className="w-full pl-10 pr-9 py-2.5 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs sm:text-sm text-white placeholder-slate-500 outline-none min-h-[42px]"
+              className="w-full pl-10 pr-9 py-2.5 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs sm:text-sm text-white placeholder:text-neutral-400 outline-none min-h-[42px]"
             />
             {searchQuery && (
               <button

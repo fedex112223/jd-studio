@@ -142,7 +142,7 @@ export const NodeViewOverlay: React.FC<NodeViewOverlayProps> = ({
     >
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl max-h-[90vh] frosted-matte border border-white/15 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-4xl max-h-[90dvh] frosted-matte border border-white/15 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">

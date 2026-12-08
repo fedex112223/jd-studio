@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { EffectLoopConfig, FrameScopeMode, LayerEffectsConfig } from '../types/animation';
 import { createDefaultEffectsConfig, hasAnyLoopingEffect } from '../utils/layerEffects';
+import { useScreenAdapter } from '../hooks/useScreenAdapter';
 
 const GLOW_SWATCHES = ['#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#a78bfa', '#ef4444', '#ffffff', '#0f172a'];
 
@@ -133,11 +134,21 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   onActivateLive,
   onClearLive,
 }) => {
+  const screen = useScreenAdapter();
   const [activeTab, setActiveTab] = useState<EffectTabId>('outerGlow');
   const [collapsed, setCollapsed] = useState(false);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    const maxX = Math.max(24, screen.width / 2 - 80);
+    const minY = -(screen.visualHeight - 130);
+    setDragOffset((prev) => ({
+      x: Math.max(-maxX, Math.min(maxX, prev.x)),
+      y: Math.max(minY, Math.min(6, prev.y)),
+    }));
+  }, [screen.width, screen.visualHeight]);
 
   useEffect(() => {
     return () => {
@@ -157,8 +168,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     const onMove = (me: PointerEvent) => {
       const dx = origX + (me.clientX - startX);
       const dy = origY + (me.clientY - startY);
-      const maxX = Math.max(40, window.innerWidth / 2 - 80);
-      const minY = -(window.innerHeight - 130);
+      const maxX = Math.max(24, screen.width / 2 - 80);
+      const minY = -(screen.visualHeight - 130);
       setDragOffset({
         x: Math.max(-maxX, Math.min(maxX, dx)),
         y: Math.max(minY, Math.min(6, dy)),
@@ -492,7 +503,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
         transform: 'translateX(-50%)',
         width: 'min(36rem, calc(100vw - 16px))',
       }}
-      className="fixed z-40 max-h-[75dvh] frosted-matte border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+      className="fixed z-40 max-h-[calc(var(--app-vh,100dvh)-84px)] frosted-matte border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col safe-pb"
     >
       {/* Top Action Header (Draggable) */}
       <div
@@ -547,7 +558,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {hasLiveOnLayer && onClearLive && (
             <button
               onClick={onClearLive}
-              className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-300 text-xs font-semibold min-h-[38px] flex items-center justify-center studio-interactive"
+              className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white text-xs font-semibold min-h-[38px] flex items-center justify-center studio-interactive"
               title="Quitar efecto en tiempo real de esta capa"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -556,7 +567,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
           <button
             onClick={onCancel}
-            className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-800/30 text-neutral-200 hover:text-neutral-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap studio-interactive"
+            className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap studio-interactive"
             title="Cerrar"
           >
             <X className="w-3.5 h-3.5" />

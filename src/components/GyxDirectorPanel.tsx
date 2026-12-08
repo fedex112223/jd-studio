@@ -25,6 +25,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import { useScreenAdapter } from '../hooks/useScreenAdapter';
 import {
   DEFAULT_GYX_DIRECTOR_SETTINGS,
   extractCanvasSpatialDigest,
@@ -161,6 +162,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
   onApplyPlan,
   onPlayAnimation,
 }) => {
+  const screen = useScreenAdapter();
   const [minimized, setMinimized] = useState(false);
   const [precisionOpen, setPrecisionOpen] = useState(false);
   const [settings, setSettings] = useState<GyxDirectorSettings>(DEFAULT_GYX_DIRECTOR_SETTINGS);
@@ -241,19 +243,18 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
   }, [messages, open, minimized]);
 
   useEffect(() => {
-    const clampOnResize = () => {
-      const panelW = minimized ? 228 : Math.min(400, window.innerWidth - 16);
-      setPos((prev) => ({
-        x: Math.max(8, Math.min(window.innerWidth - panelW - 8, prev.x)),
-        y: Math.max(8, Math.min(window.innerHeight - 72, prev.y)),
-      }));
-    };
-    window.addEventListener('resize', clampOnResize);
+    const panelW = minimized ? 228 : Math.min(400, screen.width - 16);
+    setPos((prev) => ({
+      x: Math.max(8, Math.min(Math.max(8, screen.width - panelW - 8), prev.x)),
+      y: Math.max(8, Math.min(Math.max(8, screen.visualHeight - 72), prev.y)),
+    }));
+  }, [minimized, screen.width, screen.visualHeight]);
+
+  useEffect(() => {
     return () => {
-      window.removeEventListener('resize', clampOnResize);
       dragCleanupRef.current?.();
     };
-  }, [minimized]);
+  }, []);
 
   if (!open) return null;
 
@@ -432,7 +433,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
         top: `${pos.y}px`,
         width: minimized ? 228 : 'min(400px, calc(100vw - 16px))',
       }}
-      className="fixed z-50 max-h-[calc(100dvh-16px)] frosted-matte border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col studio-fade-in"
+      className="fixed z-50 max-h-[calc(var(--app-vh,100dvh)-16px)] frosted-matte border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col studio-fade-in"
     >
       {/* DRAGGABLE HEADER */}
       <div

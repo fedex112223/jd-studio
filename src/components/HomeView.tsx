@@ -19,6 +19,7 @@ import {
   useUiGlassColor,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
+import { useScreenAdapter } from '../hooks/useScreenAdapter';
 
 const DISCORD_INVITE_URL = 'https://discord.gg/4XWZmVvm3';
 
@@ -48,6 +49,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDuplicateProject,
   onImportProject,
 }) => {
+  const screen = useScreenAdapter();
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [glassMenuOpen, setGlassMenuOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -150,7 +152,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col relative">
+    <div
+      style={{ minHeight: 'var(--app-vh, 100dvh)' }}
+      className="bg-neutral-950 text-neutral-100 flex flex-col relative w-full overflow-x-clip"
+    >
       {/* Monochrome ambient lighting so Translucent & Liquid glass visibly refract (hidden in flat mode) */}
       {glassMode !== 'flat' && (
         <div
@@ -188,7 +193,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* Clean Single-Row Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3.5 sm:px-6 md:px-10 py-3 border-b border-white/15 frosted-matte">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-6 md:px-10 py-2.5 sm:py-3 border-b border-white/15 frosted-matte safe-pt">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
           <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shrink-0 studio-logo-badge">
             <img
@@ -241,7 +246,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </header>
 
       {/* Main Home Content */}
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-5 md:px-10 py-8 space-y-10">
+      <main
+        className={`relative z-10 max-w-6xl w-full mx-auto ${
+          screen.isCompactWidth ? 'px-3 py-5 space-y-7' : 'px-4 sm:px-6 md:px-10 py-7 sm:py-8 space-y-9 sm:space-y-10'
+        } flex-1 safe-pb`}
+      >
         {importError && (
           <div className="bg-neutral-900 border border-neutral-600 rounded-2xl px-4 py-3 text-xs text-neutral-200 flex items-center justify-between">
             <span>{importError}</span>
@@ -252,7 +261,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
 
         {/* Hero / Quick Start Banner */}
-        <section className="bg-neutral-900 border border-neutral-800 rounded-3xl p-6 md:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <section className="bg-neutral-900 border border-neutral-800 rounded-3xl p-5 sm:p-6 md:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-5 sm:gap-6">
           <div className="space-y-2 max-w-xl">
             <h1 className="text-2xl md:text-3xl font-bold text-neutral-100 tracking-tight">
               Estudio de Animación Táctil
@@ -302,7 +311,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <span className="text-xs text-neutral-400">Toca para iniciar al instante</span>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div
+            className={`grid gap-2.5 sm:gap-3 ${
+              screen.width < 340
+                ? 'grid-cols-1'
+                : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
+            }`}
+          >
             {CANVAS_PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -311,11 +326,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   setProjectName(preset.name);
                   setCreatorOpen(true);
                 }}
-                className="bg-neutral-900 hover:bg-neutral-800/90 border border-neutral-800 hover:border-neutral-600 rounded-2xl p-4 text-left flex flex-col justify-between gap-3 min-h-[112px] studio-card-hover studio-interactive"
+                className="bg-neutral-900 hover:bg-neutral-800/90 border border-neutral-800 hover:border-neutral-600 rounded-2xl p-3.5 sm:p-4 text-left flex flex-col justify-between gap-2.5 sm:gap-3 min-h-[104px] sm:min-h-[112px] studio-card-hover studio-interactive"
               >
-                <div className="flex items-center justify-between w-full">
+                <div className="flex items-center justify-between w-full gap-1">
                   <span className="text-xs font-mono text-neutral-300 font-medium">{preset.aspectLabel}</span>
-                  <span className="text-[11px] font-mono text-neutral-500 tabular-nums">{preset.dpi} DPI</span>
+                  <span className="text-[11px] font-mono text-neutral-400 tabular-nums">{preset.dpi} DPI</span>
                 </div>
                 <div>
                   <div className="text-sm font-semibold text-neutral-100 leading-snug">{preset.name}</div>
@@ -715,7 +730,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
 
               {/* Resolution DPI & FPS */}
-              <div className={`grid gap-4 ${projectMode === 'drawing' ? 'grid-cols-1' : 'grid-cols-2'}`}>
+              <div className={`grid gap-4 ${projectMode === 'drawing' || screen.isCompactWidth ? 'grid-cols-1' : 'grid-cols-2'}`}>
                 <div>
                   <label className="block text-xs font-semibold text-neutral-300 mb-2">
                     Resolución (DPI)

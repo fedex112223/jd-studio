@@ -161,28 +161,32 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
     };
   }
   if (mode === 'frosted') {
+    const fScale = lum > 0.48 ? 0.42 : 0.78;
+    const fr = clampByte(rawR * fScale);
+    const fg = clampByte(rawG * fScale);
+    const fb = clampByte(rawB * fScale);
     return {
-      bg: `rgba(${rawR}, ${rawG}, ${rawB}, ${lum > 0.65 ? 0.14 : 0.24})`,
-      subtleBg: `rgba(${rawR}, ${rawG}, ${rawB}, ${lum > 0.65 ? 0.09 : 0.16})`,
-      chipBg: `rgba(${clampByte(rawR + 24)}, ${clampByte(rawG + 24)}, ${clampByte(rawB + 24)}, 0.24)`,
-      activeBg: `rgba(${clampByte(rawR + 50)}, ${clampByte(rawG + 50)}, ${clampByte(rawB + 50)}, 0.42)`,
-      border: `rgba(${borderR}, ${borderG}, ${borderB}, 0.42)`,
+      bg: `rgba(${fr}, ${fg}, ${fb}, 0.62)`,
+      subtleBg: `rgba(${clampByte(fr * 0.8)}, ${clampByte(fg * 0.8)}, ${clampByte(fb * 0.8)}, 0.54)`,
+      chipBg: `rgba(${clampByte(fr + 20)}, ${clampByte(fg + 20)}, ${clampByte(fb + 20)}, 0.72)`,
+      activeBg: `rgba(${clampByte(fr + 48)}, ${clampByte(fg + 48)}, ${clampByte(fb + 48)}, 0.84)`,
+      border: `rgba(${borderR}, ${borderG}, ${borderB}, 0.34)`,
     };
   }
   if (mode === 'liquid') {
     return {
-      bg: `rgba(${r}, ${g}, ${b}, 0.46)`,
-      subtleBg: `rgba(${clampByte(r * 0.72)}, ${clampByte(g * 0.72)}, ${clampByte(b * 0.72)}, 0.38)`,
-      chipBg: `rgba(${clampByte(r + 22)}, ${clampByte(g + 22)}, ${clampByte(b + 22)}, 0.52)`,
-      activeBg: `rgba(${clampByte(r + 58)}, ${clampByte(g + 58)}, ${clampByte(b + 58)}, 0.66)`,
-      border: `rgba(${borderR}, ${borderG}, ${borderB}, 0.36)`,
+      bg: `rgba(${r}, ${g}, ${b}, 0.56)`,
+      subtleBg: `rgba(${clampByte(r * 0.72)}, ${clampByte(g * 0.72)}, ${clampByte(b * 0.72)}, 0.46)`,
+      chipBg: `rgba(${clampByte(r + 22)}, ${clampByte(g + 22)}, ${clampByte(b + 22)}, 0.64)`,
+      activeBg: `rgba(${clampByte(r + 58)}, ${clampByte(g + 58)}, ${clampByte(b + 58)}, 0.76)`,
+      border: `rgba(${borderR}, ${borderG}, ${borderB}, 0.34)`,
     };
   }
   return {
-    bg: `rgba(${r}, ${g}, ${b}, 0.64)`,
-    subtleBg: `rgba(${clampByte(r * 0.74)}, ${clampByte(g * 0.74)}, ${clampByte(b * 0.74)}, 0.56)`,
-    chipBg: `rgba(${clampByte(r + 24)}, ${clampByte(g + 24)}, ${clampByte(b + 24)}, 0.58)`,
-    activeBg: `rgba(${clampByte(r + 54)}, ${clampByte(g + 54)}, ${clampByte(b + 54)}, 0.72)`,
+    bg: `rgba(${r}, ${g}, ${b}, 0.68)`,
+    subtleBg: `rgba(${clampByte(r * 0.74)}, ${clampByte(g * 0.74)}, ${clampByte(b * 0.74)}, 0.60)`,
+    chipBg: `rgba(${clampByte(r + 24)}, ${clampByte(g + 24)}, ${clampByte(b + 24)}, 0.66)`,
+    activeBg: `rgba(${clampByte(r + 54)}, ${clampByte(g + 54)}, ${clampByte(b + 54)}, 0.78)`,
     border: `rgba(${borderR}, ${borderG}, ${borderB}, 0.26)`,
   };
 }
@@ -195,7 +199,7 @@ function computeBlurFilterStrings(mode: UiGlassMode, blurPx: number): { main: st
   }
   if (mode === 'frosted') {
     return {
-      main: `blur(${b}px) saturate(132%) brightness(1.05)`,
+      main: `blur(${b}px) saturate(132%) brightness(1.02)`,
       subtle: `blur(${sub}px) saturate(125%)`,
     };
   }
@@ -244,12 +248,12 @@ export function getGlassModePreviewStyle(
   }
   if (mode === 'frosted') {
     return {
-      backgroundColor: tokens ? tokens.bg : 'rgba(255, 255, 255, 0.14)',
+      backgroundColor: tokens ? tokens.bg : 'rgba(18, 20, 26, 0.62)',
       backgroundImage:
-        'linear-gradient(145deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 100%)',
+        'linear-gradient(145deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.04) 100%)',
       boxShadow:
-        'inset 0 0 14px rgba(255,255,255,0.22), inset 0 1px 0 rgba(255,255,255,0.55)',
-      borderColor: tokens ? tokens.border : 'rgba(255,255,255,0.36)',
+        'inset 0 0 14px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.42)',
+      borderColor: tokens ? tokens.border : 'rgba(255,255,255,0.32)',
       backdropFilter: blurFilters.main,
     };
   }

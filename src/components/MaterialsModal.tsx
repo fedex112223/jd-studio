@@ -65,7 +65,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
       onWheel={(e) => e.stopPropagation()}
     >
       <div
-        className="frosted-matte border border-white/15 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden"
+        className="frosted-matte border border-white/15 rounded-t-3xl md:rounded-3xl w-full max-w-xl max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden safe-pb"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="md:hidden w-10 h-1.5 bg-neutral-600/80 rounded-full mx-auto mt-2.5 shrink-0" />
@@ -246,7 +246,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                         e.stopPropagation();
                         onDeleteMaterial(item.id);
                       }}
-                      className="w-8 h-8 rounded-lg bg-neutral-900 hover:bg-neutral-800/20 text-neutral-400 hover:text-neutral-300 flex items-center justify-center shrink-0"
+                      className="w-8 h-8 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center shrink-0"
                       title="Eliminar material"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
