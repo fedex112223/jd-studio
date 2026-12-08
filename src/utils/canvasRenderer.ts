@@ -819,32 +819,21 @@ function sampleSmoothCurve(points: Point[], stepPx = 2.2): Point[] {
   for (let i = 1; i < points.length; i++) {
     approxTotal += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
   }
-  const effectiveStep = Math.max(1.25, Math.max(stepPx, approxTotal / 680));
+  const effectiveStep = Math.max(1.0, Math.min(stepPx, approxTotal / Math.max(10, points.length * 4)));
   const out: Point[] = [points[0]];
-
-  const pushSegment = (p0: Point, p1: Point, p2: Point) => {
-    const approxLen = Math.hypot(p1.x - p0.x, p1.y - p0.y) + Math.hypot(p2.x - p1.x, p2.y - p1.y);
-    const steps = Math.max(2, Math.min(28, Math.ceil(approxLen / effectiveStep)));
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i];
+    const p1 = points[i + 1];
+    const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    const steps = Math.max(1, Math.ceil(segLen / effectiveStep));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
-      const mt = 1 - t;
       out.push({
-        x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
-        y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y,
+        x: p0.x + (p1.x - p0.x) * t,
+        y: p0.y + (p1.y - p0.y) * t,
       });
     }
-  };
-
-  let prev = points[0];
-  for (let i = 1; i < points.length - 1; i++) {
-    const mid = {
-      x: (points[i].x + points[i + 1].x) / 2,
-      y: (points[i].y + points[i + 1].y) / 2,
-    };
-    pushSegment(prev, points[i], mid);
-    prev = mid;
   }
-  out.push(points[points.length - 1]);
   return out;
 }
 
