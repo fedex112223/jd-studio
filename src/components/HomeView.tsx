@@ -1,14 +1,26 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
-  ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw
+  ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
+  FolderLock, Lock, Search, KeyRound, ShieldCheck
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
-import { CanvasPreset, Project, ProjectMode } from '../types/animation';
+import {
+  CanvasPreset,
+  PrivateProjectPublicSummary,
+  Project,
+  ProjectMode,
+  UnlockedPrivateSession,
+} from '../types/animation';
 import { renderProjectThumbnail } from '../utils/canvasRenderer';
 import { HowToGuideSection } from './HowToGuideSection';
 import { PWAInstallButton } from './PWAInstallButton';
+import {
+  CreatePrivateVaultModal,
+  UnlockPrivateVaultModal,
+} from './PrivateVaultModals';
+import { searchPrivateVaults } from '../utils/privateVaultApi';
 import {
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
@@ -39,6 +51,7 @@ interface HomeViewProps {
   onDeleteProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
   onImportProject: (project: Project) => void;
+  onOpenPrivateSession: (session: UnlockedPrivateSession) => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -48,6 +61,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDeleteProject,
   onDuplicateProject,
   onImportProject,
+  onOpenPrivateSession,
 }) => {
   const screen = useScreenAdapter();
   const [creatorOpen, setCreatorOpen] = useState(false);
@@ -57,6 +71,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
+
+  // Private encrypted project folders state
+  const [privateSearchQuery, setPrivateSearchQuery] = useState('');
+  const [privateVaults, setPrivateVaults] = useState<PrivateProjectPublicSummary[]>([]);
+  const [privateSearchLoading, setPrivateSearchLoading] = useState(false);
+  const [createPrivateOpen, setCreatePrivateOpen] = useState(false);
+  const [createPrivateSourceId, setCreatePrivateSourceId] = useState<string | null>(null);
+  const [unlockModalState, setUnlockModalState] = useState<{
+    vault: PrivateProjectPublicSummary;
+    mode: 'open' | 'delete';
+  } | null>(null);
+
+  const refreshPrivateVaults = async (queryText: string = privateSearchQuery) => {
+    setPrivateSearchLoading(true);
+    try {
+      const results = await searchPrivateVaults(queryText);
+      setPrivateVaults(results);
+    } finally {
+      setPrivateSearchLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setPrivateSearchLoading(true);
+      try {
+        const results = await searchPrivateVaults(privateSearchQuery);
+        if (active) setPrivateVaults(results);
+      } finally {
+        if (active) setPrivateSearchLoading(false);
+      }
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [privateSearchQuery]);
 
   // Canvas creator form state
   const [selectedPresetId, setSelectedPresetId] = useState<string>('mobile-vertical');
@@ -278,7 +330,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </a>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
+          <div className="flex flex-col sm:flex-row flex-wrap items-center gap-2.5 w-full md:w-auto">
             <button
               onClick={() => {
                 setProjectMode('animation');
@@ -300,6 +352,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               <Pencil className="w-4 h-4 text-neutral-300 icon-anim-brush" />
               Modo Solo Dibujo
+            </button>
+            <button
+              onClick={() => {
+                setCreatePrivateSourceId(null);
+                setCreatePrivateOpen(true);
+              }}
+              className="w-full sm:w-auto flex-1 px-5 py-3.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-sm font-semibold rounded-2xl flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap studio-interactive"
+              title="Crear carpeta de proyecto privado cifrada con contraseña y nombre público buscable"
+            >
+              <FolderLock className="w-4 h-4 text-emerald-300" />
+              Proyecto Privado
             </button>
           </div>
         </section>
@@ -482,6 +545,143 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
 
+        {/* Private Encrypted Project Folders & Public Name Search */}
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base md:text-lg font-semibold text-neutral-100 flex items-center gap-2">
+                <FolderLock className="w-5 h-5 text-emerald-400" />
+                Proyectos Privados (Cifrados con Contraseña)
+              </h2>
+              <p className="text-xs text-neutral-400">
+                Busca cualquier carpeta por su nombre público e ingresa la contraseña de su dueño para descifrar su animación 2D o dibujo
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCreatePrivateSourceId(null);
+                setCreatePrivateOpen(true);
+              }}
+              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[42px] studio-interactive"
+            >
+              <Plus className="w-4 h-4" />
+              Crear Carpeta Privada
+            </button>
+          </div>
+
+          {/* Search Public Name Input */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={privateSearchQuery}
+              onChange={(e) => setPrivateSearchQuery(e.target.value)}
+              placeholder="Buscar proyecto privado por nombre público o dueño..."
+              className="w-full bg-neutral-900 border border-neutral-800 focus:border-emerald-400 rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-colors"
+            />
+            {privateSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setPrivateSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-400 hover:text-white"
+                title="Limpiar búsqueda"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {privateSearchLoading && privateVaults.length === 0 ? (
+            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-6 text-center text-xs text-neutral-400">
+              Buscando proyectos privados...
+            </div>
+          ) : privateVaults.length === 0 ? (
+            <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-7 text-center space-y-2">
+              <div className="w-11 h-11 rounded-2xl bg-neutral-800 border border-neutral-700 text-emerald-400 flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-5 h-5" />
+              </div>
+              <p className="text-sm font-medium text-neutral-200">
+                {privateSearchQuery.trim()
+                  ? `No se encontraron carpetas privadas con "${privateSearchQuery.trim()}"`
+                  : 'Aún no hay carpetas de proyectos privados'}
+              </p>
+              <p className="text-xs text-neutral-400 max-w-md mx-auto">
+                Crea una carpeta privada con nombre público y contraseña para guardar animaciones 2D o dibujos completamente cifrados.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {privateVaults.map((vault) => (
+                <div
+                  key={vault.id}
+                  className="bg-neutral-900 border border-neutral-800 hover:border-emerald-500/45 rounded-2xl overflow-hidden flex flex-col studio-card-hover"
+                >
+                  {/* Encrypted Vault Cover (never leaks secret artwork thumbnail) */}
+                  <button
+                    type="button"
+                    onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                    className="relative bg-neutral-950 h-36 w-full flex flex-col items-center justify-center gap-2 p-4 overflow-hidden group cursor-pointer"
+                  >
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center group-hover:scale-105 transition-transform">
+                      <Lock className="w-6 h-6" />
+                    </div>
+                    <span className="text-[11px] font-semibold text-neutral-300 flex items-center gap-1.5">
+                      <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                      Contenido cifrado · Toca para acceder
+                    </span>
+                    <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300">
+                      {vault.mode === 'drawing' ? 'Dibujo' : 'Animación 2D'}
+                    </span>
+                  </button>
+
+                  <div className="p-4 flex items-center justify-between gap-2 border-t border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                      className="text-left flex-1 min-w-0"
+                    >
+                      <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
+                        <span className="truncate">{vault.publicName}</span>
+                      </div>
+                      <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
+                        {vault.mode === 'drawing'
+                          ? `${vault.width}×${vault.height} · ${vault.layerCount} capas`
+                          : `${vault.width}×${vault.height} · ${vault.frameCount} fot. · ${vault.fps} FPS`}
+                      </div>
+                      {vault.ownerAlias && (
+                        <div className="text-[11px] text-emerald-300/80 mt-0.5 truncate">
+                          Dueño: {vault.ownerAlias}
+                        </div>
+                      )}
+                    </button>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                        className="px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-neutral-950 border border-emerald-500/40 rounded-xl min-h-[40px] text-xs font-bold flex items-center gap-1.5 studio-interactive"
+                        title="Abrir con contraseña"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>Acceder</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUnlockModalState({ vault, mode: 'delete' })}
+                        className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
+                        title="Eliminar carpeta privada (requiere contraseña)"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* Saved Projects Gallery */}
         <section className="space-y-4 pb-8">
           <div className="flex items-center justify-between">
@@ -541,6 +741,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         title="Abrir estudio"
                       >
                         <Play className="w-4 h-4 icon-anim-play" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          setCreatePrivateSourceId(proj.id);
+                          setCreatePrivateOpen(true);
+                        }}
+                        className="p-2.5 bg-neutral-800 hover:bg-emerald-500/20 text-neutral-300 hover:text-emerald-300 rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
+                        title="Cifrar en carpeta privada con contraseña"
+                      >
+                        <Lock className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => onDuplicateProject(proj.id)}
@@ -1097,6 +1307,36 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>,
         document.body
       )}
+
+      {/* PRIVATE ENCRYPTED PROJECT MODALS */}
+      <CreatePrivateVaultModal
+        open={createPrivateOpen}
+        onClose={() => {
+          setCreatePrivateOpen(false);
+          setCreatePrivateSourceId(null);
+        }}
+        existingProjects={projects}
+        preselectedSourceProjectId={createPrivateSourceId}
+        onCreated={(session, options) => {
+          if (options.removeSourceProjectId) {
+            onDeleteProject(options.removeSourceProjectId);
+          }
+          refreshPrivateVaults(privateSearchQuery);
+          if (options.openImmediately) {
+            onOpenPrivateSession(session);
+          }
+        }}
+      />
+
+      <UnlockPrivateVaultModal
+        vault={unlockModalState?.vault || null}
+        mode={unlockModalState?.mode || 'open'}
+        onClose={() => setUnlockModalState(null)}
+        onUnlocked={(session) => onOpenPrivateSession(session)}
+        onDeleted={(vaultId) => {
+          setPrivateVaults((prev) => prev.filter((v) => v.id !== vaultId));
+        }}
+      />
     </div>
   );
 };

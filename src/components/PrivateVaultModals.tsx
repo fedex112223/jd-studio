@@ -1,0 +1,797 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Check,
+  Eye,
+  EyeOff,
+  Film,
+  FolderLock,
+  KeyRound,
+  Lock,
+  Pencil,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
+import {
+  PrivateProjectPublicSummary,
+  Project,
+  ProjectMode,
+  UnlockedPrivateSession,
+} from '../types/animation';
+import {
+  createPrivateVault,
+  deletePrivateVaultWithPassword,
+  unlockPrivateVault,
+} from '../utils/privateVaultApi';
+
+interface CreatePrivateVaultModalProps {
+  open: boolean;
+  onClose: () => void;
+  existingProjects: Project[];
+  preselectedSourceProjectId?: string | null;
+  onCreated: (
+    session: UnlockedPrivateSession,
+    options: { openImmediately: boolean; removeSourceProjectId?: string }
+  ) => void;
+}
+
+export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = ({
+  open,
+  onClose,
+  existingProjects,
+  preselectedSourceProjectId,
+  onCreated,
+}) => {
+  const [sourceType, setSourceType] = useState<'new' | 'existing' | 'import'>('new');
+  const [publicName, setPublicName] = useState('');
+  const [ownerAlias, setOwnerAlias] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+
+  // New project configuration
+  const [mode, setMode] = useState<ProjectMode>('animation');
+  const [selectedPresetId, setSelectedPresetId] = useState('mobile-vertical');
+  const [width, setWidth] = useState(1080);
+  const [height, setHeight] = useState(1920);
+  const [fps, setFps] = useState(12);
+  const [paperColor, setPaperColor] = useState('#ffffff');
+  const [initialFrames, setInitialFrames] = useState(4);
+
+  // Existing project / JSON import
+  const [selectedExistingId, setSelectedExistingId] = useState<string>(
+    existingProjects[0]?.id || ''
+  );
+  const [moveInsteadOfCopy, setMoveInsteadOfCopy] = useState(false);
+  const [importedJsonProject, setImportedJsonProject] = useState<Project | null>(null);
+  const [openImmediately, setOpenImmediately] = useState(true);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setError('');
+    if (preselectedSourceProjectId) {
+      const found = existingProjects.find((p) => p.id === preselectedSourceProjectId);
+      if (found) {
+        setSourceType('existing');
+        setSelectedExistingId(found.id);
+        setPublicName(found.name);
+        setMoveInsteadOfCopy(true);
+        return;
+      }
+    }
+    if (!selectedExistingId && existingProjects[0]) {
+      setSelectedExistingId(existingProjects[0].id);
+    }
+  }, [open, preselectedSourceProjectId, existingProjects]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  const passwordStrength =
+    password.length >= 10
+      ? { label: 'Fuerte', color: 'text-emerald-400' }
+      : password.length >= 6
+      ? { label: 'Media', color: 'text-amber-400' }
+      : password.length > 0
+      ? { label: 'Corta (mín. 4)', color: 'text-rose-400' }
+      : null;
+
+  const handleFileImport = (file: File) => {
+    setError('');
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.target?.result || '{}')) as Project;
+        if (
+          !parsed ||
+          typeof parsed.width !== 'number' ||
+          typeof parsed.height !== 'number' ||
+          !Array.isArray(parsed.layers) ||
+          !Array.isArray(parsed.frames)
+        ) {
+          setError('Archivo .json inválido para proyecto de JD studio.');
+          return;
+        }
+        setImportedJsonProject(parsed);
+        if (!publicName.trim() && parsed.name) {
+          setPublicName(parsed.name);
+        }
+      } catch {
+        setError('No se pudo leer el archivo JSON.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+
+    const cleanName = publicName.trim();
+    if (!cleanName) {
+      setError('Ingresa un nombre público para poder buscar esta carpeta.');
+      return;
+    }
+    if (password.length < 4) {
+      setError('La contraseña debe tener al menos 4 caracteres.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Las contraseñas no coinciden.');
+      return;
+    }
+
+    let projectToEncrypt: Project;
+    let removeSourceProjectId: string | undefined;
+
+    if (sourceType === 'existing') {
+      const source = existingProjects.find((p) => p.id === selectedExistingId);
+      if (!source) {
+        setError('Selecciona un proyecto existente válido.');
+        return;
+      }
+      projectToEncrypt = {
+        ...JSON.parse(JSON.stringify(source)),
+        id: `proj-priv-${Date.now()}`,
+        name: cleanName,
+        updatedAt: Date.now(),
+      };
+      if (moveInsteadOfCopy && existingProjects.length > 1) {
+        removeSourceProjectId = source.id;
+      }
+    } else if (sourceType === 'import') {
+      if (!importedJsonProject) {
+        setError('Sube un archivo .json de animación o dibujo para cifrarlo.');
+        return;
+      }
+      projectToEncrypt = {
+        ...JSON.parse(JSON.stringify(importedJsonProject)),
+        id: `proj-priv-${Date.now()}`,
+        name: cleanName,
+        updatedAt: Date.now(),
+      };
+    } else {
+      const safeW = Math.max(128, Math.min(4096, Number(width) || 1080));
+      const safeH = Math.max(128, Math.min(4096, Number(height) || 1920));
+      const frameCount = mode === 'drawing' ? 1 : Math.max(1, initialFrames);
+      projectToEncrypt = {
+        id: `proj-priv-${Date.now()}`,
+        name: cleanName,
+        mode,
+        width: safeW,
+        height: safeH,
+        dpi: 150,
+        fps,
+        paperColor,
+        updatedAt: Date.now(),
+        layers: [
+          { id: 'layer-sketch', name: 'Boceto', visible: true, opacity: 1 },
+          { id: 'layer-ink', name: 'Tinta', visible: true, opacity: 1 },
+        ],
+        frames: Array.from({ length: frameCount }, (_, i) => ({
+          id: `f-${Date.now()}-${i}`,
+          elements: [],
+        })),
+      };
+    }
+
+    setSubmitting(true);
+    try {
+      const { session } = await createPrivateVault({
+        publicName: cleanName,
+        ownerAlias,
+        password,
+        project: projectToEncrypt,
+      });
+
+      setPassword('');
+      setConfirmPassword('');
+      setPublicName('');
+      setOwnerAlias('');
+      setImportedJsonProject(null);
+      onCreated(session, { openImmediately, removeSourceProjectId });
+      onClose();
+    } catch (err: any) {
+      setError(err?.message || 'No se pudo cifrar y crear el proyecto privado.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      onClick={onClose}
+      onWheel={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[110] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 md:p-4"
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="frosted-matte border border-white/15 rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden studio-modal-content"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300 shrink-0">
+              <FolderLock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-white truncate">
+                Crear Carpeta de Proyecto Privado
+              </h2>
+              <p className="text-[11px] text-neutral-300/80 truncate">
+                Cifrado AES-256 con contraseña del dueño · Buscable por nombre público
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 shrink-0 studio-interactive"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-5 space-y-4 touch-scroll-y flex-1 min-h-0">
+          {error && (
+            <div className="bg-rose-950/70 border border-rose-500/50 text-rose-200 rounded-xl px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
+
+          {/* Public Name & Owner */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
+                Nombre público (buscable) *
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={publicName}
+                onChange={(e) => setPublicName(e.target.value)}
+                placeholder="Ej. Escena Secreta Ep. 3"
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-neutral-300 mb-1.5">
+                Dueño / Creador (opcional)
+              </label>
+              <input
+                type="text"
+                maxLength={50}
+                value={ownerAlias}
+                onChange={(e) => setOwnerAlias(e.target.value)}
+                placeholder="Ej. Tu nombre o estudio"
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-neutral-400"
+              />
+            </div>
+          </div>
+
+          {/* Password Setup */}
+          <div className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                Contraseña de acceso y cifrado
+              </span>
+              {passwordStrength && (
+                <span className={`text-[11px] font-semibold ${passwordStrength.color}`}>
+                  {passwordStrength.label}
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Crea una contraseña"
+                  autoComplete="new-password"
+                  className="w-full bg-neutral-900 border border-neutral-700 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
+                  tabIndex={-1}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirmar contraseña"
+                autoComplete="new-password"
+                className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
+              />
+            </div>
+
+            <p className="text-[11px] text-neutral-400 leading-snug">
+              Todo el contenido guardado (fotogramas, capas, trazos, pinceles y audio) se cifra localmente con esta contraseña antes de guardarse. Sin ella nadie podrá ver ni modificar el proyecto.
+            </p>
+          </div>
+
+          {/* Content Source Tabs */}
+          <div className="space-y-3">
+            <label className="block text-xs font-semibold text-neutral-200">
+              ¿Qué habrá guardado dentro de esta carpeta privada?
+            </label>
+            <div className="grid grid-cols-3 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
+              <button
+                type="button"
+                onClick={() => setSourceType('new')}
+                className={`py-2 px-2 rounded-lg text-xs font-semibold transition-colors ${
+                  sourceType === 'new'
+                    ? 'bg-neutral-200 text-neutral-950'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Nuevo proyecto
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceType('existing')}
+                className={`py-2 px-2 rounded-lg text-xs font-semibold transition-colors ${
+                  sourceType === 'existing'
+                    ? 'bg-neutral-200 text-neutral-950'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Proyecto actual
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceType('import')}
+                className={`py-2 px-2 rounded-lg text-xs font-semibold transition-colors ${
+                  sourceType === 'import'
+                    ? 'bg-neutral-200 text-neutral-950'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                Importar .json
+              </button>
+            </div>
+
+            {sourceType === 'new' && (
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3.5 space-y-3.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMode('animation')}
+                    className={`p-2.5 rounded-xl border text-left flex items-center gap-2 ${
+                      mode === 'animation'
+                        ? 'bg-neutral-800 border-neutral-400 text-white'
+                        : 'bg-neutral-900/60 border-neutral-800 text-neutral-400'
+                    }`}
+                  >
+                    <Film className="w-4 h-4 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold">Animación 2D</div>
+                      <div className="text-[10px] text-neutral-400">Con fotogramas</div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode('drawing')}
+                    className={`p-2.5 rounded-xl border text-left flex items-center gap-2 ${
+                      mode === 'drawing'
+                        ? 'bg-neutral-800 border-neutral-400 text-white'
+                        : 'bg-neutral-900/60 border-neutral-800 text-neutral-400'
+                    }`}
+                  >
+                    <Pencil className="w-4 h-4 shrink-0" />
+                    <div>
+                      <div className="text-xs font-bold">Dibujo Normal</div>
+                      <div className="text-[10px] text-neutral-400">Solo lienzo y capas</div>
+                    </div>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CANVAS_PRESETS.slice(0, 3).map((preset) => (
+                    <button
+                      type="button"
+                      key={preset.id}
+                      onClick={() => {
+                        setSelectedPresetId(preset.id);
+                        setWidth(preset.width);
+                        setHeight(preset.height);
+                      }}
+                      className={`p-2 rounded-xl border text-left ${
+                        selectedPresetId === preset.id
+                          ? 'bg-neutral-800 border-neutral-400 text-white'
+                          : 'bg-neutral-900/60 border-neutral-800 text-neutral-400'
+                      }`}
+                    >
+                      <div className="text-[11px] font-semibold truncate">{preset.name}</div>
+                      <div className="text-[10px] font-mono tabular-nums">
+                        {preset.width}×{preset.height}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {mode === 'animation' && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <span className="text-[11px] text-neutral-400 block mb-1">FPS</span>
+                      <div className="flex gap-1 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
+                        {[8, 12, 24].map((v) => (
+                          <button
+                            type="button"
+                            key={v}
+                            onClick={() => setFps(v)}
+                            className={`flex-1 py-1 rounded-lg text-xs font-mono ${
+                              fps === v ? 'bg-neutral-200 text-neutral-950 font-bold' : 'text-neutral-400'
+                            }`}
+                          >
+                            {v}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-neutral-400 block mb-1">Fotogramas</span>
+                      <div className="flex gap-1 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
+                        {[2, 4, 8].map((c) => (
+                          <button
+                            type="button"
+                            key={c}
+                            onClick={() => setInitialFrames(c)}
+                            className={`flex-1 py-1 rounded-lg text-xs font-mono ${
+                              initialFrames === c ? 'bg-neutral-200 text-neutral-950 font-bold' : 'text-neutral-400'
+                            }`}
+                          >
+                            {c}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <span className="text-[11px] text-neutral-400 block mb-1">Papel inicial</span>
+                  <div className="flex gap-1.5">
+                    {PAPER_COLORS.slice(0, 4).map((c) => (
+                      <button
+                        type="button"
+                        key={c.value}
+                        onClick={() => setPaperColor(c.value)}
+                        className={`flex-1 py-1.5 px-2 rounded-xl border text-[11px] flex items-center justify-center gap-1.5 ${
+                          paperColor === c.value
+                            ? 'border-neutral-400 bg-neutral-800 text-white'
+                            : 'border-neutral-800 bg-neutral-900 text-neutral-400'
+                        }`}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full border border-neutral-500"
+                          style={{
+                            backgroundColor: c.value === 'transparent' ? '#262626' : c.value,
+                          }}
+                        />
+                        <span className="truncate">{c.label.split(' ')[0]}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {sourceType === 'existing' && (
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3.5 space-y-3">
+                {existingProjects.length === 0 ? (
+                  <p className="text-xs text-neutral-400">
+                    No hay proyectos guardados aún en Inicio.
+                  </p>
+                ) : (
+                  <>
+                    <div>
+                      <label className="text-[11px] text-neutral-400 block mb-1.5">
+                        Elige un proyecto (animación 2D o dibujo ya guardado) para cifrarlo dentro:
+                      </label>
+                      <select
+                        value={selectedExistingId}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setSelectedExistingId(id);
+                          const proj = existingProjects.find((p) => p.id === id);
+                          if (proj && !publicName.trim()) setPublicName(proj.name);
+                        }}
+                        className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2.5 text-sm text-white outline-none"
+                      >
+                        {existingProjects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} · {p.mode === 'drawing' ? 'Solo Dibujo' : `${p.frames.length} fot. (${p.fps} FPS)`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {existingProjects.length > 1 && (
+                      <label className="flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={moveInsteadOfCopy}
+                          onChange={(e) => setMoveInsteadOfCopy(e.target.checked)}
+                          className="rounded border-neutral-600 bg-neutral-900"
+                        />
+                        <span>Quitar copia pública de "Tus Proyectos" al moverlo a carpeta privada</span>
+                      </label>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {sourceType === 'import' && (
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3.5 space-y-2.5">
+                <label className="w-full py-4 px-3 rounded-xl border border-dashed border-neutral-700 hover:border-neutral-500 bg-neutral-900/60 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center">
+                  <Upload className="w-5 h-5 text-emerald-400" />
+                  <span className="text-xs font-semibold text-white">
+                    {importedJsonProject
+                      ? `Cargado: "${importedJsonProject.name}" (${importedJsonProject.frames.length} fot.)`
+                      : 'Seleccionar respaldo .json de animación 2D o dibujo'}
+                  </span>
+                  <span className="text-[11px] text-neutral-400">
+                    Se cifrará completamente con tu contraseña al guardar
+                  </span>
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleFileImport(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <label className="flex items-center gap-2 text-xs text-neutral-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={openImmediately}
+              onChange={(e) => setOpenImmediately(e.target.checked)}
+              className="rounded border-neutral-600 bg-neutral-900"
+            />
+            <span>Abrir estudio automáticamente después de crear la carpeta privada</span>
+          </label>
+        </div>
+
+        {/* Footer */}
+        <div className="p-4 border-t border-white/10 frosted-matte-subtle shrink-0">
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-neutral-950 text-sm font-bold rounded-2xl transition-all flex items-center justify-center gap-2 min-h-[46px] shadow-lg"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            {submitting ? 'Cifrando proyecto...' : 'Crear y Cifrar Proyecto Privado'}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+};
+
+interface UnlockPrivateVaultModalProps {
+  vault: PrivateProjectPublicSummary | null;
+  mode: 'open' | 'delete';
+  onClose: () => void;
+  onUnlocked: (session: UnlockedPrivateSession) => void;
+  onDeleted: (vaultId: string) => void;
+}
+
+export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = ({
+  vault,
+  mode,
+  onClose,
+  onUnlocked,
+  onDeleted,
+}) => {
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (vault) {
+      setPassword('');
+      setError('');
+      setShowPassword(false);
+    }
+  }, [vault?.id, mode]);
+
+  if (!vault || typeof document === 'undefined') return null;
+
+  const isDelete = mode === 'delete';
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!password) {
+      setError('Ingresa la contraseña del creador.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (isDelete) {
+        await deletePrivateVaultWithPassword(vault, password);
+        setPassword('');
+        onDeleted(vault.id);
+        onClose();
+      } else {
+        const session = await unlockPrivateVault(vault, password);
+        setPassword('');
+        onUnlocked(session);
+        onClose();
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Contraseña incorrecta.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      onClick={onClose}
+      onWheel={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden studio-modal-content"
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${
+                isDelete
+                  ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                  : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+              }`}
+            >
+              {isDelete ? <Trash2 className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-white truncate">
+                {isDelete ? 'Eliminar Carpeta Privada' : 'Acceso a Proyecto Privado'}
+              </h3>
+              <p className="text-[11px] text-neutral-300/80 truncate">
+                {vault.publicName}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {/* Public Info Summary */}
+          <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate">{vault.publicName}</div>
+              <div className="text-[11px] text-neutral-400 mt-0.5 font-mono truncate">
+                {vault.mode === 'drawing'
+                  ? `Solo Dibujo · ${vault.width}×${vault.height}`
+                  : `Animación 2D · ${vault.frameCount} fot. · ${vault.fps} FPS`}
+              </div>
+              {vault.ownerAlias && (
+                <div className="text-[10px] text-emerald-300/90 mt-0.5 truncate">
+                  Dueño: {vault.ownerAlias}
+                </div>
+              )}
+            </div>
+            <span className="px-2 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300 shrink-0 flex items-center gap-1">
+              <Lock className="w-3 h-3 text-emerald-400" />
+              Cifrado
+            </span>
+          </div>
+
+          {error && (
+            <div className="bg-rose-950/75 border border-rose-500/50 text-rose-200 rounded-xl px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
+              {isDelete
+                ? 'Confirma la contraseña del creador para eliminar permanentemente:'
+                : 'Ingresa la contraseña creada por el dueño para descifrar y abrir:'}
+            </label>
+            <div className="relative">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoFocus
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Contraseña del proyecto..."
+                autoComplete="current-password"
+                className="w-full bg-neutral-950 border border-neutral-700 rounded-xl pl-3.5 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className={`w-full py-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 min-h-[46px] transition-all ${
+              isDelete
+                ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                : 'bg-neutral-200 hover:bg-white text-neutral-950'
+            } disabled:opacity-60`}
+          >
+            {isDelete ? <Trash2 className="w-4 h-4" /> : <Check className="w-4 h-4" />}
+            {loading
+              ? isDelete
+                ? 'Verificando y eliminando...'
+                : 'Descifrando carpeta...'
+              : isDelete
+              ? 'Eliminar Proyecto Privado'
+              : 'Descifrar y Abrir Proyecto'}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+};

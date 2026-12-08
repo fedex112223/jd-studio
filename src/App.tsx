@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createStarterProjects } from './data/presets';
-import { Project, ProjectMode } from './types/animation';
+import { Project, ProjectMode, UnlockedPrivateSession } from './types/animation';
 import { HomeView } from './components/HomeView';
 import { AnimationStudio } from './components/AnimationStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { useUiGlassMode } from './utils/uiGlassTheme';
+import { updatePrivateVaultContent } from './utils/privateVaultApi';
 
 const STORAGE_KEY = 'animatestudio_projects_v1';
 
@@ -32,6 +33,13 @@ export default function App() {
   useUiGlassMode();
   const [projects, setProjects] = useState<Project[]>(loadSavedProjects);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [unlockedPrivateSession, setUnlockedPrivateSession] =
+    useState<UnlockedPrivateSession | null>(null);
+  const [privateSaving, setPrivateSaving] = useState<boolean>(false);
+
+  const privateSessionRef = useRef<UnlockedPrivateSession | null>(null);
+  privateSessionRef.current = unlockedPrivateSession;
+  const privateSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -40,6 +48,14 @@ export default function App() {
       // ignore quota errors
     }
   }, [projects]);
+
+  useEffect(() => {
+    return () => {
+      if (privateSaveTimerRef.current) {
+        window.clearTimeout(privateSaveTimerRef.current);
+      }
+    };
+  }, []);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
 
@@ -76,11 +92,60 @@ export default function App() {
     };
 
     setProjects((prev) => [newProject, ...prev]);
+    setUnlockedPrivateSession(null);
     setActiveProjectId(newId);
   };
 
   const handleUpdateProject = (updated: Project) => {
     setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  };
+
+  const handleUpdatePrivateProject = (updated: Project) => {
+    const currentSession = privateSessionRef.current;
+    if (!currentSession) return;
+    const nextSession: UnlockedPrivateSession = {
+      ...currentSession,
+      project: updated,
+    };
+    privateSessionRef.current = nextSession;
+    setUnlockedPrivateSession(nextSession);
+
+    if (privateSaveTimerRef.current) {
+      window.clearTimeout(privateSaveTimerRef.current);
+    }
+    setPrivateSaving(true);
+    privateSaveTimerRef.current = window.setTimeout(async () => {
+      privateSaveTimerRef.current = null;
+      const latest = privateSessionRef.current;
+      if (!latest) return;
+      try {
+        await updatePrivateVaultContent(latest, latest.project);
+      } catch {
+        // Keep in-memory state cleanly
+      } finally {
+        setPrivateSaving(false);
+      }
+    }, 450);
+  };
+
+  const handleClosePrivateSession = async () => {
+    if (privateSaveTimerRef.current) {
+      window.clearTimeout(privateSaveTimerRef.current);
+      privateSaveTimerRef.current = null;
+    }
+    const latest = privateSessionRef.current;
+    if (latest) {
+      setPrivateSaving(true);
+      try {
+        await updatePrivateVaultContent(latest, latest.project);
+      } catch {
+        // Ignore network error; local encrypted copy still saved
+      } finally {
+        setPrivateSaving(false);
+      }
+    }
+    privateSessionRef.current = null;
+    setUnlockedPrivateSession(null);
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -111,8 +176,27 @@ export default function App() {
       updatedAt: Date.now(),
     };
     setProjects((prev) => [normalized, ...prev]);
+    setUnlockedPrivateSession(null);
     setActiveProjectId(newId);
   };
+
+  if (unlockedPrivateSession) {
+    return (
+      <>
+        <AnimationStudio
+          key={`vault-${unlockedPrivateSession.vaultId}`}
+          project={unlockedPrivateSession.project}
+          onUpdateProject={handleUpdatePrivateProject}
+          onGoHome={handleClosePrivateSession}
+          privateVaultInfo={{
+            publicName: unlockedPrivateSession.publicName,
+            isSaving: privateSaving,
+          }}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
 
   if (activeProject) {
     return (
@@ -132,13 +216,21 @@ export default function App() {
     <>
       <HomeView
         projects={projects}
-        onOpenProject={(id) => setActiveProjectId(id)}
+        onOpenProject={(id) => {
+          setUnlockedPrivateSession(null);
+          setActiveProjectId(id);
+        }}
         onCreateProject={handleCreateProject}
         onDeleteProject={handleDeleteProject}
         onDuplicateProject={handleDuplicateProject}
         onImportProject={handleImportProject}
+        onOpenPrivateSession={(session) => {
+          setActiveProjectId(null);
+          setUnlockedPrivateSession(session);
+        }}
       />
       <OfflineIndicator />
     </>
   );
 }
+

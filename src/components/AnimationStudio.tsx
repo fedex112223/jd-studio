@@ -493,12 +493,17 @@ interface AnimationStudioProps {
   project: Project;
   onUpdateProject: (updated: Project) => void;
   onGoHome: () => void;
+  privateVaultInfo?: {
+    publicName: string;
+    isSaving?: boolean;
+  };
 }
 
 export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   project,
   onUpdateProject,
   onGoHome,
+  privateVaultInfo,
 }) => {
   const screen = useScreenAdapter();
   const isDrawingOnly = project.mode === 'drawing';
@@ -11280,6 +11285,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <span className="hidden lg:inline text-sm font-semibold text-white truncate max-w-[180px]">
               {project.name}
             </span>
+            {privateVaultInfo && (
+              <span
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold shrink-0"
+                title={`Proyecto privado cifrado (${privateVaultInfo.publicName}). Al volver a Inicio se bloquea con contraseña.`}
+              >
+                <Lock className="w-3 h-3 shrink-0" />
+                <span className="hidden sm:inline max-w-[110px] truncate">
+                  {privateVaultInfo.isSaving ? 'Cifrando...' : 'Privado'}
+                </span>
+              </span>
+            )}
           </div>
 
           <div className="flex items-center justify-between flex-1 min-w-0 gap-1.5 sm:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

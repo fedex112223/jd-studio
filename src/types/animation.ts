@@ -973,3 +973,41 @@ export interface ThreeDRegionProportions {
   heightScale: number;
 }
 
+export interface PrivateVaultCryptoPayload {
+  algorithm: 'AES-GCM';
+  kdf: 'PBKDF2-SHA256';
+  iterations: number;
+  saltBase64: string;
+  ivBase64: string;
+  ciphertextBase64: string;
+}
+
+export interface PrivateProjectPublicSummary {
+  id: string;
+  publicName: string;
+  ownerAlias?: string;
+  mode: ProjectMode;
+  width: number;
+  height: number;
+  fps: number;
+  frameCount: number;
+  layerCount: number;
+  authSalt: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PrivateProjectVaultRecord extends PrivateProjectPublicSummary {
+  crypto: PrivateVaultCryptoPayload;
+  localAuthHash?: string;
+}
+
+export interface UnlockedPrivateSession {
+  vaultId: string;
+  publicName: string;
+  ownerAlias?: string;
+  password: string;
+  authSalt: string;
+  authProof: string;
+  project: Project;
+}

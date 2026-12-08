@@ -1,4 +1,6 @@
 import express from 'express';
+import crypto from 'crypto';
+import fs from 'fs/promises';
 import net from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -18,7 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json({ limit: '15mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 function getCleanApiKey(): string {
   const raw =
@@ -905,6 +907,420 @@ app.post('/api/gyx/direct', async (req, res) => {
       });
     }
     res.status(500).json({ error: rawMsg });
+  }
+});
+
+// ============================================================
+// Encrypted Private Project Vaults API (Zero-Knowledge Server)
+// ============================================================
+const VAULT_STORAGE_DIR = path.resolve(__dirname, 'data', 'private-vaults');
+const SAFE_VAULT_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+const UNLOCK_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
+const UNLOCK_MAX_FAILS = 10;
+const unlockFailTracker = new Map<string, { count: number; resetAt: number }>();
+
+interface StoredServerVault {
+  id: string;
+  publicName: string;
+  ownerAlias?: string;
+  mode: 'animation' | 'drawing';
+  width: number;
+  height: number;
+  fps: number;
+  frameCount: number;
+  layerCount: number;
+  authSalt: string;
+  serverAuthSalt: string;
+  serverAuthHash: string;
+  createdAt: number;
+  updatedAt: number;
+  crypto: {
+    algorithm: 'AES-GCM';
+    kdf: 'PBKDF2-SHA256';
+    iterations: number;
+    saltBase64: string;
+    ivBase64: string;
+    ciphertextBase64: string;
+  };
+}
+
+function resolveVaultFilePath(vaultId: string): string | null {
+  if (typeof vaultId !== 'string' || !SAFE_VAULT_ID_RE.test(vaultId)) {
+    return null;
+  }
+  const candidate = path.resolve(VAULT_STORAGE_DIR, `${vaultId}.json`);
+  if (!candidate.startsWith(VAULT_STORAGE_DIR + path.sep)) {
+    return null;
+  }
+  return candidate;
+}
+
+function toPublicSummary(v: StoredServerVault) {
+  return {
+    id: v.id,
+    publicName: v.publicName,
+    ownerAlias: v.ownerAlias,
+    mode: v.mode,
+    width: v.width,
+    height: v.height,
+    fps: v.fps,
+    frameCount: v.frameCount,
+    layerCount: v.layerCount,
+    authSalt: v.authSalt,
+    createdAt: v.createdAt,
+    updatedAt: v.updatedAt,
+  };
+}
+
+function extractBearerAuthProof(req: express.Request): string {
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  if (typeof req.body?.authProof === 'string') {
+    return req.body.authProof.trim();
+  }
+  return '';
+}
+
+function hashServerAuthProof(authProof: string, salt: string): string {
+  return crypto.scryptSync(authProof, salt, 32).toString('hex');
+}
+
+function verifyServerAuthProof(
+  authProof: string,
+  salt: string,
+  expectedHex: string
+): boolean {
+  if (!authProof || authProof.length < 16 || authProof.length > 512) return false;
+  try {
+    const derived = crypto.scryptSync(authProof, salt, 32);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function validateCryptoPayload(raw: any): StoredServerVault['crypto'] | null {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.algorithm !== 'AES-GCM' || raw.kdf !== 'PBKDF2-SHA256') return null;
+  const iterations = Math.round(Number(raw.iterations) || 0);
+  if (iterations < 10000 || iterations > 2000000) return null;
+  if (
+    typeof raw.saltBase64 !== 'string' ||
+    raw.saltBase64.length < 8 ||
+    raw.saltBase64.length > 256 ||
+    typeof raw.ivBase64 !== 'string' ||
+    raw.ivBase64.length < 8 ||
+    raw.ivBase64.length > 256 ||
+    typeof raw.ciphertextBase64 !== 'string' ||
+    raw.ciphertextBase64.length < 16
+  ) {
+    return null;
+  }
+  return {
+    algorithm: 'AES-GCM',
+    kdf: 'PBKDF2-SHA256',
+    iterations,
+    saltBase64: raw.saltBase64,
+    ivBase64: raw.ivBase64,
+    ciphertextBase64: raw.ciphertextBase64,
+  };
+}
+
+function checkUnlockRateLimit(req: express.Request, vaultId: string): { allowed: boolean } {
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  const key = `${ip}:${vaultId}`;
+  const now = Date.now();
+  const entry = unlockFailTracker.get(key);
+  if (!entry || now > entry.resetAt) {
+    return { allowed: true };
+  }
+  return { allowed: entry.count < UNLOCK_MAX_FAILS };
+}
+
+function recordUnlockFailure(req: express.Request, vaultId: string): void {
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  const key = `${ip}:${vaultId}`;
+  const now = Date.now();
+  const entry = unlockFailTracker.get(key);
+  if (!entry || now > entry.resetAt) {
+    unlockFailTracker.set(key, { count: 1, resetAt: now + UNLOCK_RATE_LIMIT_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearUnlockFailure(req: express.Request, vaultId: string): void {
+  const ip = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  unlockFailTracker.delete(`${ip}:${vaultId}`);
+}
+
+async function ensureVaultStorageDir(): Promise<void> {
+  await fs.mkdir(VAULT_STORAGE_DIR, { recursive: true });
+}
+
+async function readVaultRecord(vaultId: string): Promise<StoredServerVault | null> {
+  const filePath = resolveVaultFilePath(vaultId);
+  if (!filePath) return null;
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    return JSON.parse(raw) as StoredServerVault;
+  } catch {
+    return null;
+  }
+}
+
+async function writeVaultRecord(vault: StoredServerVault): Promise<void> {
+  await ensureVaultStorageDir();
+  const filePath = resolveVaultFilePath(vault.id);
+  if (!filePath) {
+    throw new Error('Identificador de carpeta privada inválido.');
+  }
+  const tmpPath = `${filePath}.tmp-${crypto.randomBytes(4).toString('hex')}`;
+  await fs.writeFile(tmpPath, JSON.stringify(vault), 'utf8');
+  await fs.rename(tmpPath, filePath);
+}
+
+app.get('/api/private-vaults', async (req, res) => {
+  try {
+    await ensureVaultStorageDir();
+    const q = typeof req.query?.q === 'string' ? req.query.q.trim().toLowerCase().slice(0, 100) : '';
+    const entries = await fs.readdir(VAULT_STORAGE_DIR);
+    const summaries = [];
+
+    for (const file of entries) {
+      if (!file.endsWith('.json')) continue;
+      const id = file.slice(0, -5);
+      const record = await readVaultRecord(id);
+      if (!record) continue;
+
+      if (q) {
+        const hayName = (record.publicName || '').toLowerCase();
+        const hayOwner = (record.ownerAlias || '').toLowerCase();
+        if (!hayName.includes(q) && !hayOwner.includes(q)) {
+          continue;
+        }
+      }
+      summaries.push(toPublicSummary(record));
+    }
+
+    summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+    res.json({ vaults: summaries });
+  } catch (err) {
+    console.error('Error listing private vaults:', err);
+    res.status(500).json({ error: 'No se pudo consultar la lista de proyectos privados.' });
+  }
+});
+
+app.post('/api/private-vaults', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const publicName =
+      typeof body.publicName === 'string' ? body.publicName.trim().slice(0, 80) : '';
+    const ownerAlias =
+      typeof body.ownerAlias === 'string' ? body.ownerAlias.trim().slice(0, 50) : undefined;
+    const mode = body.mode === 'drawing' ? 'drawing' : 'animation';
+    const width = Math.max(128, Math.min(4096, Math.round(Number(body.width) || 1080)));
+    const height = Math.max(128, Math.min(4096, Math.round(Number(body.height) || 1920)));
+    const fps = Math.max(1, Math.min(60, Math.round(Number(body.fps) || 12)));
+    const frameCount = Math.max(1, Math.min(5000, Math.round(Number(body.frameCount) || 1)));
+    const layerCount = Math.max(1, Math.min(200, Math.round(Number(body.layerCount) || 1)));
+    const authSalt = typeof body.authSalt === 'string' ? body.authSalt.trim().slice(0, 128) : '';
+    const authProof = typeof body.authProof === 'string' ? body.authProof.trim() : '';
+    const cryptoPayload = validateCryptoPayload(body.crypto);
+
+    if (!publicName) {
+      return res.status(400).json({ error: 'El nombre público del proyecto es obligatorio.' });
+    }
+    if (!authSalt || !authProof || authProof.length < 16 || authProof.length > 512) {
+      return res.status(400).json({ error: 'Falta verificación de contraseña válida.' });
+    }
+    if (!cryptoPayload) {
+      return res.status(400).json({ error: 'Falta el paquete cifrado AES-GCM válido.' });
+    }
+
+    const requestedId =
+      typeof body.id === 'string' && SAFE_VAULT_ID_RE.test(body.id) ? body.id : '';
+    const vaultId =
+      requestedId && !(await readVaultRecord(requestedId))
+        ? requestedId
+        : `pv-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+    const now = Date.now();
+    const serverAuthSalt = crypto.randomBytes(16).toString('base64');
+    const serverAuthHash = hashServerAuthProof(authProof, serverAuthSalt);
+
+    const record: StoredServerVault = {
+      id: vaultId,
+      publicName,
+      ownerAlias: ownerAlias || undefined,
+      mode,
+      width,
+      height,
+      fps,
+      frameCount,
+      layerCount,
+      authSalt,
+      serverAuthSalt,
+      serverAuthHash,
+      createdAt: now,
+      updatedAt: now,
+      crypto: cryptoPayload,
+    };
+
+    await writeVaultRecord(record);
+    res.status(201).json({ summary: toPublicSummary(record) });
+  } catch (err) {
+    console.error('Error creating private vault:', err);
+    res.status(500).json({ error: 'No se pudo guardar la carpeta de proyecto privado.' });
+  }
+});
+
+app.post('/api/private-vaults/:id/unlock', async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || '');
+    if (!SAFE_VAULT_ID_RE.test(vaultId)) {
+      return res.status(400).json({ error: 'Identificador de proyecto inválido.' });
+    }
+
+    const rateCheck = checkUnlockRateLimit(req, vaultId);
+    if (!rateCheck.allowed) {
+      return res.status(429).json({
+        error: 'Demasiados intentos fallidos. Espera unos minutos antes de intentar de nuevo.',
+      });
+    }
+
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: 'Carpeta de proyecto privado no encontrada.' });
+    }
+
+    const authProof = extractBearerAuthProof(req);
+    const valid = verifyServerAuthProof(
+      authProof,
+      record.serverAuthSalt,
+      record.serverAuthHash
+    );
+    if (!valid) {
+      recordUnlockFailure(req, vaultId);
+      return res.status(401).json({
+        error: 'Contraseña incorrecta. Acceso denegado al proyecto privado.',
+      });
+    }
+
+    clearUnlockFailure(req, vaultId);
+    res.json({
+      summary: toPublicSummary(record),
+      crypto: record.crypto,
+    });
+  } catch (err) {
+    console.error('Error unlocking private vault:', err);
+    res.status(500).json({ error: 'Error al verificar el acceso a la carpeta privada.' });
+  }
+});
+
+app.put('/api/private-vaults/:id', async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || '');
+    if (!SAFE_VAULT_ID_RE.test(vaultId)) {
+      return res.status(400).json({ error: 'Identificador de proyecto inválido.' });
+    }
+
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: 'Carpeta de proyecto privado no encontrada.' });
+    }
+
+    const authProof = extractBearerAuthProof(req);
+    const valid = verifyServerAuthProof(
+      authProof,
+      record.serverAuthSalt,
+      record.serverAuthHash
+    );
+    if (!valid) {
+      return res.status(401).json({
+        error: 'No autorizado para modificar esta carpeta de proyecto privado.',
+      });
+    }
+
+    const body = req.body || {};
+    const cryptoPayload = validateCryptoPayload(body.crypto);
+    if (!cryptoPayload) {
+      return res.status(400).json({ error: 'Paquete cifrado AES-GCM inválido.' });
+    }
+
+    const updated: StoredServerVault = {
+      ...record,
+      publicName:
+        typeof body.publicName === 'string' && body.publicName.trim()
+          ? body.publicName.trim().slice(0, 80)
+          : record.publicName,
+      mode: body.mode === 'drawing' ? 'drawing' : body.mode === 'animation' ? 'animation' : record.mode,
+      width:
+        body.width !== undefined
+          ? Math.max(128, Math.min(4096, Math.round(Number(body.width) || record.width)))
+          : record.width,
+      height:
+        body.height !== undefined
+          ? Math.max(128, Math.min(4096, Math.round(Number(body.height) || record.height)))
+          : record.height,
+      fps:
+        body.fps !== undefined
+          ? Math.max(1, Math.min(60, Math.round(Number(body.fps) || record.fps)))
+          : record.fps,
+      frameCount:
+        body.frameCount !== undefined
+          ? Math.max(1, Math.min(5000, Math.round(Number(body.frameCount) || record.frameCount)))
+          : record.frameCount,
+      layerCount:
+        body.layerCount !== undefined
+          ? Math.max(1, Math.min(200, Math.round(Number(body.layerCount) || record.layerCount)))
+          : record.layerCount,
+      updatedAt: Date.now(),
+      crypto: cryptoPayload,
+    };
+
+    await writeVaultRecord(updated);
+    res.json({ summary: toPublicSummary(updated) });
+  } catch (err) {
+    console.error('Error updating private vault:', err);
+    res.status(500).json({ error: 'No se pudo actualizar la carpeta privada.' });
+  }
+});
+
+app.delete('/api/private-vaults/:id', async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || '');
+    const filePath = resolveVaultFilePath(vaultId);
+    if (!filePath) {
+      return res.status(400).json({ error: 'Identificador de proyecto inválido.' });
+    }
+
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: 'Carpeta de proyecto privado no encontrada.' });
+    }
+
+    const authProof = extractBearerAuthProof(req);
+    const valid = verifyServerAuthProof(
+      authProof,
+      record.serverAuthSalt,
+      record.serverAuthHash
+    );
+    if (!valid) {
+      return res.status(401).json({
+        error: 'Contraseña incorrecta. No autorizado para eliminar el proyecto privado.',
+      });
+    }
+
+    await fs.unlink(filePath);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Error deleting private vault:', err);
+    res.status(500).json({ error: 'No se pudo eliminar la carpeta privada.' });
   }
 });
 
