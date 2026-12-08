@@ -15,7 +15,7 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon,
-  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair
+  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair, Route
 } from 'lucide-react';
 import {
   AnimationStyleId,
@@ -369,6 +369,14 @@ import {
   TransformMode,
   TransformSession,
 } from '../utils/transformMesh';
+import {
+  applyStrokeToTrajectorySession,
+  createInitialTrajectorySession,
+  detectObjectAndNearbyStroke,
+  getTrajectoryFrameSamples,
+  getTrajectoryWorldPoints,
+  TrajectoryTracerSession,
+} from '../utils/trajectoryTracer';
 import {
   applyDynamicSwatchColorToFrames,
   applyLocalPencilWidth,
@@ -1181,6 +1189,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [activeMotionHandle, setActiveMotionHandle] = useState<string | null>(null);
   const activeMotionHandleRef = useRef<string | null>(null);
 
+  // Trajectory Tracer Tool State (Herramienta de trazador de trayectorias)
+  const [trajectorySession, setTrajectorySession] = useState<TrajectoryTracerSession | null>(null);
+  const [trajectoryActiveStroke, setTrajectoryActiveStroke] = useState<Point[] | null>(null);
+  const trajectoryDrawPtsRef = useRef<Point[]>([]);
+
   // Smart Lighting & Shading Tool State (Foquito)
   const [smartLightSession, setSmartLightSession] = useState<SmartLightSession | null>(null);
   const [activeLightHandle, setActiveLightHandle] = useState<string | null>(null);
@@ -1421,8 +1434,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       effectsSession !== null &&
       hasAnyLoopingEffect(effectsSession.config) &&
       !effectsLoopPaused;
-    return layerHasLoop || sessionHasLoop;
-  }, [project.layers, selectedTool, effectsSession, effectsLoopPaused]);
+    const trajectoryPreviewActive =
+      selectedTool === 'trajectory-tracer' &&
+      !isPlaying &&
+      trajectorySession !== null &&
+      trajectorySession.exactPath.length >= 2;
+    return layerHasLoop || sessionHasLoop || trajectoryPreviewActive;
+  }, [project.layers, selectedTool, effectsSession, effectsLoopPaused, isPlaying, trajectorySession]);
 
   // Imperative 0-re-render RAF loop with adaptive mobile touch/CPU pacing
   useEffect(() => {
@@ -2137,6 +2155,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             activeHandle: activeMotionHandle,
           }
         : null,
+      trajectoryTracerOverlay:
+        selectedTool === 'trajectory-tracer' && !isPlaying && trajectorySession
+          ? {
+              session: trajectorySession,
+              activeStroke: trajectoryActiveStroke,
+            }
+          : null,
       smartLightSession: showSmartLight ? smartLightSession : null,
       activeLightHandle: showSmartLight ? activeLightHandle : null,
       effectsSession: showEffects ? effectsSession : null,
@@ -2499,6 +2524,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     ikPinRoot,
     pegMode,
     pegActiveHandle,
+    trajectorySession,
+    trajectoryActiveStroke,
   ]);
 
   const pushHistorySnapshot = (
@@ -5748,6 +5775,215 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     );
   };
 
+  // Trajectory Tracer Tool Actions (Herramienta de trazador de trayectorias)
+  const activateTrajectoryTracerTool = () => {
+    setSelectedTool('trajectory-tracer');
+    setFloatingPasteId(null);
+    trajectoryDrawPtsRef.current = [];
+    setTrajectoryActiveStroke(null);
+    const detected = detectObjectAndNearbyStroke(
+      project,
+      currentFrameIndex,
+      activeLayerId,
+      selection
+    );
+    if (!detected) {
+      setTrajectorySession(null);
+      showToastMsg('Dibuja un objeto o inserta un material en la capa primero');
+      return;
+    }
+    const sess = createInitialTrajectorySession(
+      detected.artwork,
+      detected.nearbyStrokeCandidate
+    );
+    setTrajectorySession(sess);
+    if (detected.nearbyStrokeCandidate) {
+      showToastMsg('Objeto y trazo cercano detectados: dibuja un nuevo trazo o usa el trazo al lado');
+    } else {
+      showToastMsg('Objeto detectado: dibuja un trazo y su forma al lado para darle trayectoria');
+    }
+  };
+
+  const handleAdoptNearbyStroke = () => {
+    if (!trajectorySession || !trajectorySession.nearbyStrokeCandidate) return;
+    const cand = trajectorySession.nearbyStrokeCandidate;
+    const updatedSess = applyStrokeToTrajectorySession(
+      { ...trajectorySession, nearbyStrokeCandidate: null },
+      cand.points
+    );
+    setTrajectorySession(updatedSess);
+    // Remove the guide stroke element from current frame so it cleanly becomes the trajectory
+    const nextFrames = project.frames.map((f, idx) =>
+      idx === currentFrameIndex
+        ? { ...f, elements: f.elements.filter((el) => el.id !== cand.elementId) }
+        : f
+    );
+    commitFrames(nextFrames);
+    showToastMsg(`Forma "${updatedSess.detectedShapeLabel}" detectada como trayectoria`);
+  };
+
+  const handleApplyTrajectoryLiveLoop = () => {
+    if (!trajectorySession || trajectorySession.exactPath.length < 2) {
+      showToastMsg('Dibuja primero un trazo al lado del objeto detectado');
+      return;
+    }
+    const worldPts = getTrajectoryWorldPoints(trajectorySession);
+    if (worldPts.length < 2) return;
+    const { center, layerId } = trajectorySession.artwork;
+    const customPath = worldPts.map((p) => ({
+      x: Math.round((p.x - center.x) * 100) / 100,
+      y: Math.round((p.y - center.y) * 100) / 100,
+    }));
+
+    const nextLayers = project.layers.map((l) => {
+      if (l.id !== layerId) return l;
+      const base = l.liveTransform || createDefaultLayerLiveTransform();
+      return {
+        ...l,
+        liveTransform: {
+          ...base,
+          motionLoop: {
+            ...base.motionLoop,
+            enabled: true,
+            mode: 'custom-path' as LayerObjectMotionMode,
+            speed: trajectorySession.speed,
+            customPath,
+            customPathPivot: { x: center.x, y: center.y },
+            autoRotate: trajectorySession.autoRotate,
+            pingPong: trajectorySession.loopMode === 'pingpong',
+          },
+        },
+      };
+    });
+
+    commitProjectChange({ ...project, layers: nextLayers, updatedAt: Date.now() });
+    setTrajectorySession(null);
+    setTrajectoryActiveStroke(null);
+    setSelection(null);
+    setSelectedTool('pencil');
+    showToastMsg(`Trayectoria "${trajectorySession.detectedShapeLabel}" aplicada en vivo a la capa`);
+  };
+
+  const handleBakeTrajectoryFrames = () => {
+    if (isDrawingOnly) {
+      handleApplyTrajectoryLiveLoop();
+      return;
+    }
+    if (!trajectorySession || trajectorySession.exactPath.length < 2) {
+      showToastMsg('Dibuja primero un trazo al lado del objeto detectado');
+      return;
+    }
+    const samples = getTrajectoryFrameSamples(trajectorySession);
+    if (samples.length < 2) return;
+
+    const { artwork, autoRotate, steps } = trajectorySession;
+    const baseDataUrl = artwork.canvas.toDataURL('image/png');
+    registerBitmapCanvas(baseDataUrl, artwork.canvas);
+
+    const baseFrame = project.frames[currentFrameIndex];
+    if (!baseFrame) return;
+
+    const baseOtherLayers = baseFrame.elements.filter((el) => el.layerId !== artwork.layerId);
+    const baseTargetStatic =
+      artwork.hadSelection && artwork.selection
+        ? [
+            ...baseFrame.elements.filter((el) => el.layerId === artwork.layerId),
+            createEraseMaskElement(artwork.layerId, artwork.selection),
+          ]
+        : [];
+
+    const nextFrames = [...project.frames];
+
+    for (let i = 0; i < samples.length; i++) {
+      const s = samples[i];
+      let movingEl: CanvasElement;
+
+      if (autoRotate && Math.abs(s.angleDeg) > 0.25) {
+        const rad = (s.angleDeg * Math.PI) / 180;
+        const cos = Math.abs(Math.cos(rad));
+        const sin = Math.abs(Math.sin(rad));
+        const rotW = Math.max(4, Math.ceil(artwork.bounds.width * cos + artwork.bounds.height * sin) + 4);
+        const rotH = Math.max(4, Math.ceil(artwork.bounds.width * sin + artwork.bounds.height * cos) + 4);
+        const rotCanvas = document.createElement('canvas');
+        rotCanvas.width = rotW;
+        rotCanvas.height = rotH;
+        const rCtx = rotCanvas.getContext('2d');
+        if (rCtx) {
+          rCtx.translate(rotW / 2, rotH / 2);
+          rCtx.rotate(rad);
+          rCtx.drawImage(
+            artwork.canvas,
+            -artwork.bounds.width / 2,
+            -artwork.bounds.height / 2,
+            artwork.bounds.width,
+            artwork.bounds.height
+          );
+        }
+        const rotUrl = rotCanvas.toDataURL('image/png');
+        registerBitmapCanvas(rotUrl, rotCanvas);
+        movingEl = {
+          id: `traj-${Date.now()}-${i}`,
+          layerId: artwork.layerId,
+          type: 'bitmap',
+          x: Math.round(s.point.x - rotW / 2),
+          y: Math.round(s.point.y - rotH / 2),
+          width: rotW,
+          height: rotH,
+          dataUrl: rotUrl,
+          fill: 'transparent',
+          stroke: 'transparent',
+          strokeWidth: 0,
+          opacity: 1,
+        };
+      } else {
+        movingEl = {
+          id: `traj-${Date.now()}-${i}`,
+          layerId: artwork.layerId,
+          type: 'bitmap',
+          x: Math.round(s.point.x - artwork.bounds.width / 2),
+          y: Math.round(s.point.y - artwork.bounds.height / 2),
+          width: artwork.bounds.width,
+          height: artwork.bounds.height,
+          dataUrl: baseDataUrl,
+          fill: 'transparent',
+          stroke: 'transparent',
+          strokeWidth: 0,
+          opacity: 1,
+        };
+      }
+
+      const targetIdx = currentFrameIndex + i;
+      if (targetIdx < nextFrames.length) {
+        const existingOther = nextFrames[targetIdx].elements.filter(
+          (el) => el.layerId !== artwork.layerId
+        );
+        const staticPart: CanvasElement[] = JSON.parse(
+          JSON.stringify(existingOther.length > 0 ? existingOther : baseOtherLayers)
+        );
+        const targetStaticCopy: CanvasElement[] = JSON.parse(JSON.stringify(baseTargetStatic));
+        nextFrames[targetIdx] = {
+          ...nextFrames[targetIdx],
+          elements: [...staticPart, ...targetStaticCopy, movingEl],
+        };
+      } else {
+        const clonedOther: CanvasElement[] = JSON.parse(JSON.stringify(baseOtherLayers));
+        const targetStaticCopy: CanvasElement[] = JSON.parse(JSON.stringify(baseTargetStatic));
+        nextFrames.push({
+          id: `f-traj-${Date.now()}-${i}`,
+          elements: [...clonedOther, ...targetStaticCopy, movingEl],
+        });
+      }
+    }
+
+    commitFrames(nextFrames);
+    setTrajectorySession(null);
+    setTrajectoryActiveStroke(null);
+    setSelection(null);
+    setSelectedTool('pencil');
+    setIsPlaying(true);
+    showToastMsg(`Trayectoria "${trajectorySession.detectedShapeLabel}" animada en ${steps} fotogramas`);
+  };
+
   const resolveTargetFrameIndices = (
     mode: FrameScopeMode,
     count: number,
@@ -7050,6 +7286,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (t !== 'mesh-warp') setMeshWarpSession(null);
     if (t !== 'body-motion') setBodyRig(null);
     if (t !== 'motion-path') setMotionPath(null);
+    if (t !== 'trajectory-tracer') {
+      setTrajectorySession(null);
+      setTrajectoryActiveStroke(null);
+      trajectoryDrawPtsRef.current = [];
+    }
     if (t !== 'smart-light') {
       setSmartLightSession(null);
       setLightScopeOpen(false);
@@ -7122,6 +7363,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     if (t === 'motion-path') {
       activateMotionPathTool();
+      return;
+    }
+    if (t === 'trajectory-tracer') {
+      activateTrajectoryTracerTool();
       return;
     }
     if (t === 'smart-light') {
@@ -7974,6 +8219,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setPreviewShape(null);
       setLassoPreviewPoints(null);
       setLassoFillPreview(null);
+      trajectoryDrawPtsRef.current = [];
+      setTrajectoryActiveStroke(null);
       setMarqueePreview(null);
       setPolygonPreview(null);
       setPixelStrokePreview(null);
@@ -8192,6 +8439,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         setActiveMotionHandle('end');
         setMotionPath((prev) => (prev ? { ...prev, end: pt } : null));
       }
+      return;
+    }
+
+    // Trajectory Tracer Tool interaction (draw freehand shape next to detected object)
+    if (selectedTool === 'trajectory-tracer') {
+      if (!trajectorySession) {
+        activateTrajectoryTracerTool();
+        return;
+      }
+      isDrawingRef.current = true;
+      trajectoryDrawPtsRef.current = [pt];
+      setTrajectoryActiveStroke([pt]);
       return;
     }
 
@@ -9576,6 +9835,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'trajectory-tracer' && trajectorySession && isDrawingRef.current) {
+      const pts = trajectoryDrawPtsRef.current;
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 3) {
+        const nextPts = [...pts, pt];
+        trajectoryDrawPtsRef.current = nextPts;
+        setTrajectoryActiveStroke(nextPts);
+      }
+      return;
+    }
+
     if (selectedTool === 'smart-light' && smartLightSession && activeLightHandleRef.current) {
       const h = activeLightHandleRef.current;
       if (h.startsWith('radius:')) {
@@ -10468,6 +10738,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'trajectory-tracer') {
+      isDrawingRef.current = false;
+      const pts = trajectoryDrawPtsRef.current;
+      trajectoryDrawPtsRef.current = [];
+      setTrajectoryActiveStroke(null);
+      if (pts.length >= 2 && trajectorySession) {
+        let len = 0;
+        for (let i = 1; i < pts.length; i++) {
+          len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+        }
+        if (len >= 16) {
+          const updated = applyStrokeToTrajectorySession(trajectorySession, pts);
+          setTrajectorySession(updated);
+          showToastMsg(`Forma "${updated.detectedShapeLabel}" detectada → trayectoria adquirida`);
+        } else {
+          showToastMsg('Trazo demasiado corto: dibuja una forma más larga al lado del objeto');
+        }
+      }
+      return;
+    }
+
     if (selectedTool === 'smart-light') {
       activeLightHandleRef.current = null;
       setActiveLightHandle(null);
@@ -11255,6 +11546,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'mesh-warp': <Grid3x3 className="w-5 h-5" />,
       'body-motion': <PersonStanding className="w-5 h-5" />,
       'motion-path': <MoveRight className="w-5 h-5" />,
+      'trajectory-tracer': <Route className="w-5 h-5" />,
       'smart-light': <Lightbulb className="w-5 h-5" />,
       effects: <Sparkles className="w-5 h-5" />,
       'bone-puppet': <Bone className="w-5 h-5" />,
@@ -11455,6 +11747,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <PersonStanding className="w-4 h-4" />;
       case 'motion-path':
         return <MoveRight className="w-4 h-4" />;
+      case 'trajectory-tracer':
+        return <Route className="w-4 h-4" />;
       case 'smart-light':
         return <Lightbulb className="w-4 h-4" />;
       case 'effects':
@@ -12429,6 +12723,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           selectedTool !== 'mesh-warp' &&
           selectedTool !== 'body-motion' &&
           selectedTool !== 'motion-path' &&
+          selectedTool !== 'trajectory-tracer' &&
           selectedTool !== 'smart-light' &&
           selectedTool !== 'effects' &&
           selectedTool !== 'auto-fill' &&
@@ -12787,6 +13082,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               { id: 'figure8', label: 'Figura 8' },
                               { id: 'rotate', label: 'Rotar 360°' },
                               { id: 'swing', label: 'Vaivén' },
+                              ...(lt.motionLoop.customPath && lt.motionLoop.customPath.length >= 2
+                                ? [{ id: 'custom-path' as LayerObjectMotionMode, label: 'Trazo Propio' }]
+                                : []),
                             ] as { id: LayerObjectMotionMode; label: string }[]
                           ).map((m) => (
                             <button
@@ -13378,6 +13676,201 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               }}
               className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
               title="Salir de movimiento automático"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* TRAJECTORY TRACER (HERRAMIENTA DE TRAZADOR DE TRAYECTORIAS) FLOATING CONTROL BAR */}
+        {selectedTool === 'trajectory-tracer' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 border border-cyan-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            {trajectorySession ? (
+              <>
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-cyan-950/70 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold whitespace-nowrap shrink-0">
+                  <Route className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>{trajectorySession.detectedShapeLabel}</span>
+                </div>
+
+                {trajectorySession.nearbyStrokeCandidate && (
+                  <button
+                    onClick={handleAdoptNearbyStroke}
+                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-violet-600 hover:bg-violet-500 text-white whitespace-nowrap min-h-[34px] shrink-0"
+                    title="Detectar la forma del trazo ya dibujado al lado del objeto"
+                  >
+                    Usar trazo al lado
+                  </button>
+                )}
+
+                {trajectorySession.exactPath.length >= 2 && (
+                  <>
+                    <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
+                      <button
+                        onClick={() =>
+                          setTrajectorySession((p) =>
+                            p
+                              ? {
+                                  ...p,
+                                  anchorMode:
+                                    p.anchorMode === 'from-object' ? 'on-stroke' : 'from-object',
+                                }
+                              : null
+                          )
+                        }
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-neutral-800 hover:bg-neutral-700 text-neutral-200 whitespace-nowrap min-h-[30px]"
+                        title="Cambiar si la trayectoria empieza desde el objeto o sobre las coordenadas del trazo"
+                      >
+                        {trajectorySession.anchorMode === 'from-object'
+                          ? 'Desde objeto'
+                          : 'Sobre trazo'}
+                      </button>
+                      <button
+                        onClick={() =>
+                          setTrajectorySession((p) =>
+                            p ? { ...p, useGeometricSnap: !p.useGeometricSnap } : null
+                          )
+                        }
+                        className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[30px] ${
+                          trajectorySession.useGeometricSnap
+                            ? 'bg-cyan-700 text-white'
+                            : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                        }`}
+                        title="Alternar entre forma exacta suavizada o forma geométrica ajustada"
+                      >
+                        {trajectorySession.useGeometricSnap ? 'Geométrica' : 'Exacta'}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
+                      {(
+                        [
+                          { id: 'once', label: 'Normal' },
+                          { id: 'loop', label: 'Bucle' },
+                          { id: 'pingpong', label: 'Ida/Vuelta' },
+                        ] as { id: 'once' | 'loop' | 'pingpong'; label: string }[]
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          onClick={() =>
+                            setTrajectorySession((p) => (p ? { ...p, loopMode: m.id } : null))
+                          }
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[30px] ${
+                            trajectorySession.loopMode === m.id
+                              ? 'bg-neutral-700 text-white'
+                              : 'text-neutral-300 hover:bg-neutral-800'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      onClick={() =>
+                        setTrajectorySession((p) =>
+                          p ? { ...p, autoRotate: !p.autoRotate } : null
+                        )
+                      }
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[34px] shrink-0 border ${
+                        trajectorySession.autoRotate
+                          ? 'bg-cyan-700/80 border-cyan-400 text-white'
+                          : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:bg-neutral-700'
+                      }`}
+                      title="Rotar el objeto siguiendo la dirección de la trayectoria"
+                    >
+                      Auto-Rotar
+                    </button>
+
+                    <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
+                      <button
+                        onClick={() =>
+                          setTrajectorySession((p) =>
+                            p ? { ...p, steps: Math.max(2, p.steps - 2) } : null
+                          )
+                        }
+                        className="w-7 h-7 rounded-lg bg-neutral-800 text-neutral-200 flex items-center justify-center text-xs font-bold"
+                      >
+                        -
+                      </button>
+                      <span className="px-1.5 text-xs font-mono tabular-nums text-white whitespace-nowrap">
+                        {trajectorySession.steps}f
+                      </span>
+                      <button
+                        onClick={() =>
+                          setTrajectorySession((p) =>
+                            p ? { ...p, steps: Math.min(48, p.steps + 2) } : null
+                          )
+                        }
+                        className="w-7 h-7 rounded-lg bg-neutral-800 text-neutral-200 flex items-center justify-center text-xs font-bold"
+                      >
+                        +
+                      </button>
+                    </div>
+
+                    <button
+                      onClick={() =>
+                        setTrajectorySession((p) =>
+                          p ? { ...p, easing: p.easing === 'linear' ? 'smooth' : 'linear' } : null
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 text-neutral-200 whitespace-nowrap min-h-[34px] shrink-0"
+                    >
+                      {trajectorySession.easing === 'linear' ? 'Lineal' : 'Suave'}
+                    </button>
+
+                    <button
+                      onClick={handleApplyTrajectoryLiveLoop}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[34px] flex items-center gap-1 shrink-0"
+                      title="Aplicar esta trayectoria como bucle vivo continuo en la capa"
+                    >
+                      <Repeat className="w-3.5 h-3.5" /> En Capa
+                    </button>
+
+                    {!isDrawingOnly && (
+                      <button
+                        onClick={handleBakeTrajectoryFrames}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-600 hover:bg-cyan-500 text-white whitespace-nowrap min-h-[34px] flex items-center gap-1 shrink-0"
+                        title="Generar la animación cuadro por cuadro en la línea de tiempo"
+                      >
+                        <Play className="w-3.5 h-3.5" /> Animar
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() =>
+                        setTrajectorySession((p) =>
+                          p
+                            ? createInitialTrajectorySession(p.artwork, p.nearbyStrokeCandidate)
+                            : null
+                        )
+                      }
+                      className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
+                      title="Limpiar trazo para dibujar otro"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <button
+                onClick={activateTrajectoryTracerTool}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-700 hover:bg-cyan-600 text-white whitespace-nowrap min-h-[34px]"
+              >
+                Detectar objeto en capa
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setTrajectorySession(null);
+                setTrajectoryActiveStroke(null);
+                setSelectedTool('pencil');
+              }}
+              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
+              title="Salir del trazador de trayectorias"
             >
               <X className="w-4 h-4" />
             </button>
@@ -19394,6 +19887,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         selectedTool === 'mesh-warp' ||
                         selectedTool === 'body-motion' ||
                         selectedTool === 'motion-path' ||
+                        selectedTool === 'trajectory-tracer' ||
                         selectedTool === 'smart-light' ||
                         selectedTool === 'effects'
                       ) {

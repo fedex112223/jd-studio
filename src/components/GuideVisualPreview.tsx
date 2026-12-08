@@ -338,6 +338,7 @@ export const GuideVisualPreview: React.FC<GuideVisualPreviewProps> = ({
         );
       case 'motion-path':
       case 'arc-tracker':
+      case 'trajectory-tracer':
         return (
           <g>
             <path d="M36 86 C68 20, 146 20, 202 74" fill="none" stroke="#38bdf8" strokeWidth="2.5" strokeDasharray="5 5" />

@@ -56,6 +56,11 @@ import {
   TransformSession,
 } from './transformMesh';
 import {
+  drawTrajectoryTracerOverlay,
+  evaluateCustomPathMotion,
+  TrajectoryTracerSession,
+} from './trajectoryTracer';
+import {
   drawGradientOverlay,
   drawPerspectiveOverlay,
   drawTextElementOnCanvas,
@@ -4018,6 +4023,19 @@ export function evaluateLayerLiveTransform(
       case 'swing':
         rotation += Math.sin(t) * rotAmt;
         break;
+      case 'custom-path': {
+        const res = evaluateCustomPathMotion(
+          lt.motionLoop.customPath,
+          timeSec,
+          spd,
+          lt.motionLoop.pingPong,
+          lt.motionLoop.autoRotate
+        );
+        offsetX += res.offsetX;
+        offsetY += res.offsetY;
+        rotation += res.rotationDeg;
+        break;
+      }
     }
   }
 
@@ -4596,8 +4614,12 @@ export function renderSingleFrameLayers(
     }
 
     if (!isDeformModal && hasAnyActiveLayerTransform(layer.liveTransform)) {
-      const cx = width / 2;
-      const cy = height / 2;
+      const customPivot =
+        layer.liveTransform?.motionLoop?.mode === 'custom-path'
+          ? layer.liveTransform.motionLoop.customPathPivot
+          : undefined;
+      const cx = customPivot ? customPivot.x : width / 2;
+      const cy = customPivot ? customPivot.y : height / 2;
       const evalT = evaluateLayerLiveTransform(layer.liveTransform, liveTimeSec);
       targetCtx.translate(cx + evalT.offsetX, cy + evalT.offsetY);
       targetCtx.rotate((evalT.rotation * Math.PI) / 180);
@@ -4674,6 +4696,10 @@ export interface RenderOptions {
       bounds: { x: number; y: number; width: number; height: number };
     } | null;
     activeHandle: string | null;
+  } | null;
+  trajectoryTracerOverlay?: {
+    session: TrajectoryTracerSession;
+    activeStroke: Point[] | null;
   } | null;
   smartLightSession?: SmartLightSession | null;
   activeLightHandle?: string | null;
@@ -5268,6 +5294,17 @@ export function renderCompositeCanvas(
       width,
       opts.motionPathOverlay.previewArtwork,
       opts.motionPathOverlay.activeHandle
+    );
+  }
+
+  // Trajectory Tracer Overlay (Herramienta de trazador de trayectorias)
+  if (opts.trajectoryTracerOverlay) {
+    drawTrajectoryTracerOverlay(
+      ctx,
+      opts.trajectoryTracerOverlay.session,
+      opts.trajectoryTracerOverlay.activeStroke,
+      opts.liveTimeSec ?? 0,
+      width
     );
   }
 

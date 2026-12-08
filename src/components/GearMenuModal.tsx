@@ -13,7 +13,7 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Activity, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon, CircleDot,
-  Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield
+  Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route
 } from 'lucide-react';
 import {
   ANIMATION_STYLE_PRESETS,
@@ -492,6 +492,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'mesh-warp', label: 'Deform. Malla', icon: Grid3x3, highlight: true },
     { id: 'body-motion', label: 'Cuerpo Auto', icon: PersonStanding, highlight: true },
     { id: 'motion-path', label: 'Mov. Auto', icon: MoveRight, highlight: true },
+    { id: 'trajectory-tracer', label: 'Trazador Tray.', icon: Route, highlight: true },
     { id: 'smart-light', label: 'Luz / Foquito', icon: Lightbulb, highlight: true },
     { id: 'effects', label: 'Efectos', icon: Sparkles, highlight: true },
     { id: 'bone-puppet', label: 'Bone Puppet', icon: Bone, highlight: true },

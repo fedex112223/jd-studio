@@ -151,7 +151,8 @@ export type ToolType =
   | 'tool-clone-to-next-frame'
   | 'tool-propagate-layer-all'
   | 'tool-micro-jitter-frame'
-  | 'ellipse-guide';
+  | 'ellipse-guide'
+  | 'trajectory-tracer';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';
@@ -658,7 +659,8 @@ export type LayerObjectMotionMode =
   | 'circle'
   | 'figure8'
   | 'rotate'
-  | 'swing';
+  | 'swing'
+  | 'custom-path';
 
 export interface LayerObjectMotionLoop {
   enabled: boolean;
@@ -667,6 +669,10 @@ export interface LayerObjectMotionLoop {
   amplitudeY: number;
   rotateAngle: number;
   speed: number;
+  customPath?: Point[];
+  customPathPivot?: Point;
+  autoRotate?: boolean;
+  pingPong?: boolean;
 }
 
 export interface LayerLiveTransform {

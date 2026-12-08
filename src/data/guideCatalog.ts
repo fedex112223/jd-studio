@@ -403,6 +403,16 @@ export const GUIDE_CATALOG_ITEMS: GuideCatalogItem[] = [
     tip: 'Ideal para proyectiles, pájaros, partículas o auras que siguen un recorrido.',
   },
   {
+    id: 'trajectory-tracer',
+    kind: 'tool',
+    name: 'Trazador de Trayectorias',
+    category: 'rigging',
+    categoryLabel: 'Deformación y Rig',
+    summary: 'Dibuja un trazo libre junto al material u objeto detectado en la capa y éste adquiere automáticamente esa forma como trayectoria.',
+    howToUse: 'Activa la herramienta para detectar el objeto de la capa, dibuja la forma deseada al lado (curva, círculo, onda, zig-zag o espiral) y aplica en vivo o en fotogramas.',
+    tip: 'Activa Auto-Rotar para que el objeto gire siguiendo la dirección del trazo dibujado.',
+  },
+  {
     id: 'squash-stretch',
     kind: 'tool',
     name: 'Squash Pro',
