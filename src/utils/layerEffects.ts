@@ -6,7 +6,7 @@ import {
   Project,
   SelectionState,
 } from '../types/animation';
-import { drawElement, registerBitmapCanvas } from './canvasRenderer';
+import { drawElement, getCachedBitmap, registerBitmapCanvas } from './canvasRenderer';
 import { captureLayerArtwork } from './transformMesh';
 
 export const EFFECT_PADDING = 84;
@@ -327,6 +327,19 @@ export function hasAnyLoopingEffect(config?: LayerEffectsConfig | null): boolean
   );
 }
 
+export function getFrameLayerLiveEffects(
+  layer: { id: string; liveEffects?: LayerEffectsConfig | null },
+  frameLiveEffectsByLayer?: Record<string, LayerEffectsConfig | null> | null
+): LayerEffectsConfig | null {
+  if (
+    frameLiveEffectsByLayer &&
+    Object.prototype.hasOwnProperty.call(frameLiveEffectsByLayer, layer.id)
+  ) {
+    return frameLiveEffectsByLayer[layer.id] ?? null;
+  }
+  return layer.liveEffects ?? null;
+}
+
 export function resolveAnimatedEffectsConfig(
   config: LayerEffectsConfig,
   timeSec: number
@@ -593,7 +606,7 @@ export function resolveAnimatedEffectsConfig(
     sepiaVintage: config.sepiaVintage,
     thermalVision:
       config.thermalVision?.enabled && config.thermalVision.loop?.enabled
-        ? { ...config.thermalVision, shift: (config.thermalVision.shift + speedOf(config.thermalVision) * 0.45) % 1 }
+        ? { ...config.thermalVision, shift: (config.thermalVision.shift + speedOf(config.thermalVision) * 160) % 360 }
         : config.thermalVision,
     negativeInvert:
       config.negativeInvert?.enabled && config.negativeInvert.loop?.enabled
@@ -993,7 +1006,7 @@ export function resolvePeriodicEffectsConfig(
     sepiaVintage: config.sepiaVintage,
     thermalVision:
       config.thermalVision?.enabled && config.thermalVision.loop?.enabled
-        ? { ...config.thermalVision, shift: (config.thermalVision.shift + p * harmOf(config.thermalVision)) % 1 }
+        ? { ...config.thermalVision, shift: (config.thermalVision.shift + p * 360 * harmOf(config.thermalVision)) % 360 }
         : config.thermalVision,
     negativeInvert:
       config.negativeInvert?.enabled && config.negativeInvert.loop?.enabled
@@ -1121,9 +1134,16 @@ export function createEffectsSession(
   frameIndex: number,
   preferredLayerId: string,
   selection: SelectionState | null,
-  initialConfig?: LayerEffectsConfig
+  initialConfig?: LayerEffectsConfig,
+  strictLayerOnly = false
 ): EffectsSession | null {
-  const captured = captureLayerArtwork(project, frameIndex, preferredLayerId, selection);
+  const captured = captureLayerArtwork(
+    project,
+    frameIndex,
+    preferredLayerId,
+    selection,
+    strictLayerOnly
+  );
   if (!captured) return null;
 
   const pad = EFFECT_PADDING;
@@ -1184,12 +1204,12 @@ function extractSilhouetteContour(src: HTMLCanvasElement): ContourPt[] {
 
   for (let y = 0; y < h; y += step) {
     for (let x = 0; x < w; x += step) {
-      if (alphaAt(x, y) <= 28) continue;
+      if (alphaAt(x, y) <= 8) continue;
       const aL = alphaAt(x - step, y);
       const aR = alphaAt(x + step, y);
       const aU = alphaAt(x, y - step);
       const aD = alphaAt(x, y + step);
-      if (aL <= 28 || aR <= 28 || aU <= 28 || aD <= 28) {
+      if (aL <= 8 || aR <= 8 || aU <= 8 || aD <= 8) {
         let nx = 0;
         let ny = 0;
         for (let oy = -2; oy <= 2; oy++) {
@@ -1742,7 +1762,10 @@ export function renderEffectsPreview(
     Boolean(config.waveDistort?.enabled && config.waveDistort.amplitude > 0) ||
     Boolean(config.heatWave?.enabled && config.heatWave.intensity > 0) ||
     Boolean(config.vortexSwirl?.enabled && Math.abs(config.vortexSwirl.angle) > 0.5) ||
-    Boolean(config.frostedGlass?.enabled && config.frostedGlass.amount > 0);
+    Boolean(config.frostedGlass?.enabled && config.frostedGlass.amount > 0) ||
+    Boolean(config.chromatic?.enabled && config.chromatic.shift > 0) ||
+    Boolean(config.glitchScan?.enabled) ||
+    Boolean(config.glitchRgbBlocks?.enabled);
 
   const hasHeavyFilterPasses =
     Boolean(config.chromatic?.enabled && config.chromatic.shift > 0) ||
@@ -1764,7 +1787,7 @@ export function renderEffectsPreview(
 
   const hasPixelPasses = hasSpatialWarp || hasHeavyFilterPasses;
 
-  // Extra transparent margin for spatial warps so water/heat ripples never clip at source bounds
+  // Extra transparent margin for spatial warps & splits so warps/glitches never clip at source bounds
   const warpPad = hasSpatialWarp ? 32 : 0;
   const drawPad = pad - warpPad;
   const fullW = sourceCanvas.width + warpPad * 2;
@@ -1793,7 +1816,8 @@ export function renderEffectsPreview(
     const sh = Math.max(1, Math.round(scaledSrcH / pxSize));
     const { canvas: tiny, ctx: tCtx } = getPooledCanvas('tiny', sw, sh, true);
     if (tCtx) {
-      tCtx.imageSmoothingEnabled = false;
+      tCtx.imageSmoothingEnabled = true;
+      tCtx.imageSmoothingQuality = 'medium';
       tCtx.drawImage(sourceCanvas, 0, 0, sw, sh);
       baseCtx.imageSmoothingEnabled = false;
       baseCtx.drawImage(tiny, scaledPad, scaledPad, scaledSrcW, scaledSrcH);
@@ -1867,8 +1891,10 @@ export function renderEffectsPreview(
       for (let x = 0; x < w; x++) {
         const bx = Math.floor(x / scale);
         const by = Math.floor(y / scale);
-        const r1 = (Math.sin(bx * 12.9898 + by * 78.233 + config.frostedGlass.seed) * 43758.5453) % 1;
-        const r2 = (Math.cos(bx * 39.346 + by * 11.135 + config.frostedGlass.seed) * 24634.6345) % 1;
+        const raw1 = Math.sin(bx * 12.9898 + by * 78.233 + config.frostedGlass.seed) * 43758.5453;
+        const raw2 = Math.cos(bx * 39.346 + by * 11.135 + config.frostedGlass.seed) * 24634.6345;
+        const r1 = raw1 - Math.floor(raw1);
+        const r2 = raw2 - Math.floor(raw2);
         const sx = Math.max(0, Math.min(w - 1, Math.round(x + (r1 - 0.5) * 2 * amt)));
         const sy = Math.max(0, Math.min(h - 1, Math.round(y + (r2 - 0.5) * 2 * amt)));
         const outIdx = (y * w + x) * 4;
@@ -2132,7 +2158,7 @@ export function renderEffectsPreview(
   if (config.kaleidoMirror?.enabled) {
     const w = baseCanvas.width;
     const h = baseCanvas.height;
-    const segs = Math.max(4, Math.min(12, Math.round(config.kaleidoMirror.segments)));
+    const segs = Math.max(4, Math.min(16, Math.round(config.kaleidoMirror.segments)));
     const { canvas: kSrc, ctx: kCtx } = getPooledCanvas('kaleido_src', w, h, true);
     if (kCtx) {
       kCtx.drawImage(baseCanvas, 0, 0);
@@ -2156,8 +2182,16 @@ export function renderEffectsPreview(
           koCtx.drawImage(kSrc, -cx, -cy);
           koCtx.restore();
         }
+        const mix = Math.max(0.05, Math.min(1, config.kaleidoMirror.mix));
+        baseCtx.clearRect(0, 0, w, h);
+        if (mix < 0.999) {
+          baseCtx.save();
+          baseCtx.globalAlpha = 1 - mix;
+          baseCtx.drawImage(kSrc, 0, 0);
+          baseCtx.restore();
+        }
         baseCtx.save();
-        baseCtx.globalAlpha = Math.max(0.1, Math.min(1, config.kaleidoMirror.mix));
+        baseCtx.globalAlpha = mix;
         baseCtx.drawImage(kOut, 0, 0);
         baseCtx.restore();
       }
@@ -2169,7 +2203,8 @@ export function renderEffectsPreview(
     const w = baseCanvas.width;
     const h = baseCanvas.height;
     const rand = mulberry32(config.glitchRgbBlocks.seed * 6971 + 11);
-    const blk = Math.max(8, Math.round(config.glitchRgbBlocks.blockSize * fastScale));
+    const rawBlk = Math.max(6, Math.round(config.glitchRgbBlocks.blockSize * fastScale));
+    const blk = Math.max(4, Math.min(rawBlk, Math.max(4, Math.floor(Math.min(w, h) * 0.45))));
     const maxShift = Math.round(36 * config.glitchRgbBlocks.intensity * fastScale);
     const { canvas: bCopy, ctx: bcCtx } = getPooledCanvas('glitch_blk', w, h, true);
     if (bcCtx) {
@@ -2178,8 +2213,8 @@ export function renderEffectsPreview(
       for (let i = 0; i < count; i++) {
         const rx = Math.floor(rand() * Math.max(1, w - blk));
         const ry = Math.floor(rand() * Math.max(1, h - blk));
-        const bw = Math.min(w - rx, blk + Math.floor(rand() * blk * 2));
-        const bh = Math.min(h - ry, Math.max(4, Math.floor(blk * (0.4 + rand() * 0.8))));
+        const bw = Math.max(2, Math.min(w - rx, blk + Math.floor(rand() * blk * 2)));
+        const bh = Math.max(2, Math.min(h - ry, Math.max(4, Math.floor(blk * (0.4 + rand() * 0.8)))));
         const sx = Math.round((rand() - 0.5) * 2 * maxShift);
         baseCtx.clearRect(rx + sx, ry, bw, bh);
         baseCtx.drawImage(bCopy, rx, ry, bw, bh, rx + sx, ry, bw, bh);
@@ -2255,7 +2290,8 @@ export function renderEffectsPreview(
     const img = baseCtx.getImageData(0, 0, w, h);
     const d = img.data;
     const mix = Math.max(0, Math.min(1, config.thermalVision.intensity));
-    const shift = config.thermalVision.shift || 0;
+    const rawShift = config.thermalVision.shift || 0;
+    const shift = (((rawShift % 360) + 360) % 360) / 360;
     for (let i = 0; i < d.length; i += 4) {
       if (d[i + 3] === 0) continue;
       const lum = ((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255 + shift) % 1;
@@ -3433,7 +3469,8 @@ export function applyEffectsToFrame(
   frameIndex: number,
   layerId: string,
   selection: SelectionState | null,
-  config: LayerEffectsConfig
+  config: LayerEffectsConfig,
+  options?: { periodicPhase01?: number; strictLayerOnly?: boolean }
 ): {
   dataUrl: string;
   canvas: HTMLCanvasElement;
@@ -3442,8 +3479,21 @@ export function applyEffectsToFrame(
   hadSelection: boolean;
   selection: SelectionState | null;
 } | null {
-  const session = createEffectsSession(project, frameIndex, layerId, selection, config);
+  const session = createEffectsSession(
+    project,
+    frameIndex,
+    layerId,
+    selection,
+    config,
+    options?.strictLayerOnly ?? true
+  );
   if (!session) return null;
+  if (options?.periodicPhase01 !== undefined) {
+    renderEffectsPreview(session, {
+      periodicPhase01: options.periodicPhase01,
+      fastLive: false,
+    });
+  }
   const { dataUrl, canvas, paddedBounds } = bakeEffectsSession(session);
   return {
     dataUrl,
@@ -3646,6 +3696,21 @@ export function getEffectsSessionLoopFrame(session: EffectsSession, timeSec: num
   }
 }
 
+const MAX_LIVE_CACHE_ENTRIES = 24;
+
+function evictOldestLiveCacheEntries() {
+  if (liveLayerSessionCache.size <= MAX_LIVE_CACHE_ENTRIES) return;
+  const entries = Array.from(liveLayerSessionCache.entries()).sort(
+    (a, b) => a[1].lastUsedAt - b[1].lastUsedAt
+  );
+  const toRemove = entries.length - MAX_LIVE_CACHE_ENTRIES;
+  for (let i = 0; i < toRemove; i++) {
+    const [key, entry] = entries[i];
+    releaseLoopBankMemory(entry.bank);
+    liveLayerSessionCache.delete(key);
+  }
+}
+
 function computeElementsSignature(
   width: number,
   height: number,
@@ -3654,11 +3719,21 @@ function computeElementsSignature(
   let sig = `${width}x${height}:${elements.length}`;
   for (let i = 0; i < elements.length; i++) {
     const el = elements[i];
+    const pts = el.points;
+    const ptCount = pts?.length || 0;
+    const pFirst = ptCount > 0 ? `${Math.round(pts![0].x)},${Math.round(pts![0].y)}` : '';
+    const pLast =
+      ptCount > 1
+        ? `${Math.round(pts![ptCount - 1].x)},${Math.round(pts![ptCount - 1].y)}`
+        : '';
+    const bReady = el.dataUrl ? (getCachedBitmap(el.dataUrl) ? '1' : '0') : '';
     sig += `|${el.id}:${el.type}:${Math.round(el.x)},${Math.round(el.y)},${Math.round(
       el.width || 0
-    )},${Math.round(el.height || 0)}:${el.points?.length || 0}:${el.opacity}:${
+    )},${Math.round(el.height || 0)}:${el.fill || ''}:${el.stroke || ''}:${
+      el.strokeWidth || 0
+    }:${ptCount}:${pFirst}:${pLast}:${el.opacity}:${
       el.dataUrl ? el.dataUrl.length : ''
-    }`;
+    }:${bReady}`;
   }
   return sig;
 }
@@ -3737,9 +3812,10 @@ export function getLiveLayerEffectsOutput(
   if (layerEls.length === 0 || !hasAnyEnabledEffect(config)) return null;
 
   const signature = computeElementsSignature(width, height, layerEls);
+  const cacheKey = `${layerId}::${signature}`;
   const cfgHash = JSON.stringify(config);
   const looping = hasAnyLoopingEffect(config);
-  let cached = liveLayerSessionCache.get(layerId);
+  let cached = liveLayerSessionCache.get(cacheKey);
 
   if (!cached || cached.signature !== signature) {
     if (cached?.bank) {
@@ -3782,7 +3858,8 @@ export function getLiveLayerEffectsOutput(
       bank,
       lastUsedAt: performance.now(),
     };
-    liveLayerSessionCache.set(layerId, cached);
+    liveLayerSessionCache.set(cacheKey, cached);
+    evictOldestLiveCacheEntries();
 
     if (!fastLive) {
       renderEffectsPreview(session, { timeSec: looping ? timeSec : undefined, fastLive: false });

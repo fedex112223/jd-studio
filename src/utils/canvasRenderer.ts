@@ -8,6 +8,7 @@ import {
   Frame,
   FramePegPose,
   GuideOverlayType,
+  LayerEffectsConfig,
   LayerLiveTransform,
   LayerMeta,
   LayerPegTransform,
@@ -43,6 +44,7 @@ import {
 } from './smartLighting';
 import {
   EffectsSession,
+  getFrameLayerLiveEffects,
   getLiveLayerEffectsOutput,
   hasAnyEnabledEffect,
 } from './layerEffects';
@@ -4320,7 +4322,8 @@ export function renderSingleFrameLayers(
   showInvisibleStrokes = false,
   framePegPoses?: Record<string, FramePegPose> | null,
   frameRigBones?: BoneNode[] | null,
-  frameRigLayerIds?: string[] | null
+  frameRigLayerIds?: string[] | null,
+  frameLiveEffectsByLayer?: Record<string, LayerEffectsConfig | null> | null
 ) {
   const scratch = getScratchCanvas(width, height);
   const sCtx = scratch.getContext('2d');
@@ -4491,13 +4494,14 @@ export function renderSingleFrameLayers(
       layerElsForBounds = ephemEls.length > 0 ? [...layerEls, ...ephemEls] : layerEls;
 
       sCtx.clearRect(0, 0, width, height);
-      if (layer.liveEffects && hasAnyEnabledEffect(layer.liveEffects)) {
+      const effectiveLiveEffects = getFrameLayerLiveEffects(layer, frameLiveEffectsByLayer);
+      if (effectiveLiveEffects && hasAnyEnabledEffect(effectiveLiveEffects)) {
         const liveOut = getLiveLayerEffectsOutput(
           width,
           height,
           layer.id,
           layerElsForBounds,
-          layer.liveEffects,
+          effectiveLiveEffects,
           liveTimeSec,
           liveFast
         );
@@ -4968,7 +4972,8 @@ export function renderCompositeCanvas(
             false,
             prevFrame.pegPoses,
             prevFrame.rigBones,
-            prevFrame.rigLayerIds
+            prevFrame.rigLayerIds,
+            prevFrame.liveEffectsByLayer
           );
         }
       }
@@ -5010,7 +5015,8 @@ export function renderCompositeCanvas(
             false,
             nextFrame.pegPoses,
             nextFrame.rigBones,
-            nextFrame.rigLayerIds
+            nextFrame.rigLayerIds,
+            nextFrame.liveEffectsByLayer
           );
         }
       }
@@ -5164,7 +5170,8 @@ export function renderCompositeCanvas(
     opts.showInvisibleStrokes ?? false,
     currentFrame?.pegPoses,
     currentFrame?.rigBones,
-    currentFrame?.rigLayerIds
+    currentFrame?.rigLayerIds,
+    currentFrame?.liveEffectsByLayer
   );
 
   if (opts.morphPreviewElements && opts.morphPreviewElements.length > 0) {

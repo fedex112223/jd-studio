@@ -28,6 +28,7 @@ import {
   VideoResolutionPreset,
 } from '../utils/canvasRenderer';
 import { GYX_AI_ICON_SRC } from '../utils/gyxDirector';
+import { getFrameLayerLiveEffects } from '../utils/layerEffects';
 import {
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
@@ -236,10 +237,12 @@ interface GearMenuModalProps {
   onInsertAutoBreakdown?: () => void;
   onDuplicateFrameToEnd?: () => void;
   onOpenNovelMechanics?: () => void;
+  onOpenRiggingPro?: () => void;
 }
 
 type ModalTab =
   | 'herramientas'
+  | 'rigging'
   | 'pinceles'
   | 'efectos'
   | 'interfaz'
@@ -389,6 +392,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onInsertAutoBreakdown,
   onDuplicateFrameToEnd,
   onOpenNovelMechanics,
+  onOpenRiggingPro,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [glassMode, setGlassMode] = useUiGlassMode();
@@ -793,6 +797,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
         <div className="flex border-b border-white/10 px-3 gap-1 touch-scroll-x shrink-0">
           {[
             { id: 'herramientas', label: 'Herramientas' },
+            { id: 'rigging', label: 'Rigging & IK' },
             { id: 'pinceles', label: `${BRUSH_PRESETS.length} Pinceles` },
             { id: 'efectos', label: 'Efectos' },
             { id: 'interfaz', label: 'Interfaz Libre' },
@@ -823,6 +828,89 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
         {/* Body */}
         <div className="p-5 flex-1 min-h-0 touch-scroll-y space-y-5">
+          {tab === 'rigging' && (
+            <div className="space-y-5">
+              {onOpenRiggingPro && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenRiggingPro();
+                  }}
+                  className="w-full p-4 rounded-2xl bg-gradient-to-r from-neutral-800 to-neutral-900 border border-neutral-700 hover:border-neutral-500 text-white flex items-center justify-between gap-3 shadow-xl studio-interactive studio-sheen-btn"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0 text-left">
+                    <div className="w-10 h-10 rounded-xl bg-white/10 text-white flex items-center justify-center shrink-0">
+                      <Bone className="w-5 h-5 icon-anim-spark" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">Suite Rigging 2D & Cut-Out Pro</div>
+                      <div className="text-xs text-neutral-300 truncate">
+                        Esqueleto esquelético, rotación 3D a 2D y carta de expresiones de boca (Lip-Sync)
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold shrink-0 px-3 py-1.5 rounded-xl bg-white text-neutral-950">
+                    Abrir Suite
+                  </span>
+                </button>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-neutral-300 mb-2">
+                  Herramientas de Esqueleto, Cinemática IK y Movimiento
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {[
+                    { id: 'bone-puppet', label: 'Bone Puppet', desc: 'Huesos y marioneta', icon: Bone },
+                    { id: 'inverse-kinematics', label: 'Cinemática IK', desc: 'Cadenas articulares', icon: Sliders },
+                    { id: 'bone-deformer', label: 'Deformador Huesos', desc: 'Flexión de extremidades', icon: SlidersHorizontal },
+                    { id: 'rotate-3d-2d', label: 'Rotación 3D→2D', desc: 'Perspectiva y giro 3D', icon: Rotate3d },
+                    { id: 'auto-lipsync', label: 'Lip-Sync Auto', desc: 'Formas de boca (A-E-I-O-U)', icon: MessageSquarePlus },
+                    { id: 'body-motion', label: 'Cuerpo Auto', desc: 'Detección y pose rápida', icon: PersonStanding },
+                    { id: 'mesh-warp', label: 'Deform. Malla', desc: 'Malla flexible de capas', icon: Grid3x3 },
+                    { id: 'squash-stretch', label: 'Squash & Stretch', desc: 'Estiramiento dinámico', icon: Maximize },
+                    { id: 'motion-smear', label: 'Smear de Acción', desc: 'Estela y desenfoque lineal', icon: Activity },
+                    { id: 'master-controllers', label: 'Master Controllers', desc: 'Controladores globales', icon: Sliders },
+                  ].map((tool) => {
+                    const Icon = tool.icon;
+                    return (
+                      <button
+                        key={tool.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectTool(tool.id as ToolType);
+                          onClose();
+                        }}
+                        className="p-3 rounded-2xl bg-neutral-950 border border-neutral-800 hover:border-neutral-600 text-left flex flex-col gap-2 studio-interactive studio-card-hover group"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="w-8 h-8 rounded-xl bg-neutral-900 border border-neutral-800 text-white flex items-center justify-center group-hover:bg-neutral-800 transition-colors">
+                            <Icon className="w-4 h-4 icon-anim-spark" />
+                          </div>
+                          <span className="text-[10px] font-semibold text-neutral-400 group-hover:text-white transition-colors">
+                            Activar
+                          </span>
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-white group-hover:text-neutral-200">{tool.label}</div>
+                          <div className="text-[10px] text-neutral-400 truncate">{tool.desc}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs text-neutral-300 space-y-2">
+                <span className="font-semibold text-white block">Cinemática Inversa (IK) y Movimiento Corporal</span>
+                <p>
+                  Las herramientas de cinemática inversa (IK) conectan articulaciones (hombros, codos, muñecas, caderas y rodillas) para que al mover una mano o un pie, todo el brazo o la pierna se mueva automáticamente manteniendo las restricciones anatómicas.
+                </p>
+              </div>
+            </div>
+          )}
+
           {tab === 'herramientas' && (
             <div className="space-y-5">
               {onOpenNovelMechanics && (
@@ -2666,7 +2754,12 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                                 : `#${revIdx + 1}`
                               : 'Única'}
                           </span>
-                          {layer.liveEffects && (
+                          {Boolean(
+                            getFrameLayerLiveEffects(
+                              layer,
+                              project.frames[currentFrameIndex]?.liveEffectsByLayer
+                            )
+                          ) && (
                             <span className="px-1.5 py-0.5 rounded bg-neutral-800/20 border border-neutral-400/50 text-[10px] font-bold text-neutral-300 shrink-0">
                               FX VIVO
                             </span>

@@ -413,6 +413,7 @@ import { EffectsPanel } from './EffectsPanel';
 import { GearMenuModal } from './GearMenuModal';
 import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
+import { RiggingProModal } from './RiggingProModal';
 import {
   detectLayerMaterial,
   inferCategoryFromLayerName,
@@ -761,6 +762,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [materialsOpen, setMaterialsOpen] = useState<boolean>(false);
   const [studio3DOpen, setStudio3DOpen] = useState<boolean>(false);
   const [novelMechanicsOpen, setNovelMechanicsOpen] = useState<boolean>(false);
+  const [riggingProOpen, setRiggingProOpen] = useState<boolean>(false);
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [videoExportProgress, setVideoExportProgress] = useState<VideoExportProgress | null>(null);
   const videoExportAbortRef = useRef<AbortController | null>(null);
@@ -1223,6 +1225,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [lightCustomFrames, setLightCustomFrames] = useState<number[]>([]);
   const [lightScopeOpen, setLightScopeOpen] = useState<boolean>(false);
 
+  // Motion Smear Action Scope State
+  const [smearScopeMode, setSmearScopeMode] = useState<FrameScopeMode>('current');
+  const [smearScopeCount, setSmearScopeCount] = useState<number>(3);
+  const [smearCustomFrames, setSmearCustomFrames] = useState<number[]>([]);
+  const [smearScopeOpen, setSmearScopeOpen] = useState<boolean>(false);
+
   // Layer Effects Panel State & Real-Time Loops
   const [effectsSession, setEffectsSession] = useState<EffectsSession | null>(null);
   const [effectsTick, setEffectsTick] = useState<number>(0);
@@ -1452,13 +1460,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   }, [selection]);
 
   const hasAnyLiveLoopActive = useMemo(() => {
-    const layerHasLoop = project.layers.some(
-      (l) =>
-        l.visible &&
-        (hasAnyLoopingEffect(l.liveEffects) ||
-          (Boolean(l.liveTransform?.motionLoop?.enabled) &&
-            l.liveTransform?.motionLoop?.mode !== 'none'))
-    );
+    const layerHasLoop = project.layers.some((l) => {
+      if (!l.visible) return false;
+      if (hasAnyLoopingEffect(l.liveEffects)) return true;
+      const hasFrameLoop = project.frames.some((f) =>
+        hasAnyLoopingEffect(f.liveEffectsByLayer?.[l.id])
+      );
+      if (hasFrameLoop) return true;
+      return (
+        Boolean(l.liveTransform?.motionLoop?.enabled) &&
+        l.liveTransform?.motionLoop?.mode !== 'none'
+      );
+    });
     const sessionHasLoop =
       selectedTool === 'effects' &&
       effectsSession !== null &&
@@ -1473,6 +1486,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     return layerHasLoop || sessionHasLoop || trajectoryPreviewActive || dynamicBgActive;
   }, [
     project.layers,
+    project.frames,
     project.dynamicBackground,
     selectedTool,
     effectsSession,
@@ -6285,13 +6299,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   // Layer Effects Panel Actions
   const activateEffectsTool = () => {
     setFloatingPasteId(null);
+    const currFrame = project.frames[currentFrameIndex];
     const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+    const initialFx =
+      currFrame?.liveEffectsByLayer?.[activeLayerId] !== undefined
+        ? currFrame.liveEffectsByLayer[activeLayerId]
+        : activeLayer?.liveEffects || undefined;
+
     const session = createEffectsSession(
       project,
       currentFrameIndex,
       activeLayerId,
       selection,
-      activeLayer?.liveEffects || undefined
+      initialFx || undefined
     );
     if (!session) {
       setEffectsSession(null);
@@ -6332,18 +6352,52 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const latest = projectRef.current;
     const { layerId, config } = effectsSession;
     const enabled = hasAnyEnabledEffect(config);
-    const nextLayers = latest.layers.map((l) =>
-      l.id === layerId
-        ? { ...l, liveEffects: enabled ? JSON.parse(JSON.stringify(config)) : null }
-        : l
+    const targetIndices = new Set(
+      resolveTargetFrameIndices(fxScopeMode, fxScopeCount, fxCustomFrames)
     );
-    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+
+    let nextLayers = latest.layers;
+    const isApplyingAll = fxScopeMode === 'all' && fxCustomFrames.length === 0;
+
+    if (isApplyingAll && enabled) {
+      nextLayers = latest.layers.map((l) =>
+        l.id === layerId ? { ...l, liveEffects: JSON.parse(JSON.stringify(config)) } : l
+      );
+    }
+
+    const nextFrames = latest.frames.map((frame, idx) => {
+      const existingMap = frame.liveEffectsByLayer ? { ...frame.liveEffectsByLayer } : {};
+      if (targetIndices.has(idx)) {
+        if (enabled) {
+          existingMap[layerId] = JSON.parse(JSON.stringify(config));
+        } else {
+          existingMap[layerId] = null;
+        }
+      } else if (isApplyingAll && enabled) {
+        existingMap[layerId] = null;
+      }
+      return {
+        ...frame,
+        liveEffectsByLayer: Object.keys(existingMap).length > 0 ? existingMap : undefined,
+      };
+    });
+
+    if (isApplyingAll && enabled) {
+      nextLayers = nextLayers.map((l) => (l.id === layerId ? { ...l, liveEffects: null } : l));
+    }
+
+    commitProjectChange({
+      ...latest,
+      layers: nextLayers,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    });
     setEffectsSession(null);
     setSelection(null);
     setSelectedTool('pencil');
     showToastMsg(
       enabled
-        ? 'Efectos activos en tiempo real en la capa · Usa "Mover Objeto" para mover/rotar'
+        ? `Efectos en vivo aplicados (${scopeSummaryLabel(fxScopeMode, targetIndices.size, project.frames.length)}) · Usa "Mover Objeto"`
         : 'Efectos en tiempo real desactivados'
     );
   };
@@ -6351,13 +6405,43 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const handleClearLiveEffects = () => {
     const latest = projectRef.current;
     const targetLayerId = effectsSession?.layerId || activeLayerIdRef.current;
-    const nextLayers = latest.layers.map((l) =>
-      l.id === targetLayerId ? { ...l, liveEffects: null } : l
+    const targetIndices = new Set(
+      resolveTargetFrameIndices(fxScopeMode, fxScopeCount, fxCustomFrames)
     );
-    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    const isClearingAll = fxScopeMode === 'all';
+
+    const nextLayers = latest.layers.map((l) =>
+      l.id === targetLayerId && isClearingAll ? { ...l, liveEffects: null } : l
+    );
+
+    const nextFrames = latest.frames.map((frame, idx) => {
+      if (!frame.liveEffectsByLayer) return frame;
+      const existingMap = { ...frame.liveEffectsByLayer };
+      if (isClearingAll || targetIndices.has(idx)) {
+        delete existingMap[targetLayerId];
+      }
+      return {
+        ...frame,
+        liveEffectsByLayer: Object.keys(existingMap).length > 0 ? existingMap : undefined,
+      };
+    });
+
+    commitProjectChange({
+      ...latest,
+      layers: nextLayers,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    });
     setEffectsSession(null);
     setSelectedTool('pencil');
     showToastMsg('Efectos en tiempo real quitados de la capa');
+  };
+
+  const scopeSummaryLabel = (mode: FrameScopeMode, count: number, maxFrames: number) => {
+    if (mode === 'all') return `Todos (${maxFrames} keyframes)`;
+    if (mode === 'current') return 'Solo 1 keyframe';
+    if (mode === 'count') return `${count} keyframes`;
+    return `${count} keyframes elegidos`;
   };
 
   // Move Object (Mover Objeto + Rotación + Bucle Automático)
@@ -7238,10 +7322,57 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const handleBakeMotionSmear = () => {
     if (!motionSmearSession) return;
-    const baked = bakeMotionSmearSession(motionSmearSession);
-    replaceActiveLayerElementsWithElement(baked, 'Smear de acción aplicado');
+    const latest = projectRef.current;
+    const { layerId } = motionSmearSession;
+    const targetIndices = new Set(
+      resolveTargetFrameIndices(smearScopeMode, smearScopeCount, smearCustomFrames)
+    );
+    let appliedCount = 0;
+
+    const nextFrames = latest.frames.map((frame, idx) => {
+      if (!targetIndices.has(idx)) return frame;
+
+      let bakedEl: CanvasElement;
+      if (idx === currentFrameIndex) {
+        bakedEl = bakeMotionSmearSession(motionSmearSession);
+      } else {
+        const frameEls = frame.elements.filter((el) => el.layerId === layerId);
+        if (frameEls.length === 0) return frame;
+        const frameSession = createMotionSmearSession(
+          latest.width,
+          latest.height,
+          layerId,
+          frameEls
+        );
+        if (!frameSession) return frame;
+        frameSession.angleDeg = motionSmearSession.angleDeg;
+        frameSession.length = motionSmearSession.length;
+        frameSession.copies = motionSmearSession.copies;
+        frameSession.opacity = motionSmearSession.opacity;
+        frameSession.tintMix = motionSmearSession.tintMix;
+        frameSession.tintColor = motionSmearSession.tintColor;
+        renderMotionSmearPreview(frameSession);
+        bakedEl = bakeMotionSmearSession(frameSession);
+      }
+
+      appliedCount++;
+      const otherLayerEls = frame.elements.filter((el) => el.layerId !== layerId);
+      return {
+        ...frame,
+        elements: [...otherLayerEls, bakedEl],
+      };
+    });
+
+    if (appliedCount > 0) {
+      commitFrames(nextFrames);
+    }
     setMotionSmearSession(null);
     setSelectedTool('pencil');
+    showToastMsg(
+      appliedCount > 1
+        ? `Smear de acción aplicado en ${appliedCount} fotogramas`
+        : 'Smear de acción aplicado'
+    );
   };
 
   const handleApplyCameraShake = () => {
@@ -7760,6 +7891,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         showToastMsg('La capa actual está vacía');
         return;
       }
+      setSmearScopeMode('current');
+      setSmearScopeCount(Math.min(3, Math.max(1, project.frames.length - currentFrameIndex)));
+      setSmearCustomFrames([currentFrameIndex]);
+      setSmearScopeOpen(false);
       setMotionSmearSession(
         createMotionSmearSession(project.width, project.height, activeLayerId, curEls)
       );
@@ -17990,6 +18125,34 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 className="w-12 studio-slider"
               />
             </div>
+            {project.frames.length > 1 && (
+              <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <Film className="w-3.5 h-3.5 text-neutral-400" />
+                <select
+                  value={smearScopeMode}
+                  onChange={(e) => setSmearScopeMode(e.target.value as FrameScopeMode)}
+                  className="bg-transparent text-xs text-neutral-200 outline-none font-semibold cursor-pointer"
+                >
+                  <option value="current" className="bg-neutral-900 text-white">Solo F{currentFrameIndex + 1}</option>
+                  <option value="count" className="bg-neutral-900 text-white">Algunos ({smearScopeCount})</option>
+                  <option value="custom" className="bg-neutral-900 text-white">Elegir ({smearCustomFrames.length})</option>
+                  <option value="all" className="bg-neutral-900 text-white">Todos ({project.frames.length})</option>
+                </select>
+              </div>
+            )}
+            {smearScopeMode === 'count' && project.frames.length > 1 && (
+              <div className="flex items-center gap-1 bg-neutral-950 px-2 py-1 rounded-xl border border-neutral-800 shrink-0">
+                <span className="text-[11px] text-neutral-300">Cant:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={project.frames.length - currentFrameIndex}
+                  value={smearScopeCount}
+                  onChange={(e) => setSmearScopeCount(Math.max(1, Number(e.target.value)))}
+                  className="w-12 bg-neutral-900 text-xs text-white font-mono px-1.5 py-0.5 rounded border border-neutral-800 text-center"
+                />
+              </div>
+            )}
             <button
               onClick={handleBakeMotionSmear}
               className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
@@ -21082,6 +21245,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onInsertAutoBreakdown={handleInsertAutoBreakdownFrame}
         onDuplicateFrameToEnd={handleDuplicateFrameToEnd}
         onOpenNovelMechanics={() => setNovelMechanicsOpen(true)}
+        onOpenRiggingPro={() => setRiggingProOpen(true)}
       />
 
       {/* 30 NOVEL ANIMATION MECHANICS MODAL */}
@@ -21096,6 +21260,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         isDrawingOnly={isDrawingOnly}
         defaultColor={brushColor}
         onApplyMechanic={handleApplyNovelMechanic}
+      />
+
+      {/* RIGGING PRO STUDIO MODAL */}
+      <RiggingProModal
+        open={riggingProOpen}
+        onClose={() => setRiggingProOpen(false)}
+        project={project}
+        currentFrameIndex={currentFrameIndex}
+        activeLayerId={activeLayerId}
+        onSelectTool={handleSelectToolUnified}
+        showToastMsg={showToastMsg}
       />
 
       {/* NODE VIEW COMPOSITOR OVERLAY */}

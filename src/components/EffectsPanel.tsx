@@ -137,7 +137,6 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   const screen = useScreenAdapter();
   const [activeTab, setActiveTab] = useState<EffectTabId>('outerGlow');
   const [collapsed, setCollapsed] = useState(false);
-  const [scopeOpen, setScopeOpen] = useState(false);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -439,11 +438,18 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     onChangeConfig(base);
   };
 
-  const scopeLabel = () => {
-    if (scopeMode === 'current') return `F${currentFrameIndex + 1}`;
-    if (scopeMode === 'all') return `Todos (${totalFrames})`;
-    if (scopeMode === 'count') return `${scopeCount} fot.`;
-    return `${customFrames.length} sel.`;
+  const scopeSummary = () => {
+    if (isDrawingOnly || totalFrames <= 1 || scopeMode === 'current') {
+      return `Solo keyframe F${currentFrameIndex + 1}`;
+    }
+    if (scopeMode === 'all') {
+      return `Todos los keyframes (${totalFrames})`;
+    }
+    if (scopeMode === 'count') {
+      const end = Math.min(totalFrames, currentFrameIndex + Math.max(1, scopeCount));
+      return `F${currentFrameIndex + 1}–F${end} (${end - currentFrameIndex} keyframes)`;
+    }
+    return `${customFrames.length} ${customFrames.length === 1 ? 'keyframe elegido' : 'keyframes elegidos'}`;
   };
 
   const toggleTabEnabled = (tabId: EffectTabId) => {
@@ -542,26 +548,11 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {!isDrawingOnly && totalFrames > 1 && (
-            <button
-              onClick={() => setScopeOpen((s) => !s)}
-              className={`px-2 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[38px] flex items-center gap-1 studio-interactive ${
-                scopeOpen || scopeMode !== 'current'
-                  ? 'bg-neutral-800/25 border-neutral-500 text-neutral-200'
-                  : 'bg-neutral-800 border-neutral-700 text-neutral-200'
-              }`}
-              title="Elegir en qué fotogramas hornear"
-            >
-              <Film className="w-3.5 h-3.5 icon-anim-play" />
-              <span className="font-mono tabular-nums">{scopeLabel()}</span>
-            </button>
-          )}
-
           {hasLiveOnLayer && onClearLive && (
             <button
               onClick={onClearLive}
               className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white text-xs font-semibold min-h-[38px] flex items-center justify-center studio-interactive"
-              title="Quitar efecto en tiempo real de esta capa"
+              title={`Quitar efecto en vivo (${scopeSummary()})`}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -579,7 +570,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             <button
               onClick={onActivateLive}
               className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-black/40 studio-sheen-btn"
-              title="Mantener efectos activos en tiempo real en la capa (ideal para bucles y Mover Objeto)"
+              title={`Aplicar En Vivo en: ${scopeSummary()}`}
             >
               <InfinityIcon className="w-3.5 h-3.5 icon-anim-spark" />
               <span>En Vivo</span>
@@ -589,7 +580,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           <button
             onClick={onApply}
             className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap studio-interactive"
-            title="Hornear efecto estático en los fotogramas"
+            title={`Hornear efecto estático en: ${scopeSummary()}`}
           >
             <Check className="w-3.5 h-3.5" />
             <span className="hidden xs:inline">Hornear</span>
@@ -597,30 +588,39 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
         </div>
       </div>
 
-      {/* Frame Scope Selector Drawer */}
-      {scopeOpen && !isDrawingOnly && totalFrames > 1 && (
-        <div className="px-3 py-2.5 bg-neutral-950/90 border-b border-neutral-800 space-y-2">
-          <div className="grid grid-cols-4 gap-1.5">
-            {(
-              [
-                { id: 'current', label: 'Solo este' },
-                { id: 'count', label: 'Cuántos' },
-                { id: 'all', label: 'Todos' },
-                { id: 'custom', label: 'Elegir' },
-              ] as { id: FrameScopeMode; label: string }[]
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                onClick={() => onChangeScopeMode(opt.id)}
-                className={`py-2 px-2 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[36px] ${
-                  scopeMode === opt.id
-                    ? 'bg-neutral-700 text-white'
-                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+      {/* Keyframe Scope Selector (applies to both En Vivo and Hornear) */}
+      {!collapsed && !isDrawingOnly && totalFrames > 1 && (
+        <div className="px-3 py-2 bg-neutral-950/85 border-b border-white/10 space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] text-neutral-300">
+              <Film className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+              <span className="font-semibold text-neutral-200">Keyframes</span>
+              <span className="text-neutral-500">·</span>
+              <span className="text-neutral-400 font-mono tabular-nums">{scopeSummary()}</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1 bg-neutral-900 p-0.5 rounded-xl border border-neutral-800">
+              {(
+                [
+                  { id: 'current', label: `Solo F${currentFrameIndex + 1}` },
+                  { id: 'count', label: 'Algunos' },
+                  { id: 'custom', label: 'Elegir' },
+                  { id: 'all', label: `Todos (${totalFrames})` },
+                ] as { id: FrameScopeMode; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeScopeMode(opt.id)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap min-h-[28px] studio-interactive ${
+                    scopeMode === opt.id
+                      ? 'bg-neutral-700 text-white shadow-sm'
+                      : 'text-neutral-400 hover:text-white hover:bg-neutral-800/70'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {scopeMode === 'count' && (
@@ -631,21 +631,23 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
               </span>
               <div className="flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => onChangeScopeCount(Math.max(1, scopeCount - 1))}
-                  className="w-8 h-8 rounded-lg bg-neutral-800 text-white font-bold"
+                  className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-bold"
                 >
                   -
                 </button>
-                <span className="text-xs font-mono tabular-nums text-neutral-300 w-8 text-center">
+                <span className="text-xs font-mono tabular-nums text-neutral-200 w-8 text-center">
                   {scopeCount}
                 </span>
                 <button
+                  type="button"
                   onClick={() =>
                     onChangeScopeCount(
                       Math.min(totalFrames - currentFrameIndex, scopeCount + 1)
                     )
                   }
-                  className="w-8 h-8 rounded-lg bg-neutral-800 text-white font-bold"
+                  className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white font-bold"
                 >
                   +
                 </button>
@@ -660,14 +662,15 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 return (
                   <button
                     key={idx}
+                    type="button"
                     onClick={() => onToggleCustomFrame(idx)}
-                    className={`min-w-[36px] h-9 px-2 rounded-lg text-xs font-mono tabular-nums font-semibold border ${
+                    className={`min-w-[34px] h-8 px-2 rounded-lg text-xs font-mono tabular-nums font-semibold border studio-interactive ${
                       picked
                         ? 'bg-neutral-700 border-neutral-400 text-white'
-                        : 'bg-neutral-900 border-neutral-700 text-neutral-400'
+                        : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-neutral-200'
                     }`}
                   >
-                    {idx + 1}
+                    F{idx + 1}
                   </button>
                 );
               })}
@@ -1462,7 +1465,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   onChange={(e) =>
                     onChangeConfig({
                       ...config,
-                      chromatic: { enabled: true, shift: Number(e.target.value) },
+                      chromatic: { ...config.chromatic, enabled: true, shift: Number(e.target.value) },
                     })
                   }
                   className="w-full studio-slider"
@@ -1487,7 +1490,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   onChange={(e) =>
                     onChangeConfig({
                       ...config,
-                      blur: { enabled: true, radius: Number(e.target.value) },
+                      blur: { ...config.blur, enabled: true, radius: Number(e.target.value) },
                     })
                   }
                   className="w-full studio-slider"
@@ -1511,7 +1514,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   onChange={(e) =>
                     onChangeConfig({
                       ...config,
-                      pixelate: { enabled: true, size: Number(e.target.value) },
+                      pixelate: { ...config.pixelate, enabled: true, size: Number(e.target.value) },
                     })
                   }
                   className="w-full studio-slider"
@@ -4239,8 +4242,8 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={0.2}
-                    max={1}
+                    min={0.4}
+                    max={2.0}
                     step={0.05}
                     value={config.goldFoil.contrast}
                     onChange={(e) =>

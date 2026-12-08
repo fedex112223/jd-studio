@@ -783,6 +783,7 @@ export interface Frame {
   pegPoses?: Record<string, FramePegPose>;
   rigBones?: BoneNode[];
   rigLayerIds?: string[];
+  liveEffectsByLayer?: Record<string, LayerEffectsConfig | null>;
 }
 
 export interface ProjectAudioConfig {

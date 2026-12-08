@@ -58,7 +58,8 @@ export function captureLayerArtwork(
   project: Project,
   frameIndex: number,
   preferredLayerId: string,
-  selection: SelectionState | null
+  selection: SelectionState | null,
+  strictLayerOnly = false
 ): {
   canvas: HTMLCanvasElement;
   layerId: string;
@@ -73,7 +74,7 @@ export function captureLayerArtwork(
 
   let targetLayerId = preferredLayerId;
   let layerEls = frame.elements.filter((el) => el.layerId === targetLayerId);
-  if (layerEls.length === 0 && !selection) {
+  if (layerEls.length === 0 && !selection && !strictLayerOnly) {
     for (const l of [...project.layers].reverse()) {
       if (!l.visible) continue;
       const cand = frame.elements.filter((el) => el.layerId === l.id);
