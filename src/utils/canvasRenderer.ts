@@ -20,6 +20,7 @@ import {
   SelectionState,
   SymmetryMode,
 } from '../types/animation';
+import { Muxer, ArrayBufferTarget } from 'webm-muxer';
 import { drawDynamicBackground, preloadCustomDynamicBgImage } from './dynamicBackgrounds';
 import { evaluateCameraAtFrame } from './audioSync';
 import type { EllipseGuideSession } from './proBrushAndCanvasTools';
@@ -753,6 +754,30 @@ export function hydrateBitmaps(urls: string[], onLoaded: () => void) {
     };
     img.src = url;
   }
+}
+
+async function preloadBitmapsAsync(urls: string[]): Promise<void> {
+  const unique = Array.from(new Set(urls.filter((u) => Boolean(u) && !bitmapCache.has(u))));
+  if (unique.length === 0) return;
+  await Promise.all(
+    unique.map(
+      (url) =>
+        new Promise<void>((resolve) => {
+          const img = new Image();
+          img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth || 1;
+            c.height = img.naturalHeight || 1;
+            const ctx = c.getContext('2d');
+            if (ctx) ctx.drawImage(img, 0, 0);
+            bitmapCache.set(url, c);
+            resolve();
+          };
+          img.onerror = () => resolve();
+          img.src = url;
+        })
+    )
+  );
 }
 
 export function screenToCanvas(
@@ -6644,10 +6669,217 @@ export function exportSpriteSheetPng(project: Project) {
   triggerDownload(sheet.toDataURL('image/png'), `${safeName}_spritesheet_${count}f.png`);
 }
 
-export async function exportAnimationWebM(project: Project): Promise<boolean> {
-  if (typeof MediaRecorder === 'undefined') {
-    return false;
+export type VideoResolutionPreset = '1080p' | '720p' | 'original';
+export type VideoFpsPreset = 60 | 30 | 'project';
+
+export interface VideoExportProgress {
+  percent: number;
+  renderedFrames: number;
+  totalFrames: number;
+  etaSeconds: number | null;
+  stage: 'preparing' | 'rendering' | 'audio' | 'finalizing';
+  resolutionLabel: string;
+  fps: number;
+}
+
+export interface VideoExportOptions {
+  resolution?: VideoResolutionPreset;
+  fps?: VideoFpsPreset;
+  loops?: number;
+  onProgress?: (progress: VideoExportProgress) => void;
+  signal?: AbortSignal;
+}
+
+function makeEvenDim(value: number): number {
+  return Math.max(2, Math.round(value / 2) * 2);
+}
+
+export function computeVideoExportDimensions(
+  projectWidth: number,
+  projectHeight: number,
+  preset: VideoResolutionPreset = '1080p'
+): { width: number; height: number; label: string } {
+  const safeW = Math.max(2, projectWidth || 1280);
+  const safeH = Math.max(2, projectHeight || 720);
+
+  if (preset === 'original') {
+    const w = makeEvenDim(safeW);
+    const h = makeEvenDim(safeH);
+    return { width: w, height: h, label: `${w}×${h}` };
   }
+
+  const targetShort = preset === '1080p' ? 1080 : 720;
+  if (safeW >= safeH) {
+    const h = makeEvenDim(targetShort);
+    const w = makeEvenDim(targetShort * (safeW / safeH));
+    return { width: w, height: h, label: `${w}×${h} (${preset})` };
+  }
+  const w = makeEvenDim(targetShort);
+  const h = makeEvenDim(targetShort * (safeH / safeW));
+  return { width: w, height: h, label: `${w}×${h} (${preset})` };
+}
+
+function resolveVideoBitrate(width: number, height: number, fps: number): number {
+  const pixels = width * height;
+  if (pixels >= 1920 * 1080) {
+    return fps >= 50 ? 12_000_000 : 8_000_000;
+  }
+  if (pixels >= 1280 * 720) {
+    return fps >= 50 ? 7_500_000 : 4_800_000;
+  }
+  return fps >= 50 ? 5_000_000 : 3_200_000;
+}
+
+function yieldFrameLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+async function probeSupportedVideoEncoderConfig(
+  width: number,
+  height: number,
+  fps: number,
+  bitrate: number
+): Promise<{ codec: string; muxerCodec: string; config: VideoEncoderConfig } | null> {
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') {
+    return null;
+  }
+  const candidates: Array<{ codec: string; muxerCodec: string }> = [
+    { codec: 'vp09.00.41.08', muxerCodec: 'V_VP9' },
+    { codec: 'vp09.00.10.08', muxerCodec: 'V_VP9' },
+    { codec: 'vp8', muxerCodec: 'V_VP8' },
+  ];
+
+  for (const cand of candidates) {
+    const withQuality: VideoEncoderConfig = {
+      codec: cand.codec,
+      width,
+      height,
+      bitrate,
+      framerate: fps,
+      latencyMode: 'quality',
+    };
+    try {
+      const sup = await VideoEncoder.isConfigSupported(withQuality);
+      if (sup.supported) {
+        return { codec: cand.codec, muxerCodec: cand.muxerCodec, config: sup.config ?? withQuality };
+      }
+    } catch {
+      // Retry without latencyMode below
+    }
+
+    const basicConfig: VideoEncoderConfig = {
+      codec: cand.codec,
+      width,
+      height,
+      bitrate,
+      framerate: fps,
+    };
+    try {
+      const sup = await VideoEncoder.isConfigSupported(basicConfig);
+      if (sup.supported) {
+        return { codec: cand.codec, muxerCodec: cand.muxerCodec, config: sup.config ?? basicConfig };
+      }
+    } catch {
+      // Try next codec
+    }
+  }
+  return null;
+}
+
+async function renderProjectAudioToBuffer(
+  audioUrl: string,
+  durationSec: number,
+  offsetSeconds: number,
+  volume: number
+): Promise<AudioBuffer | null> {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const OfflineCtx =
+      window.OfflineAudioContext ||
+      (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext })
+        .webkitOfflineAudioContext;
+    if (!AudioCtx || !OfflineCtx) return null;
+
+    const resp = await fetch(audioUrl);
+    const arrayBuf = await resp.arrayBuffer();
+    const tempCtx = new AudioCtx();
+    const decoded = await tempCtx.decodeAudioData(arrayBuf.slice(0));
+    await tempCtx.close().catch(() => {});
+
+    const sampleRate = 48000;
+    const totalSamples = Math.max(960, Math.ceil(durationSec * sampleRate));
+    const offline = new OfflineCtx(2, totalSamples, sampleRate);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    const gain = offline.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, volume));
+    src.connect(gain);
+    gain.connect(offline.destination);
+    const safeOffset = Math.max(0, Math.min(decoded.duration, offsetSeconds || 0));
+    src.start(0, safeOffset, durationSec);
+    return await offline.startRendering();
+  } catch {
+    return null;
+  }
+}
+
+export async function exportAnimationWebM(
+  project: Project,
+  options?: VideoExportOptions
+): Promise<boolean> {
+  const resolutionPreset: VideoResolutionPreset = options?.resolution ?? '1080p';
+  const fpsPreset: VideoFpsPreset = options?.fps ?? 60;
+  const { width: outW, height: outH, label: resolutionLabel } = computeVideoExportDimensions(
+    project.width,
+    project.height,
+    resolutionPreset
+  );
+  const projectFps = Math.max(1, project.fps || 12);
+  const exportFps =
+    fpsPreset === 60 ? 60 : fpsPreset === 30 ? 30 : Math.max(1, Math.min(60, projectFps));
+
+  const totalLoops =
+    options?.loops ??
+    (project.audio?.dataUrl && project.audio.syncToAudio
+      ? 1
+      : project.frames.length <= 24
+      ? 2
+      : 1);
+  const durationSec = Math.max(0.15, (project.frames.length * totalLoops) / projectFps);
+  const totalSteps = Math.max(1, Math.round(durationSec * exportFps));
+  const bitrate = resolveVideoBitrate(outW, outH, exportFps);
+
+  const report = (
+    percent: number,
+    renderedFrames: number,
+    etaSeconds: number | null,
+    stage: VideoExportProgress['stage']
+  ) => {
+    options?.onProgress?.({
+      percent: Math.max(0, Math.min(100, Math.round(percent))),
+      renderedFrames,
+      totalFrames: totalSteps,
+      etaSeconds,
+      stage,
+      resolutionLabel,
+      fps: exportFps,
+    });
+  };
+
+  report(0, 0, null, 'preparing');
+
+  // Preload all project bitmaps & custom dynamic background image before encoding frame 0
+  const assetUrls: string[] = [];
+  for (const frame of project.frames) {
+    for (const el of frame.elements) {
+      if (el.dataUrl) assetUrls.push(el.dataUrl);
+    }
+  }
+  await preloadBitmapsAsync(assetUrls);
 
   if (
     project.dynamicBackground?.enabled &&
@@ -6657,16 +6889,242 @@ export async function exportAnimationWebM(project: Project): Promise<boolean> {
     await preloadCustomDynamicBgImage(project.dynamicBackground.customMeta.imageDataUrl);
   }
 
-  const canvas = document.createElement('canvas');
-  canvas.width = project.width;
-  canvas.height = project.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return false;
+  if (options?.signal?.aborted) return false;
 
-  const videoStream = canvas.captureStream(project.fps);
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) return false;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  const useCamera = Boolean(
+    project.cameraEnabled && project.cameraKeyframes && project.cameraKeyframes.length > 0
+  );
+  const scaleX = outW / Math.max(1, project.width);
+  const scaleY = outH / Math.max(1, project.height);
+
+  const drawExportStep = (stepIdx: number) => {
+    const tSec = stepIdx / exportFps;
+    const frameIdx = Math.floor(tSec * projectFps) % Math.max(1, project.frames.length);
+    const cam = useCamera ? evaluateCameraAtFrame(project, frameIdx) : null;
+
+    ctx.save();
+    ctx.fillStyle =
+      project.paperColor && project.paperColor !== 'transparent' ? project.paperColor : '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.scale(scaleX, scaleY);
+    renderCompositeCanvas(ctx, project.width, project.height, {
+      paperColor: project.paperColor,
+      paperCheckerboard: project.paperCheckerboard || project.paperColor === 'transparent',
+      layers: project.layers,
+      frames: project.frames,
+      currentFrameIndex: frameIdx,
+      onionSkin: false,
+      showGrid: false,
+      cameraTransform: cam,
+      compositorNodes: project.compositorNodes,
+      multiplaneCamera: project.multiplaneCamera,
+      dynamicBackground: project.dynamicBackground,
+      liveTimeSec: tSec,
+      liveFast: false,
+    });
+    ctx.restore();
+  };
+
+  // PRIMARY ENGINE: Offline WebCodecs (VideoEncoder + optional Opus AudioEncoder + webm-muxer)
+  // Guarantees exact 60fps/30fps timestamps with 0 dropped frames regardless of device speed.
+  const encoderChoice = await probeSupportedVideoEncoderConfig(outW, outH, exportFps, bitrate);
+  if (encoderChoice) {
+    let audioBuffer: AudioBuffer | null = null;
+    let opusSupported = false;
+    if (project.audio?.dataUrl && typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined') {
+      try {
+        const audioSup = await AudioEncoder.isConfigSupported({
+          codec: 'opus',
+          sampleRate: 48000,
+          numberOfChannels: 2,
+          bitrate: 128_000,
+        });
+        if (audioSup.supported) {
+          audioBuffer = await renderProjectAudioToBuffer(
+            project.audio.dataUrl,
+            durationSec,
+            project.audio.offsetSeconds || 0,
+            project.audio.volume ?? 1
+          );
+          opusSupported = audioBuffer !== null;
+        }
+      } catch {
+        audioBuffer = null;
+        opusSupported = false;
+      }
+    }
+
+    if (options?.signal?.aborted) return false;
+
+    const target = new ArrayBufferTarget();
+    const muxer = new Muxer({
+      target,
+      video: {
+        codec: encoderChoice.muxerCodec,
+        width: outW,
+        height: outH,
+        frameRate: exportFps,
+      },
+      ...(opusSupported
+        ? {
+            audio: {
+              codec: 'A_OPUS',
+              numberOfChannels: 2,
+              sampleRate: 48000,
+            },
+          }
+        : {}),
+      firstTimestampBehavior: 'offset',
+    });
+
+    let encoderFatalError: Error | null = null;
+    const videoEncoder = new VideoEncoder({
+      output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+      error: (err) => {
+        encoderFatalError = err instanceof Error ? err : new Error(String(err));
+      },
+    });
+    videoEncoder.configure(encoderChoice.config);
+
+    let audioEncoder: AudioEncoder | null = null;
+    if (opusSupported) {
+      audioEncoder = new AudioEncoder({
+        output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+        error: () => {
+          // Non-fatal: continue video muxing if audio encoder fails
+        },
+      });
+      audioEncoder.configure({
+        codec: 'opus',
+        sampleRate: 48000,
+        numberOfChannels: 2,
+        bitrate: 128_000,
+      });
+    }
+
+    const startWall = performance.now();
+    const frameDurationUs = Math.round(1_000_000 / exportFps);
+    const keyInterval = Math.max(15, exportFps);
+
+    try {
+      for (let k = 0; k < totalSteps; k++) {
+        if (options?.signal?.aborted || encoderFatalError) {
+          try {
+            videoEncoder.close();
+            audioEncoder?.close();
+          } catch {
+            // ignore
+          }
+          if (options?.signal?.aborted) return false;
+          throw encoderFatalError || new Error('Video encoder error');
+        }
+
+        // Prevent encoder queue buildup on 1080p 60fps exports
+        while (videoEncoder.encodeQueueSize > 6) {
+          await new Promise((r) => setTimeout(r, 8));
+          if (options?.signal?.aborted) {
+            try {
+              videoEncoder.close();
+              audioEncoder?.close();
+            } catch {
+              // ignore
+            }
+            return false;
+          }
+        }
+
+        drawExportStep(k);
+        const timestampUs = Math.round((k * 1_000_000) / exportFps);
+        const vf = new VideoFrame(canvas, {
+          timestamp: timestampUs,
+          duration: frameDurationUs,
+        });
+        videoEncoder.encode(vf, { keyFrame: k % keyInterval === 0 });
+        vf.close();
+
+        const done = k + 1;
+        const elapsedMs = performance.now() - startWall;
+        const eta =
+          done >= 3
+            ? Math.max(1, Math.ceil(((totalSteps - done) * elapsedMs) / (done * 1000)))
+            : null;
+        report((done / totalSteps) * (opusSupported ? 90 : 95), done, eta, 'rendering');
+
+        // Yield every frame so spinner, progress bar, and cancel remain responsive
+        await yieldFrameLoop();
+      }
+
+      if (audioEncoder && audioBuffer) {
+        report(92, totalSteps, 1, 'audio');
+        const ch0 = audioBuffer.getChannelData(0);
+        const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : ch0;
+        const totalSamples = audioBuffer.length;
+        const chunkFrames = 960; // 20ms @ 48kHz
+        for (let offset = 0; offset < totalSamples; offset += chunkFrames) {
+          const count = Math.min(chunkFrames, totalSamples - offset);
+          const planar = new Float32Array(count * 2);
+          planar.set(ch0.subarray(offset, offset + count), 0);
+          planar.set(ch1.subarray(offset, offset + count), count);
+          const audioData = new AudioData({
+            format: 'f32-planar',
+            sampleRate: 48000,
+            numberOfFrames: count,
+            numberOfChannels: 2,
+            timestamp: Math.round((offset / 48000) * 1_000_000),
+            data: planar,
+          });
+          audioEncoder.encode(audioData);
+          audioData.close();
+        }
+        await audioEncoder.flush();
+        audioEncoder.close();
+      }
+
+      report(97, totalSteps, 1, 'finalizing');
+      await videoEncoder.flush();
+      videoEncoder.close();
+      muxer.finalize();
+
+      report(100, totalSteps, 0, 'finalizing');
+      const blob = new Blob([target.buffer], { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const safeName = project.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_');
+      triggerDownload(url, `${safeName}_${resolutionPreset}_${exportFps}fps.webm`);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      return true;
+    } catch {
+      // Fall through to high-bitrate MediaRecorder fallback if WebCodecs fails at runtime
+    }
+  }
+
+  // FALLBACK ENGINE: High-Bitrate Drift-Compensated MediaRecorder
+  if (typeof MediaRecorder === 'undefined') {
+    return false;
+  }
+
+  const supportsManualStream =
+    typeof (canvas as unknown as { captureStream: (fps?: number) => MediaStream }).captureStream ===
+    'function';
+  if (!supportsManualStream) return false;
+
+  const videoStream = canvas.captureStream(0);
+  const videoTrack = videoStream.getVideoTracks()[0] as MediaStreamTrack & {
+    requestFrame?: () => void;
+  };
+  const useManualTrackFrame = typeof videoTrack?.requestFrame === 'function';
+  const activeStream = useManualTrackFrame ? videoStream : canvas.captureStream(exportFps);
+
   let audioEl: HTMLAudioElement | null = null;
   let audioCtx: AudioContext | null = null;
-  let combinedStream: MediaStream = videoStream;
+  let combinedStream: MediaStream = activeStream;
 
   if (project.audio?.dataUrl) {
     try {
@@ -6697,13 +7155,13 @@ export async function exportAnimationWebM(project: Project): Promise<boolean> {
         const audioTracks = dest.stream.getAudioTracks();
         if (audioTracks.length > 0) {
           combinedStream = new MediaStream([
-            ...videoStream.getVideoTracks(),
+            ...activeStream.getVideoTracks(),
             ...audioTracks,
           ]);
         }
       }
     } catch {
-      // Fallback to video-only stream if browser blocks audio capture
+      // Fallback to video-only stream
     }
   }
 
@@ -6713,7 +7171,10 @@ export async function exportAnimationWebM(project: Project): Promise<boolean> {
     ? 'video/webm;codecs=vp9'
     : 'video/webm';
 
-  const recorder = new MediaRecorder(combinedStream, { mimeType });
+  const recorder = new MediaRecorder(combinedStream, {
+    mimeType,
+    videoBitsPerSecond: bitrate,
+  });
   const chunks: BlobPart[] = [];
 
   recorder.ondataavailable = (e) => {
@@ -6721,7 +7182,15 @@ export async function exportAnimationWebM(project: Project): Promise<boolean> {
   };
 
   return new Promise((resolve) => {
+    let aborted = false;
+    const onAbort = () => {
+      aborted = true;
+      if (recorder.state !== 'inactive') recorder.stop();
+    };
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+
     recorder.onstop = () => {
+      options?.signal?.removeEventListener('abort', onAbort);
       if (audioEl) {
         audioEl.pause();
         audioEl.src = '';
@@ -6729,53 +7198,52 @@ export async function exportAnimationWebM(project: Project): Promise<boolean> {
       if (audioCtx) {
         audioCtx.close().catch(() => {});
       }
+      if (aborted) {
+        resolve(false);
+        return;
+      }
+      report(100, totalSteps, 0, 'finalizing');
       const blob = new Blob(chunks, { type: 'video/webm' });
       const url = URL.createObjectURL(blob);
       const safeName = project.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_');
-      triggerDownload(url, `${safeName}.webm`);
+      triggerDownload(url, `${safeName}_${resolutionPreset}_${exportFps}fps.webm`);
       setTimeout(() => URL.revokeObjectURL(url), 5000);
       resolve(true);
     };
 
-    recorder.start();
+    recorder.start(250);
     if (audioEl && project.audio) {
       audioEl.currentTime = Math.max(0, project.audio.offsetSeconds || 0);
       audioEl.play().catch(() => {});
     }
 
     let idx = 0;
-    const totalLoops = project.audio?.dataUrl && project.audio.syncToAudio ? 1 : 2;
-    const totalSteps = project.frames.length * totalLoops;
-    const frameMs = Math.round(1000 / Math.max(1, project.fps));
-    const useCamera = Boolean(
-      project.cameraEnabled &&
-        project.cameraKeyframes &&
-        project.cameraKeyframes.length > 0
-    );
+    const frameIntervalMs = 1000 / exportFps;
+    const startWall = performance.now();
 
     const drawNext = () => {
-      const frameIdx = idx % project.frames.length;
-      const cam = useCamera ? evaluateCameraAtFrame(project, frameIdx) : null;
-      renderCompositeCanvas(ctx, project.width, project.height, {
-        paperColor: project.paperColor,
-        paperCheckerboard: project.paperCheckerboard || project.paperColor === 'transparent',
-        layers: project.layers,
-        frames: project.frames,
-        currentFrameIndex: frameIdx,
-        onionSkin: false,
-        showGrid: false,
-        cameraTransform: cam,
-        compositorNodes: project.compositorNodes,
-        multiplaneCamera: project.multiplaneCamera,
-        dynamicBackground: project.dynamicBackground,
-        liveTimeSec: idx / Math.max(1, project.fps),
-        liveFast: false,
-      });
+      if (aborted) return;
+      drawExportStep(idx);
+      if (useManualTrackFrame) {
+        videoTrack.requestFrame?.();
+      }
       idx++;
+      const elapsedMs = performance.now() - startWall;
+      const eta =
+        idx >= 3
+          ? Math.max(1, Math.ceil(((totalSteps - idx) * elapsedMs) / (idx * 1000)))
+          : null;
+      report((idx / totalSteps) * 96, idx, eta, 'rendering');
+
       if (idx < totalSteps) {
-        setTimeout(drawNext, frameMs);
+        const nextDeadlineMs = startWall + idx * frameIntervalMs;
+        const waitMs = Math.max(0, Math.round(nextDeadlineMs - performance.now()));
+        setTimeout(drawNext, waitMs);
       } else {
-        setTimeout(() => recorder.stop(), frameMs);
+        report(98, totalSteps, 1, 'finalizing');
+        setTimeout(() => {
+          if (recorder.state !== 'inactive') recorder.stop();
+        }, Math.max(40, Math.round(frameIntervalMs)));
       }
     };
 

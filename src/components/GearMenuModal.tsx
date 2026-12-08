@@ -13,14 +13,20 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Activity, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon, CircleDot,
-  Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route
+  Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route, Loader2
 } from 'lucide-react';
 import {
   ANIMATION_STYLE_PRESETS,
   BRUSH_PRESETS,
   PAPER_COLORS,
 } from '../data/presets';
-import { registerCustomBrushCanvas } from '../utils/canvasRenderer';
+import {
+  computeVideoExportDimensions,
+  registerCustomBrushCanvas,
+  VideoExportProgress,
+  VideoFpsPreset,
+  VideoResolutionPreset,
+} from '../utils/canvasRenderer';
 import { GYX_AI_ICON_SRC } from '../utils/gyxDirector';
 import {
   DEFAULT_UI_GLASS_BLUR,
@@ -148,8 +154,10 @@ interface GearMenuModalProps {
   onToggleFullscreen: () => void;
   onExportPng: () => void;
   onExportSpriteSheet: () => void;
-  onExportWebM: () => Promise<void>;
+  onExportWebM: (opts?: { resolution: VideoResolutionPreset; fps: VideoFpsPreset }) => Promise<void>;
   isExportingVideo: boolean;
+  videoExportProgress?: VideoExportProgress | null;
+  onCancelExportVideo?: () => void;
   onGoHome: () => void;
   // Custom Brushes, Reference Window, Image Import, and UI Layout Mode
   customBrushes: CustomBrush[];
@@ -316,6 +324,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onExportSpriteSheet,
   onExportWebM,
   isExportingVideo,
+  videoExportProgress,
+  onCancelExportVideo,
   onGoHome,
   customBrushes,
   onAddCustomBrush,
@@ -399,6 +409,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   const [projectNameDraft, setProjectNameDraft] = useState<string>(project.name);
   const [resizeW, setResizeW] = useState<number>(project.width);
   const [resizeH, setResizeH] = useState<number>(project.height);
+  const [exportResolution, setExportResolution] = useState<VideoResolutionPreset>('1080p');
+  const [exportFps, setExportFps] = useState<VideoFpsPreset>(60);
   const backdropPointerDownRef = useRef(false);
 
   const [aiPrompt, setAiPrompt] = useState('Un personaje saltando con anticipación y rebote');
@@ -3825,27 +3837,149 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
             </div>
           )}
 
-          {tab === 'exportar' && (
+          {tab === 'exportar' && (() => {
+            const targetDims = computeVideoExportDimensions(project.width, project.height, exportResolution);
+            const targetFpsVal = exportFps === 'project' ? Math.max(1, project.fps || 12) : exportFps;
+            const stageLabel =
+              videoExportProgress?.stage === 'preparing'
+                ? 'Preparando recursos...'
+                : videoExportProgress?.stage === 'audio'
+                ? 'Mezclando pista de audio...'
+                : videoExportProgress?.stage === 'finalizing'
+                ? 'Empaquetando video WebM...'
+                : 'Renderizando fotogramas...';
+
+            return (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3">
                 {!isDrawingOnly && (
                   <>
-                    <button
-                      onClick={onExportWebM}
-                      disabled={isExportingVideo}
-                      className="p-4 bg-neutral-700 hover:bg-neutral-700 text-white rounded-2xl text-left flex items-center justify-between transition-colors min-h-[60px] disabled:opacity-60"
-                    >
-                      <div>
-                        <div className="text-sm font-bold flex items-center gap-2">
-                          <Film className="w-4 h-4" />
-                          {isExportingVideo ? 'Renderizando video...' : 'Exportar Video Animado (.webm)'}
-                        </div>
-                        <div className="text-xs text-neutral-200 mt-0.5">
-                          Descarga la secuencia completa a {project.fps} FPS
+                    <div className="p-4 bg-neutral-950 border border-neutral-800 rounded-2xl space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-bold text-white flex items-center gap-2">
+                            <Film className="w-4 h-4 text-neutral-300" />
+                            Exportar Video Animado (.webm)
+                          </div>
+                          <div className="text-xs text-neutral-400 mt-0.5 tabular-nums">
+                            Salida: {targetDims.width}×{targetDims.height} px • {targetFpsVal} FPS
+                          </div>
                         </div>
                       </div>
-                      <Download className="w-5 h-5 shrink-0" />
-                    </button>
+
+                      <div className="space-y-1.5">
+                        <span className="block text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                          Resolución
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: '1080p', label: '1080p Full HD' },
+                              { id: '720p', label: '720p HD' },
+                              { id: 'original', label: 'Original' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              disabled={isExportingVideo}
+                              onClick={() => setExportResolution(opt.id)}
+                              className={`py-2 px-2.5 rounded-xl text-xs font-semibold transition-colors border ${
+                                exportResolution === opt.id
+                                  ? 'bg-neutral-200 text-neutral-950 border-neutral-200'
+                                  : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:bg-neutral-800'
+                              } disabled:opacity-50`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="block text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                          Fluidez (FPS)
+                        </span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(
+                            [
+                              { id: 60, label: '60 FPS' },
+                              { id: 30, label: '30 FPS' },
+                              { id: 'project', label: `${project.fps} FPS` },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={String(opt.id)}
+                              type="button"
+                              disabled={isExportingVideo}
+                              onClick={() => setExportFps(opt.id)}
+                              className={`py-2 px-2.5 rounded-xl text-xs font-semibold transition-colors border ${
+                                exportFps === opt.id
+                                  ? 'bg-neutral-200 text-neutral-950 border-neutral-200'
+                                  : 'bg-neutral-900 text-neutral-300 border-neutral-800 hover:bg-neutral-800'
+                              } disabled:opacity-50`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => onExportWebM({ resolution: exportResolution, fps: exportFps })}
+                        disabled={isExportingVideo}
+                        className="w-full py-3 px-4 bg-neutral-700 hover:bg-neutral-600 text-white rounded-xl text-sm font-bold flex items-center justify-between transition-colors min-h-[48px] disabled:opacity-80"
+                      >
+                        <span className="flex items-center gap-2.5">
+                          {isExportingVideo ? (
+                            <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                          ) : (
+                            <Film className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>
+                            {isExportingVideo
+                              ? `Renderizando (${videoExportProgress?.percent ?? 0}%)...`
+                              : `Renderizar ${exportResolution === 'original' ? `${targetDims.width}×${targetDims.height}` : exportResolution} a ${targetFpsVal} FPS`}
+                          </span>
+                        </span>
+                        {!isExportingVideo && <Download className="w-4 h-4 shrink-0" />}
+                      </button>
+
+                      {isExportingVideo && (
+                        <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-neutral-200 font-medium">{stageLabel}</span>
+                            <span className="text-neutral-300 font-semibold tabular-nums">
+                              {videoExportProgress?.percent ?? 0}%
+                              {videoExportProgress?.etaSeconds != null && videoExportProgress.etaSeconds > 0
+                                ? ` • ~${videoExportProgress.etaSeconds}s`
+                                : ''}
+                            </span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-neutral-800 overflow-hidden">
+                            <div
+                              className="h-full bg-white transition-all duration-150"
+                              style={{ width: `${videoExportProgress?.percent ?? 4}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-neutral-400 tabular-nums">
+                            <span>
+                              Fotograma {videoExportProgress?.renderedFrames ?? 0} de {videoExportProgress?.totalFrames ?? 0}
+                            </span>
+                            {onCancelExportVideo && (
+                              <button
+                                type="button"
+                                onClick={onCancelExportVideo}
+                                className="text-red-400 hover:text-red-300 font-semibold"
+                              >
+                                Cancelar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
                     <button
                       onClick={onExportSpriteSheet}
@@ -3915,7 +4049,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>

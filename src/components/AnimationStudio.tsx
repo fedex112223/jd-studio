@@ -15,7 +15,7 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon,
-  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair, Route
+  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair, Route, Loader2
 } from 'lucide-react';
 import {
   AnimationStyleId,
@@ -307,6 +307,9 @@ import {
   registerCustomBrushCanvas,
   renderCompositeCanvas,
   screenToCanvas,
+  VideoExportProgress,
+  VideoFpsPreset,
+  VideoResolutionPreset,
   ViewportTransform,
 } from '../utils/canvasRenderer';
 import {
@@ -759,6 +762,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [studio3DOpen, setStudio3DOpen] = useState<boolean>(false);
   const [novelMechanicsOpen, setNovelMechanicsOpen] = useState<boolean>(false);
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
+  const [videoExportProgress, setVideoExportProgress] = useState<VideoExportProgress | null>(null);
+  const videoExportAbortRef = useRef<AbortController | null>(null);
   const [toast, setToast] = useState<string>('');
   const [bitmapTick, setBitmapTick] = useState<number>(0);
 
@@ -20972,21 +20977,48 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           exportSpriteSheetPng(project);
           showToastMsg('Hoja de sprites PNG descargada');
         }}
-        onExportWebM={async () => {
+        onExportWebM={async (opts) => {
+          const controller = new AbortController();
+          videoExportAbortRef.current = controller;
+          setVideoExportProgress({
+            percent: 0,
+            renderedFrames: 0,
+            totalFrames: Math.max(1, project.frames.length),
+            etaSeconds: null,
+            stage: 'preparing',
+            resolutionLabel: opts?.resolution ?? '1080p',
+            fps: opts?.fps === 'project' ? Math.max(1, project.fps || 12) : opts?.fps ?? 60,
+          });
           setIsExportingVideo(true);
-          const ok = await exportAnimationWebM(project);
-          setIsExportingVideo(false);
-          showToastMsg(
-            ok
-              ? 'Video WebM exportado correctamente'
-              : 'Tu navegador no soporta grabación WebM directa'
-          );
+          try {
+            const ok = await exportAnimationWebM(project, {
+              resolution: opts?.resolution ?? '1080p',
+              fps: opts?.fps ?? 60,
+              signal: controller.signal,
+              onProgress: (p) => setVideoExportProgress(p),
+            });
+            if (controller.signal.aborted) {
+              showToastMsg('Exportación cancelada');
+            } else {
+              showToastMsg(
+                ok
+                  ? 'Video WebM exportado correctamente'
+                  : 'Tu navegador no soporta grabación WebM directa'
+              );
+            }
+          } finally {
+            videoExportAbortRef.current = null;
+            setIsExportingVideo(false);
+            setVideoExportProgress(null);
+          }
         }}
         isDrawingOnly={isDrawingOnly}
         onChangeProjectMode={handleChangeProjectMode}
         isFullscreen={isFullscreen}
         onToggleFullscreen={handleToggleFullscreen}
         isExportingVideo={isExportingVideo}
+        videoExportProgress={videoExportProgress}
+        onCancelExportVideo={() => videoExportAbortRef.current?.abort()}
         onGoHome={onGoHome}
         customBrushes={customBrushes}
         onAddCustomBrush={handleAddCustomBrush}
@@ -21534,6 +21566,66 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           if (!isPlaying) setIsPlaying(true);
         }}
       />
+
+      {/* VIDEO RENDERING LOADING OVERLAY */}
+      {isExportingVideo && (
+        <div
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl p-5 space-y-4">
+            <div className="flex items-center gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-neutral-900 border border-neutral-800 flex items-center justify-center shrink-0">
+                <Loader2 className="w-6 h-6 text-white animate-spin" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-sm font-bold text-white truncate">
+                  {videoExportProgress?.stage === 'preparing'
+                    ? 'Preparando animación...'
+                    : videoExportProgress?.stage === 'audio'
+                    ? 'Procesando audio...'
+                    : videoExportProgress?.stage === 'finalizing'
+                    ? 'Finalizando archivo WebM...'
+                    : 'Renderizando video...'}
+                </h4>
+                <p className="text-xs text-neutral-400 tabular-nums mt-0.5">
+                  {videoExportProgress?.resolutionLabel || '1080p'} • {videoExportProgress?.fps || 60} FPS
+                </p>
+              </div>
+              <div className="text-lg font-bold text-white tabular-nums shrink-0">
+                {videoExportProgress?.percent ?? 0}%
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="w-full h-2.5 rounded-full bg-neutral-900 border border-neutral-800 overflow-hidden">
+                <div
+                  className="h-full bg-white transition-all duration-150"
+                  style={{ width: `${Math.max(3, videoExportProgress?.percent ?? 0)}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-xs text-neutral-400 tabular-nums">
+                <span>
+                  Fotograma {videoExportProgress?.renderedFrames ?? 0} de {videoExportProgress?.totalFrames ?? 0}
+                </span>
+                <span>
+                  {videoExportProgress?.etaSeconds != null && videoExportProgress.etaSeconds > 0
+                    ? `Faltan ~${videoExportProgress.etaSeconds}s`
+                    : 'Calculando tiempo...'}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => videoExportAbortRef.current?.abort()}
+              className="w-full py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-red-400 hover:text-red-300 text-xs font-semibold transition-colors"
+            >
+              Cancelar exportación
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
