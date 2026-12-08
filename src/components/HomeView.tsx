@@ -22,6 +22,7 @@ import {
   CreatePrivateVaultModal,
   UnlockPrivateVaultModal,
 } from './PrivateVaultModals';
+import { LegalInfoFullscreenModal } from './LegalInfoFullscreenModal';
 import { searchPrivateVaults } from '../utils/privateVaultApi';
 import {
   DeviceStorageDiagnostics,
@@ -99,6 +100,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const screen = useScreenAdapter();
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [glassMenuOpen, setGlassMenuOpen] = useState(false);
+  const [legalFullscreenOpen, setLegalFullscreenOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [importError, setImportError] = useState('');
   const [glassMode, setGlassMode] = useUiGlassMode();
@@ -1305,6 +1307,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       </main>
 
+      {/* Bottom Legal / Copyright Bar */}
+      <footer className="relative z-10 border-t border-neutral-800/80 bg-neutral-950/90 safe-pb">
+        <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 md:px-10 py-3 flex justify-center">
+          <button
+            type="button"
+            onClick={() => setLegalFullscreenOpen(true)}
+            className="px-3.5 py-2 rounded-xl text-[11px] sm:text-xs text-neutral-400 hover:text-neutral-100 hover:bg-neutral-900 border border-transparent hover:border-neutral-800 transition-colors flex items-center justify-center gap-2 text-center cursor-pointer studio-interactive"
+            title="Ver políticas de privacidad, normas de comunidad y detalles de la app"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+            <span>2026 • Derechos de autor: Jonasdev enterprise JD studio animation pro</span>
+          </button>
+        </div>
+      </footer>
+
       {/* CREATE CANVAS MODAL (Portal to document.body so it always centers in viewport) */}
       {creatorOpen && typeof document !== 'undefined' && createPortal(
         <div
@@ -2389,6 +2406,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
         onDeleted={(vaultId) => {
           setPrivateVaults((prev) => prev.filter((v) => v.id !== vaultId));
         }}
+      />
+
+      {/* FULLSCREEN LEGAL, PRIVACY & COMMUNITY MODAL */}
+      <LegalInfoFullscreenModal
+        open={legalFullscreenOpen}
+        onClose={() => setLegalFullscreenOpen(false)}
       />
     </div>
   );
