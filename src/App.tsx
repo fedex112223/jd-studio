@@ -4,6 +4,8 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { createStarterProjects } from './data/presets';
 import { Project, ProjectMode, UnlockedPrivateSession } from './types/animation';
 import { HomeView } from './components/HomeView';
@@ -11,12 +13,17 @@ import { AnimationStudio } from './components/AnimationStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { useUiGlassMode } from './utils/uiGlassTheme';
 import { updatePrivateVaultContent } from './utils/privateVaultApi';
+import {
+  deleteProjectFromDevice,
+  loadStoredProjectsFromDevice,
+  saveProjectToDevice,
+} from './utils/deviceStorage';
 
-const STORAGE_KEY = 'animatestudio_projects_v1';
+const LEGACY_STORAGE_KEY = 'animatestudio_projects_v1';
 
-function loadSavedProjects(): Project[] {
+function loadInitialProjectsFast(): Project[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
@@ -31,7 +38,7 @@ function loadSavedProjects(): Project[] {
 
 export default function App() {
   useUiGlassMode();
-  const [projects, setProjects] = useState<Project[]>(loadSavedProjects);
+  const [projects, setProjects] = useState<Project[]>(loadInitialProjectsFast);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [unlockedPrivateSession, setUnlockedPrivateSession] =
     useState<UnlockedPrivateSession | null>(null);
@@ -39,15 +46,60 @@ export default function App() {
 
   const privateSessionRef = useRef<UnlockedPrivateSession | null>(null);
   privateSessionRef.current = unlockedPrivateSession;
+  const activeProjectIdRef = useRef<string | null>(null);
+  activeProjectIdRef.current = activeProjectId;
   const privateSaveTimerRef = useRef<number | null>(null);
+  const deviceHydratedRef = useRef<boolean>(false);
 
+  // Hydrate projects from real device storage (Capacitor Filesystem or persistent IndexedDB)
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
-    } catch {
-      // ignore quota errors
+    let active = true;
+    (async () => {
+      const stored = await loadStoredProjectsFromDevice();
+      if (!active) return;
+      if (stored && stored.length > 0) {
+        setProjects(stored);
+      } else {
+        const starters = loadInitialProjectsFast();
+        for (const p of starters) {
+          await saveProjectToDevice(p);
+        }
+      }
+      deviceHydratedRef.current = true;
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Android / native hardware Back button handling
+  useEffect(() => {
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.addListener('backButton', () => {
+        if (privateSessionRef.current) {
+          void handleClosePrivateSession();
+          return;
+        }
+        if (activeProjectIdRef.current) {
+          setActiveProjectId(null);
+          return;
+        }
+        void CapacitorApp.exitApp();
+      })
+        .then((handle) => {
+          listenerHandle = handle;
+        })
+        .catch(() => {
+          // ignore on unsupported WebViews
+        });
     }
-  }, [projects]);
+    return () => {
+      if (listenerHandle) {
+        void listenerHandle.remove();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -92,12 +144,16 @@ export default function App() {
     };
 
     setProjects((prev) => [newProject, ...prev]);
+    void saveProjectToDevice(newProject);
     setUnlockedPrivateSession(null);
     setActiveProjectId(newId);
   };
 
   const handleUpdateProject = (updated: Project) => {
     setProjects((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    if (deviceHydratedRef.current) {
+      void saveProjectToDevice(updated);
+    }
   };
 
   const handleUpdatePrivateProject = (updated: Project) => {
@@ -150,6 +206,7 @@ export default function App() {
 
   const handleDeleteProject = (projectId: string) => {
     setProjects((prev) => prev.filter((p) => p.id !== projectId));
+    void deleteProjectFromDevice(projectId);
     if (activeProjectId === projectId) {
       setActiveProjectId(null);
     }
@@ -166,6 +223,7 @@ export default function App() {
       updatedAt: Date.now(),
     };
     setProjects((prev) => [cloned, ...prev]);
+    void saveProjectToDevice(cloned);
   };
 
   const handleImportProject = (imported: Project) => {
@@ -176,6 +234,7 @@ export default function App() {
       updatedAt: Date.now(),
     };
     setProjects((prev) => [normalized, ...prev]);
+    void saveProjectToDevice(normalized);
     setUnlockedPrivateSession(null);
     setActiveProjectId(newId);
   };

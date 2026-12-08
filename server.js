@@ -1,5 +1,7 @@
 // server.ts
 import express from "express";
+import crypto from "crypto";
+import fs from "fs/promises";
 import net from "net";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -13,7 +15,23 @@ if (!process.env.RENDER && typeof net.setDefaultAutoSelectFamily === "function")
 var __dirname = path.dirname(fileURLToPath(import.meta.url));
 var app = express();
 var PORT = Number(process.env.PORT) || 3e3;
-app.use(express.json({ limit: "15mb" }));
+app.use(express.json({ limit: "25mb" }));
+app.use("/api", (req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  } else {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  if (req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
 function getCleanApiKey() {
   const raw = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.API_KEY || "";
   return raw.trim().replace(/^['"]+|['"]+$/g, "");
@@ -346,7 +364,7 @@ app.post("/api/gyx/direct", async (req, res) => {
     const artStyle = String(directorSettings?.artStyle || "balanced");
     const detailLevel = String(directorSettings?.detailLevel || "medium");
     const focusRegion = String(directorSettings?.focusRegion || "full");
-    const includeCamera = String(directorSettings?.includeCamera || "auto");
+    const includeCamera = String(directorSettings?.includeCamera || "no");
     const includeFx = String(directorSettings?.includeFx || "auto");
     const preservePalette = Boolean(directorSettings?.preservePalette);
     const cognitionDepth = String(directorSettings?.cognitionDepth || "deep");
@@ -378,7 +396,7 @@ app.post("/api/gyx/direct", async (req, res) => {
       `- REGI\xD3N Y COMPOSICI\xD3N EN LIENZO: ${regionBounds}.`,
       `- CURVA F\xCDSICA DE MOVIMIENTO: ${curveSpec}`,
       `- PRINCIPIO DE ANIMACI\xD3N PRIORITARIO: ${principleSpec}`,
-      includeCamera === "yes" ? `- C\xC1MARA OBLIGATORIA: Incluye al menos 2 keyframes en "cameraKeyframes" y enableCamera=true.` : includeCamera === "no" ? `- SIN C\xC1MARA: Deja cameraKeyframes=[] y enableCamera=false.` : `- C\xE1mara seg\xFAn convenga al modo.`,
+      includeCamera === "yes" ? `- C\xC1MARA OBLIGATORIA: Incluye al menos 2 keyframes en "cameraKeyframes" y enableCamera=true.` : includeCamera === "no" ? `- SIN C\xC1MARA: Deja cameraKeyframes=[] y enableCamera=false. Todo debe permanecer fijo en el recuadro del lienzo sin paneos.` : `- Mant\xE9n la c\xE1mara fija neutral (x=0, y=0, zoom=1, rot=0) para no desplazar el recuadro del lienzo salvo que se pida expresamente paneo.`,
       includeFx === "yes" ? `- EFECTOS FX OBLIGATORIOS: Incluye 1 a 3 nodos en "compositorNodes" (glow/bloom/tone/highlight) apuntando a capas existentes o creadas.` : includeFx === "no" ? `- SIN NODOS FX: Deja compositorNodes=[].` : `- Nodos FX seg\xFAn convenga al modo.`,
       preservePalette && cleanPalette.length > 0 ? `- PALETA ESTRICTA DEL PROYECTO: Usa principalmente estos colores hex [${cleanPalette.join(", ")}] (m\xE1s tinta oscura/blanca para contorno y brillos).` : ""
     ].filter(Boolean);
@@ -387,12 +405,16 @@ app.post("/api/gyx/direct", async (req, res) => {
       "Eres Gyx Ai, Directora Cognitiva Suprema y Productora Jefe de Animaci\xF3n 2D dentro de JDstudio.",
       "Piensas como animadora senior de estudio (anatom\xEDa en construcci\xF3n por masas, arcos parab\xF3licos, conservaci\xF3n de volumen, perspectiva, jerarqu\xEDa de silueta, iluminaci\xF3n y compositor).",
       "Hablas en espa\xF1ol claro, preciso y profesional.",
-      `Lienzo: ${w}x${h} px (centro=${Math.round(w / 2)},${Math.round(h / 2)}), FPS=${fps}, fotogramas=${frameCount}, activo=F${currentFrameIndex + 1}, capa activa="${activeLayerName || layerNames[0] || "Capa"}", capas=[${layerNames.join(", ")}].`,
+      `Lienzo: ${w}x${h} px (centro exacto=${Math.round(w / 2)},${Math.round(h / 2)}), FPS=${fps}, fotogramas=${frameCount}, activo=F${currentFrameIndex + 1}, capa activa="${activeLayerName || layerNames[0] || "Capa"}", capas=[${layerNames.join(", ")}].`,
       spatialSummaryText,
       "PROTOCOLO DE RAZONAMIENTO COGNITIVO ANTES DE DIBUJAR:",
       '1) Completa "cognitiveAnalysis" analizando intenci\xF3n esc\xE9nica, silueta, arco f\xEDsico, desglose temporal, anclaje espacial (usando el BBox real si existe) y atm\xF3sfera de luz.',
       '2) Construye los sujetos combinando subLayer="color-art" (vol\xFAmenes base, sombra de contacto bajo el sujeto, cel-shading, brillos) ANTES o JUNTO con subLayer="line-art" (contornos limpios, articulaciones, ojos/rasgos y l\xEDneas de acci\xF3n).',
       "3) Mant\xE9n coherencia anat\xF3mica y proporcional entre TODOS los fotogramas: cabeza, torso, extremidades o piezas deben permanecer conectadas y moverse en arcos cre\xEDbles.",
+      "4) CENTRADO Y PIVOTE ESTRICTO EN EL LIENZO:",
+      `   - El centro de masa, pivote y centro del personaje o acci\xF3n debe coincidir con el centro del lienzo (${Math.round(w / 2)}, ${Math.round(h / 2)}).`,
+      `   - NUNCA sit\xFAes los dibujos en los bordes ni fuera del recuadro del lienzo; mant\xE9n un margen seguro dentro de [${Math.round(w * 0.1)}..${Math.round(w * 0.9)}] y [${Math.round(h * 0.1)}..${Math.round(h * 0.9)}].`,
+      "   - En ciclos o animaciones en bucle, el punto medio de movimiento debe permanecer en el centro del lienzo para que no se descoloque ni se corra de lugar al reproducir.",
       "REGLAS T\xC9CNICAS ESTRICTAS DE VECTORIZACI\xD3N:",
       '- frameIndex en "frames" y "cameraKeyframes" es SIEMPRE base 0 (0, 1, 2...).',
       '- mergeMode: "replace_active", "append" o "none".',
@@ -670,6 +692,317 @@ ${recentHistory}` : "",
       });
     }
     res.status(500).json({ error: rawMsg });
+  }
+});
+var VAULT_STORAGE_DIR = path.resolve(__dirname, "data", "private-vaults");
+var SAFE_VAULT_ID_RE = /^[a-zA-Z0-9_-]{4,64}$/;
+var UNLOCK_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1e3;
+var UNLOCK_MAX_FAILS = 10;
+var unlockFailTracker = /* @__PURE__ */ new Map();
+function resolveVaultFilePath(vaultId) {
+  if (typeof vaultId !== "string" || !SAFE_VAULT_ID_RE.test(vaultId)) {
+    return null;
+  }
+  const candidate = path.resolve(VAULT_STORAGE_DIR, `${vaultId}.json`);
+  if (!candidate.startsWith(VAULT_STORAGE_DIR + path.sep)) {
+    return null;
+  }
+  return candidate;
+}
+function toPublicSummary(v) {
+  return {
+    id: v.id,
+    publicName: v.publicName,
+    ownerAlias: v.ownerAlias,
+    mode: v.mode,
+    width: v.width,
+    height: v.height,
+    fps: v.fps,
+    frameCount: v.frameCount,
+    layerCount: v.layerCount,
+    authSalt: v.authSalt,
+    createdAt: v.createdAt,
+    updatedAt: v.updatedAt
+  };
+}
+function extractBearerAuthProof(req) {
+  const authHeader = String(req.headers.authorization || "");
+  if (authHeader.startsWith("Bearer ")) {
+    return authHeader.slice(7).trim();
+  }
+  if (typeof req.body?.authProof === "string") {
+    return req.body.authProof.trim();
+  }
+  return "";
+}
+function hashServerAuthProof(authProof, salt) {
+  return crypto.scryptSync(authProof, salt, 32).toString("hex");
+}
+function verifyServerAuthProof(authProof, salt, expectedHex) {
+  if (!authProof || authProof.length < 16 || authProof.length > 512) return false;
+  try {
+    const derived = crypto.scryptSync(authProof, salt, 32);
+    const expected = Buffer.from(expectedHex, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+function validateCryptoPayload(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.algorithm !== "AES-GCM" || raw.kdf !== "PBKDF2-SHA256") return null;
+  const iterations = Math.round(Number(raw.iterations) || 0);
+  if (iterations < 1e4 || iterations > 2e6) return null;
+  if (typeof raw.saltBase64 !== "string" || raw.saltBase64.length < 8 || raw.saltBase64.length > 256 || typeof raw.ivBase64 !== "string" || raw.ivBase64.length < 8 || raw.ivBase64.length > 256 || typeof raw.ciphertextBase64 !== "string" || raw.ciphertextBase64.length < 16) {
+    return null;
+  }
+  return {
+    algorithm: "AES-GCM",
+    kdf: "PBKDF2-SHA256",
+    iterations,
+    saltBase64: raw.saltBase64,
+    ivBase64: raw.ivBase64,
+    ciphertextBase64: raw.ciphertextBase64
+  };
+}
+function checkUnlockRateLimit(req, vaultId) {
+  const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
+  const key = `${ip}:${vaultId}`;
+  const now = Date.now();
+  const entry = unlockFailTracker.get(key);
+  if (!entry || now > entry.resetAt) {
+    return { allowed: true };
+  }
+  return { allowed: entry.count < UNLOCK_MAX_FAILS };
+}
+function recordUnlockFailure(req, vaultId) {
+  const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
+  const key = `${ip}:${vaultId}`;
+  const now = Date.now();
+  const entry = unlockFailTracker.get(key);
+  if (!entry || now > entry.resetAt) {
+    unlockFailTracker.set(key, { count: 1, resetAt: now + UNLOCK_RATE_LIMIT_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+function clearUnlockFailure(req, vaultId) {
+  const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
+  unlockFailTracker.delete(`${ip}:${vaultId}`);
+}
+async function ensureVaultStorageDir() {
+  await fs.mkdir(VAULT_STORAGE_DIR, { recursive: true });
+}
+async function readVaultRecord(vaultId) {
+  const filePath = resolveVaultFilePath(vaultId);
+  if (!filePath) return null;
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+async function writeVaultRecord(vault) {
+  await ensureVaultStorageDir();
+  const filePath = resolveVaultFilePath(vault.id);
+  if (!filePath) {
+    throw new Error("Identificador de carpeta privada inv\xE1lido.");
+  }
+  const tmpPath = `${filePath}.tmp-${crypto.randomBytes(4).toString("hex")}`;
+  await fs.writeFile(tmpPath, JSON.stringify(vault), "utf8");
+  await fs.rename(tmpPath, filePath);
+}
+app.get("/api/private-vaults", async (req, res) => {
+  try {
+    await ensureVaultStorageDir();
+    const q = typeof req.query?.q === "string" ? req.query.q.trim().toLowerCase().slice(0, 100) : "";
+    const entries = await fs.readdir(VAULT_STORAGE_DIR);
+    const summaries = [];
+    for (const file of entries) {
+      if (!file.endsWith(".json")) continue;
+      const id = file.slice(0, -5);
+      const record = await readVaultRecord(id);
+      if (!record) continue;
+      if (q) {
+        const hayName = (record.publicName || "").toLowerCase();
+        const hayOwner = (record.ownerAlias || "").toLowerCase();
+        if (!hayName.includes(q) && !hayOwner.includes(q)) {
+          continue;
+        }
+      }
+      summaries.push(toPublicSummary(record));
+    }
+    summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+    res.json({ vaults: summaries });
+  } catch (err) {
+    console.error("Error listing private vaults:", err);
+    res.status(500).json({ error: "No se pudo consultar la lista de proyectos privados." });
+  }
+});
+app.post("/api/private-vaults", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const publicName = typeof body.publicName === "string" ? body.publicName.trim().slice(0, 80) : "";
+    const ownerAlias = typeof body.ownerAlias === "string" ? body.ownerAlias.trim().slice(0, 50) : void 0;
+    const mode = body.mode === "drawing" ? "drawing" : "animation";
+    const width = Math.max(128, Math.min(4096, Math.round(Number(body.width) || 1080)));
+    const height = Math.max(128, Math.min(4096, Math.round(Number(body.height) || 1920)));
+    const fps = Math.max(1, Math.min(60, Math.round(Number(body.fps) || 12)));
+    const frameCount = Math.max(1, Math.min(5e3, Math.round(Number(body.frameCount) || 1)));
+    const layerCount = Math.max(1, Math.min(200, Math.round(Number(body.layerCount) || 1)));
+    const authSalt = typeof body.authSalt === "string" ? body.authSalt.trim().slice(0, 128) : "";
+    const authProof = typeof body.authProof === "string" ? body.authProof.trim() : "";
+    const cryptoPayload = validateCryptoPayload(body.crypto);
+    if (!publicName) {
+      return res.status(400).json({ error: "El nombre p\xFAblico del proyecto es obligatorio." });
+    }
+    if (!authSalt || !authProof || authProof.length < 16 || authProof.length > 512) {
+      return res.status(400).json({ error: "Falta verificaci\xF3n de contrase\xF1a v\xE1lida." });
+    }
+    if (!cryptoPayload) {
+      return res.status(400).json({ error: "Falta el paquete cifrado AES-GCM v\xE1lido." });
+    }
+    const requestedId = typeof body.id === "string" && SAFE_VAULT_ID_RE.test(body.id) ? body.id : "";
+    const vaultId = requestedId && !await readVaultRecord(requestedId) ? requestedId : `pv-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+    const now = Date.now();
+    const serverAuthSalt = crypto.randomBytes(16).toString("base64");
+    const serverAuthHash = hashServerAuthProof(authProof, serverAuthSalt);
+    const record = {
+      id: vaultId,
+      publicName,
+      ownerAlias: ownerAlias || void 0,
+      mode,
+      width,
+      height,
+      fps,
+      frameCount,
+      layerCount,
+      authSalt,
+      serverAuthSalt,
+      serverAuthHash,
+      createdAt: now,
+      updatedAt: now,
+      crypto: cryptoPayload
+    };
+    await writeVaultRecord(record);
+    res.status(201).json({ summary: toPublicSummary(record) });
+  } catch (err) {
+    console.error("Error creating private vault:", err);
+    res.status(500).json({ error: "No se pudo guardar la carpeta de proyecto privado." });
+  }
+});
+app.post("/api/private-vaults/:id/unlock", async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || "");
+    if (!SAFE_VAULT_ID_RE.test(vaultId)) {
+      return res.status(400).json({ error: "Identificador de proyecto inv\xE1lido." });
+    }
+    const rateCheck = checkUnlockRateLimit(req, vaultId);
+    if (!rateCheck.allowed) {
+      return res.status(429).json({
+        error: "Demasiados intentos fallidos. Espera unos minutos antes de intentar de nuevo."
+      });
+    }
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: "Carpeta de proyecto privado no encontrada." });
+    }
+    const authProof = extractBearerAuthProof(req);
+    const valid = verifyServerAuthProof(
+      authProof,
+      record.serverAuthSalt,
+      record.serverAuthHash
+    );
+    if (!valid) {
+      recordUnlockFailure(req, vaultId);
+      return res.status(401).json({
+        error: "Contrase\xF1a incorrecta. Acceso denegado al proyecto privado."
+      });
+    }
+    clearUnlockFailure(req, vaultId);
+    res.json({
+      summary: toPublicSummary(record),
+      crypto: record.crypto
+    });
+  } catch (err) {
+    console.error("Error unlocking private vault:", err);
+    res.status(500).json({ error: "Error al verificar el acceso a la carpeta privada." });
+  }
+});
+app.put("/api/private-vaults/:id", async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || "");
+    if (!SAFE_VAULT_ID_RE.test(vaultId)) {
+      return res.status(400).json({ error: "Identificador de proyecto inv\xE1lido." });
+    }
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: "Carpeta de proyecto privado no encontrada." });
+    }
+    const authProof = extractBearerAuthProof(req);
+    const valid = verifyServerAuthProof(
+      authProof,
+      record.serverAuthSalt,
+      record.serverAuthHash
+    );
+    if (!valid) {
+      return res.status(401).json({
+        error: "No autorizado para modificar esta carpeta de proyecto privado."
+      });
+    }
+    const body = req.body || {};
+    const cryptoPayload = validateCryptoPayload(body.crypto);
+    if (!cryptoPayload) {
+      return res.status(400).json({ error: "Paquete cifrado AES-GCM inv\xE1lido." });
+    }
+    const updated = {
+      ...record,
+      publicName: typeof body.publicName === "string" && body.publicName.trim() ? body.publicName.trim().slice(0, 80) : record.publicName,
+      mode: body.mode === "drawing" ? "drawing" : body.mode === "animation" ? "animation" : record.mode,
+      width: body.width !== void 0 ? Math.max(128, Math.min(4096, Math.round(Number(body.width) || record.width))) : record.width,
+      height: body.height !== void 0 ? Math.max(128, Math.min(4096, Math.round(Number(body.height) || record.height))) : record.height,
+      fps: body.fps !== void 0 ? Math.max(1, Math.min(60, Math.round(Number(body.fps) || record.fps))) : record.fps,
+      frameCount: body.frameCount !== void 0 ? Math.max(1, Math.min(5e3, Math.round(Number(body.frameCount) || record.frameCount))) : record.frameCount,
+      layerCount: body.layerCount !== void 0 ? Math.max(1, Math.min(200, Math.round(Number(body.layerCount) || record.layerCount))) : record.layerCount,
+      updatedAt: Date.now(),
+      crypto: cryptoPayload
+    };
+    await writeVaultRecord(updated);
+    res.json({ summary: toPublicSummary(updated) });
+  } catch (err) {
+    console.error("Error updating private vault:", err);
+    res.status(500).json({ error: "No se pudo actualizar la carpeta privada." });
+  }
+});
+app.delete("/api/private-vaults/:id", async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || "");
+    const filePath = resolveVaultFilePath(vaultId);
+    if (!filePath) {
+      return res.status(400).json({ error: "Identificador de proyecto inv\xE1lido." });
+    }
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: "Carpeta de proyecto privado no encontrada." });
+    }
+    const authProof = extractBearerAuthProof(req);
+    const valid = verifyServerAuthProof(
+      authProof,
+      record.serverAuthSalt,
+      record.serverAuthHash
+    );
+    if (!valid) {
+      return res.status(401).json({
+        error: "Contrase\xF1a incorrecta. No autorizado para eliminar el proyecto privado."
+      });
+    }
+    await fs.unlink(filePath);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("Error deleting private vault:", err);
+    res.status(500).json({ error: "No se pudo eliminar la carpeta privada." });
   }
 });
 async function startServer() {

@@ -80,6 +80,10 @@ import {
   evaluateCameraAtFrame,
 } from '../utils/audioSync';
 import {
+  loadMaterialsFromDevice,
+  saveMaterialsToDevice,
+} from '../utils/deviceStorage';
+import {
   bakeGradientSession,
   bakeLiquifySession,
   bakeTextToBitmapElement,
@@ -1086,6 +1090,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     return createStarterMaterials();
   });
+  const materialsHydratedRef = useRef<boolean>(false);
 
   // Transform Tool State (Free, Perspective, Warp)
   const [transformSession, setTransformSession] = useState<TransformSession | null>(null);
@@ -1326,11 +1331,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   }, [project.frames, materials]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(MATERIALS_STORAGE_KEY, JSON.stringify(materials));
-    } catch {
-      // ignore storage quota errors
-    }
+    let active = true;
+    (async () => {
+      const loaded = await loadMaterialsFromDevice();
+      if (!active) return;
+      if (loaded && loaded.length > 0) {
+        setMaterials(loaded);
+      }
+      materialsHydratedRef.current = true;
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!materialsHydratedRef.current) return;
+    void saveMaterialsToDevice(materials);
   }, [materials]);
 
   useEffect(() => {

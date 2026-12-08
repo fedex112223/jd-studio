@@ -14,6 +14,8 @@ import {
   toPublicVaultSummary,
   upsertLocalPrivateVault,
 } from './privateVaultCrypto';
+import { apiUrl } from './apiBase';
+import { syncPrivateVaultsFromDevice } from './deviceStorage';
 
 export async function searchPrivateVaults(
   query: string = ''
@@ -23,7 +25,9 @@ export async function searchPrivateVaults(
 
   // 1. Query server directory (only public metadata is returned; no ciphertext or keys)
   try {
-    const res = await fetch(`/api/private-vaults?q=${encodeURIComponent(query.trim())}`);
+    const res = await fetch(
+      apiUrl(`/api/private-vaults?q=${encodeURIComponent(query.trim())}`)
+    );
     if (res.ok) {
       const data = await res.json();
       if (Array.isArray(data?.vaults)) {
@@ -38,9 +42,14 @@ export async function searchPrivateVaults(
     // Offline fallback handled cleanly by local encrypted vaults below
   }
 
-  // 2. Merge local encrypted vault summaries matching query
-  const localRecords = loadLocalPrivateVaults();
-  for (const rec of localRecords) {
+  // 2. Merge device disk / IndexedDB + local encrypted vault summaries matching query
+  const deviceRecords = await syncPrivateVaultsFromDevice();
+  const cachedRecords = loadLocalPrivateVaults();
+  const mergedLocal = new Map<string, PrivateProjectVaultRecord>();
+  for (const rec of cachedRecords) mergedLocal.set(rec.id, rec);
+  for (const rec of deviceRecords) mergedLocal.set(rec.id, rec);
+
+  for (const rec of mergedLocal.values()) {
     if (q) {
       const nameMatch = rec.publicName.toLowerCase().includes(q);
       const ownerMatch = (rec.ownerAlias || '').toLowerCase().includes(q);
@@ -115,7 +124,7 @@ export async function createPrivateVault(params: {
   };
 
   try {
-    const res = await fetch('/api/private-vaults', {
+    const res = await fetch(apiUrl('/api/private-vaults'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody),
@@ -173,11 +182,14 @@ export async function unlockPrivateVault(
 
   let serverHandled = false;
   try {
-    const res = await fetch(`/api/private-vaults/${encodeURIComponent(summary.id)}/unlock`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ authProof }),
-    });
+    const res = await fetch(
+      apiUrl(`/api/private-vaults/${encodeURIComponent(summary.id)}/unlock`),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ authProof }),
+      }
+    );
 
     if (res.ok) {
       const data = await res.json();
@@ -203,9 +215,12 @@ export async function unlockPrivateVault(
     }
   }
 
-  // Fallback to encrypted local vault if offline or server restarted
+  // Fallback to encrypted local/device vault if offline or server restarted
   if (!serverHandled) {
-    const localRec = loadLocalPrivateVaults().find((r) => r.id === summary.id);
+    const deviceRecords = await syncPrivateVaultsFromDevice();
+    const localRec =
+      deviceRecords.find((r) => r.id === summary.id) ||
+      loadLocalPrivateVaults().find((r) => r.id === summary.id);
     if (!localRec) {
       throw new Error('No se encontró el archivo cifrado de esta carpeta privada.');
     }
@@ -273,8 +288,10 @@ export async function updatePrivateVaultContent(
   };
 
   try {
-    const res = await fetch(`/api/private-vaults/${encodeURIComponent(session.vaultId)}`, {
-      method: 'PUT',
+    const res = await fetch(
+      apiUrl(`/api/private-vaults/${encodeURIComponent(session.vaultId)}`),
+      {
+        method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${session.authProof}`,
@@ -321,12 +338,15 @@ export async function deletePrivateVaultWithPassword(
 
   let serverDeleted = false;
   try {
-    const res = await fetch(`/api/private-vaults/${encodeURIComponent(summary.id)}`, {
-      method: 'DELETE',
-      headers: {
-        Authorization: `Bearer ${authProof}`,
-      },
-    });
+    const res = await fetch(
+      apiUrl(`/api/private-vaults/${encodeURIComponent(summary.id)}`),
+      {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${authProof}`,
+        },
+      }
+    );
     if (res.ok) {
       serverDeleted = true;
     } else if (res.status === 401) {
@@ -340,7 +360,10 @@ export async function deletePrivateVaultWithPassword(
   }
 
   if (!serverDeleted) {
-    const localRec = loadLocalPrivateVaults().find((r) => r.id === summary.id);
+    const deviceRecords = await syncPrivateVaultsFromDevice();
+    const localRec =
+      deviceRecords.find((r) => r.id === summary.id) ||
+      loadLocalPrivateVaults().find((r) => r.id === summary.id);
     if (localRec) {
       if (localRec.localAuthHash) {
         const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${authProof}`);

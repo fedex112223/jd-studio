@@ -4,6 +4,10 @@ import {
   PrivateVaultCryptoPayload,
   Project,
 } from '../types/animation';
+import {
+  deletePrivateVaultFromDevice,
+  savePrivateVaultToDevice,
+} from './deviceStorage';
 
 const PBKDF2_ITERATIONS = 150000;
 const LOCAL_PRIVATE_VAULTS_KEY = 'jdstudio_private_vaults_v1';
@@ -225,11 +229,13 @@ export function upsertLocalPrivateVault(record: PrivateProjectVaultRecord): void
     existing.unshift(record);
   }
   saveLocalPrivateVaults(existing);
+  void savePrivateVaultToDevice(record);
 }
 
 export function removeLocalPrivateVault(vaultId: string): void {
   const existing = loadLocalPrivateVaults();
   saveLocalPrivateVaults(existing.filter((r) => r.id !== vaultId));
+  void deletePrivateVaultFromDevice(vaultId);
 }
 
 export function toPublicVaultSummary(

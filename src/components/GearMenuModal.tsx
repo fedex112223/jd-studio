@@ -33,6 +33,7 @@ import {
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
 import { BrushStrokePreview } from './BrushStrokePreview';
+import { apiUrl } from '../utils/apiBase';
 
 const GyxAiIcon: React.FC<{ className?: string }> = ({ className }) => (
   <img
@@ -441,7 +442,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     setAiLoading(true);
     setAiError('');
     try {
-      const res = await fetch('/api/gemini/storyboard', {
+      const res = await fetch(apiUrl('/api/gemini/storyboard'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: aiPrompt, style: 'Animación 2D Táctil' }),
@@ -460,7 +461,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     setAiLoading(true);
     setAiError('');
     try {
-      const res = await fetch('/api/gemini/animate-tips', {
+      const res = await fetch(apiUrl('/api/gemini/animate-tips'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ elementDescription: aiPrompt }),

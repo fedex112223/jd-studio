@@ -1,0 +1,13 @@
+{
+	"appId": "com.jdstudio.animacion",
+	"appName": "JD studio",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	},
+	"plugins": {
+		"CapacitorHttp": {
+			"enabled": false
+		}
+	}
+}

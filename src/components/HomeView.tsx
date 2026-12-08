@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
   ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
-  FolderLock, Lock, Search, KeyRound, ShieldCheck
+  FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, Server, RefreshCw
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import {
@@ -21,6 +21,17 @@ import {
   UnlockPrivateVaultModal,
 } from './PrivateVaultModals';
 import { searchPrivateVaults } from '../utils/privateVaultApi';
+import {
+  DeviceStorageDiagnostics,
+  exportProjectToDeviceDocuments,
+  getDeviceStorageDiagnostics,
+} from '../utils/deviceStorage';
+import {
+  apiUrl,
+  getApiBaseUrl,
+  isNativeAppRuntime,
+  setApiBaseUrl,
+} from '../utils/apiBase';
 import {
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
@@ -82,6 +93,78 @@ export const HomeView: React.FC<HomeViewProps> = ({
     vault: PrivateProjectPublicSummary;
     mode: 'open' | 'delete';
   } | null>(null);
+
+  // Real device storage & Native APK settings modal
+  const [storageModalOpen, setStorageModalOpen] = useState(false);
+  const [storageDiagnostics, setStorageDiagnostics] = useState<DeviceStorageDiagnostics | null>(null);
+  const [storageFeedback, setStorageFeedback] = useState<string>('');
+  const [serverBaseInput, setServerBaseInput] = useState<string>(() => getApiBaseUrl());
+  const [serverTestStatus, setServerTestStatus] = useState<{
+    state: 'idle' | 'testing' | 'ok' | 'error';
+    message: string;
+  }>({ state: 'idle', message: '' });
+
+  const refreshDiagnostics = async () => {
+    const diag = await getDeviceStorageDiagnostics();
+    setStorageDiagnostics(diag);
+  };
+
+  useEffect(() => {
+    if (storageModalOpen) {
+      setServerBaseInput(getApiBaseUrl());
+      void refreshDiagnostics();
+    }
+  }, [storageModalOpen]);
+
+  const handleExportProjectToDevice = async (proj: Project) => {
+    try {
+      const { savedPath } = await exportProjectToDeviceDocuments(proj);
+      setStorageFeedback(`Guardado en dispositivo: ${savedPath}`);
+      window.setTimeout(() => setStorageFeedback(''), 4500);
+    } catch {
+      setImportError('No se pudo guardar el archivo en el almacenamiento del dispositivo.');
+    }
+  };
+
+  const handleExportAllToDevice = async () => {
+    if (projects.length === 0) return;
+    let lastPath = '';
+    for (const proj of projects) {
+      const res = await exportProjectToDeviceDocuments(proj);
+      lastPath = res.savedPath;
+    }
+    setStorageFeedback(
+      isNativeAppRuntime()
+        ? `${projects.length} proyectos guardados en Documents/JDstudio`
+        : `Exportados ${projects.length} proyectos (último: ${lastPath})`
+    );
+    window.setTimeout(() => setStorageFeedback(''), 5000);
+  };
+
+  const handleSaveAndTestServer = async () => {
+    setServerTestStatus({ state: 'testing', message: 'Probando conexión con el servidor...' });
+    try {
+      setApiBaseUrl(serverBaseInput);
+      const res = await fetch(apiUrl('/api/health'));
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error('El servidor respondió con un estado inválido.');
+      }
+      setServerTestStatus({
+        state: 'ok',
+        message: data.aiConfigured
+          ? 'Conectado correctamente · Gyx Ai y Carpetas Privadas listos.'
+          : 'Servidor conectado (falta GEMINI_API_KEY en el servidor para Gyx Ai).',
+      });
+    } catch (err: any) {
+      setServerTestStatus({
+        state: 'error',
+        message:
+          err?.message ||
+          'No se pudo conectar. Verifica la URL https:// y que el servidor esté encendido.',
+      });
+    }
+  };
 
   const refreshPrivateVaults = async (queryText: string = privateSearchQuery) => {
     setPrivateSearchLoading(true);
@@ -263,6 +346,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <PWAInstallButton />
           <button
             type="button"
+            onClick={() => setStorageModalOpen(true)}
+            className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
+            title="Almacenamiento del dispositivo y App Nativa (.apk)"
+          >
+            <HardDrive className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-emerald-300" />
+          </button>
+          <button
+            type="button"
             onClick={() => setGlassMenuOpen(true)}
             className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
             title="Estilo de vidrio de la interfaz (UI)"
@@ -307,6 +398,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="bg-neutral-900 border border-neutral-600 rounded-2xl px-4 py-3 text-xs text-neutral-200 flex items-center justify-between">
             <span>{importError}</span>
             <button onClick={() => setImportError('')} className="text-neutral-400 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {storageFeedback && (
+          <div className="bg-emerald-950/70 border border-emerald-500/40 rounded-2xl px-4 py-3 text-xs text-emerald-200 flex items-center justify-between gap-2">
+            <span className="truncate">{storageFeedback}</span>
+            <button onClick={() => setStorageFeedback('')} className="text-emerald-300 hover:text-white shrink-0">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -751,6 +850,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         title="Cifrar en carpeta privada con contraseña"
                       >
                         <Lock className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportProjectToDevice(proj)}
+                        className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
+                        title="Guardar respaldo en almacenamiento real del dispositivo"
+                      >
+                        <FolderOutput className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => onDuplicateProject(proj.id)}
@@ -1337,6 +1444,166 @@ export const HomeView: React.FC<HomeViewProps> = ({
           setPrivateVaults((prev) => prev.filter((v) => v.id !== vaultId));
         }}
       />
+
+      {/* REAL DEVICE STORAGE & NATIVE APK SETTINGS MODAL */}
+      {storageModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setStorageModalOpen(false)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-lg max-h-[88dvh] shadow-2xl overflow-hidden flex flex-col studio-modal-content"
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-300">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">
+                    Almacenamiento Real y App Nativa (.apk)
+                  </h3>
+                  <p className="text-[11px] text-neutral-300/80">
+                    Disco nativo en app Android e IndexedDB persistente en web
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStorageModalOpen(false)}
+                className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 studio-interactive"
+                title="Cerrar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5 touch-scroll-y flex-1 min-h-0">
+              {/* Storage Backend Card */}
+              <div className="bg-black/35 border border-white/10 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white flex items-center gap-2">
+                    <HardDrive className="w-4 h-4 text-emerald-400" />
+                    Estado del almacenamiento actual
+                  </span>
+                  <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-200 border border-emerald-500/35">
+                    {storageDiagnostics?.backend === 'capacitor-native'
+                      ? 'App Nativa (Disco Real)'
+                      : 'IndexedDB Persistente'}
+                  </span>
+                </div>
+
+                <div className="text-xs text-neutral-300 space-y-1">
+                  <div>
+                    <span className="text-neutral-400">Ruta / Motor: </span>
+                    <span className="font-mono text-[11px] text-neutral-100">
+                      {storageDiagnostics?.directoryLabel || 'Detectando...'}
+                    </span>
+                  </div>
+                  {storageDiagnostics && storageDiagnostics.backend !== 'capacitor-native' && (
+                    <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-mono tabular-nums text-neutral-300">
+                      <span>
+                        Usado:{' '}
+                        {(storageDiagnostics.usageBytes / (1024 * 1024)).toFixed(2)} MB
+                      </span>
+                      {storageDiagnostics.quotaBytes > 0 && (
+                        <span>
+                          Cuota disp.:{' '}
+                          {(storageDiagnostics.quotaBytes / (1024 * 1024 * 1024)).toFixed(2)} GB
+                        </span>
+                      )}
+                      <span
+                        className={
+                          storageDiagnostics.persisted ? 'text-emerald-300' : 'text-amber-300'
+                        }
+                      >
+                        {storageDiagnostics.persisted
+                          ? 'Persistencia protegida'
+                          : 'Persistencia estándar'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleExportAllToDevice}
+                  disabled={projects.length === 0}
+                  className="w-full py-2.5 px-3.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-50 border border-neutral-600 text-xs font-semibold text-white flex items-center justify-center gap-2 studio-interactive"
+                >
+                  <FolderOutput className="w-4 h-4 text-emerald-300" />
+                  Exportar los {projects.length} proyectos a{' '}
+                  {isNativeAppRuntime() ? 'Documents/JDstudio' : 'archivos locales (.json)'}
+                </button>
+              </div>
+
+              {/* Cloud Server URL for Native APK */}
+              <div className="bg-black/35 border border-white/10 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Server className="w-4 h-4 text-sky-300" />
+                  <h4 className="text-xs font-bold text-white">
+                    Servidor en la Nube para App Nativa (.apk)
+                  </h4>
+                </div>
+                <p className="text-[11px] text-neutral-400 leading-relaxed">
+                  Si compilas la app Android (.apk), escribe aquí la URL de tu servidor (por ejemplo Render) para que Gyx Ai y el buscador público de carpetas privadas funcionen dentro de la app instalada. Déjalo vacío en el navegador web.
+                </p>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={serverBaseInput}
+                    onChange={(e) => setServerBaseInput(e.target.value)}
+                    placeholder="https://tu-jdstudio.onrender.com"
+                    className="flex-1 bg-neutral-950 border border-neutral-800 focus:border-sky-400 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white placeholder:text-neutral-500 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveAndTestServer}
+                    disabled={serverTestStatus.state === 'testing'}
+                    className="px-4 py-2.5 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap studio-interactive"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        serverTestStatus.state === 'testing' ? 'animate-spin' : ''
+                      }`}
+                    />
+                    Guardar y Probar
+                  </button>
+                </div>
+
+                {serverTestStatus.message && (
+                  <div
+                    className={`text-[11px] px-3 py-2 rounded-xl border ${
+                      serverTestStatus.state === 'ok'
+                        ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                        : serverTestStatus.state === 'error'
+                        ? 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+                        : 'bg-neutral-900 border-neutral-700 text-neutral-300'
+                    }`}
+                  >
+                    {serverTestStatus.message}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-white/10 frosted-matte-subtle shrink-0">
+              <button
+                type="button"
+                onClick={() => setStorageModalOpen(false)}
+                className="w-full py-2.5 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 studio-interactive"
+              >
+                <Check className="w-4 h-4" />
+                Listo
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </div>
   );
 };

@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
+import { apiUrl } from '../utils/apiBase';
 import {
   DEFAULT_GYX_DIRECTOR_SETTINGS,
   extractCanvasSpatialDigest,
@@ -320,7 +321,7 @@ export const GyxDirectorPanel: React.FC<GyxDirectorPanelProps> = ({
         .map((s) => s.color)
         .filter((c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c));
 
-      const res = await fetch('/api/gyx/direct', {
+      const res = await fetch(apiUrl('/api/gyx/direct'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
