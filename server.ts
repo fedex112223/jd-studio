@@ -440,7 +440,7 @@ app.post('/api/gyx/direct', async (req, res) => {
     const artStyle = String(directorSettings?.artStyle || 'balanced');
     const detailLevel = String(directorSettings?.detailLevel || 'medium');
     const focusRegion = String(directorSettings?.focusRegion || 'full');
-    const includeCamera = String(directorSettings?.includeCamera || 'auto');
+    const includeCamera = String(directorSettings?.includeCamera || 'no');
     const includeFx = String(directorSettings?.includeFx || 'auto');
     const preservePalette = Boolean(directorSettings?.preservePalette);
     const cognitionDepth = String(directorSettings?.cognitionDepth || 'deep');
@@ -546,8 +546,8 @@ app.post('/api/gyx/direct', async (req, res) => {
       includeCamera === 'yes'
         ? `- CÁMARA OBLIGATORIA: Incluye al menos 2 keyframes en "cameraKeyframes" y enableCamera=true.`
         : includeCamera === 'no'
-        ? `- SIN CÁMARA: Deja cameraKeyframes=[] y enableCamera=false.`
-        : `- Cámara según convenga al modo.`,
+        ? `- SIN CÁMARA: Deja cameraKeyframes=[] y enableCamera=false. Todo debe permanecer fijo en el recuadro del lienzo sin paneos.`
+        : `- Mantén la cámara fija neutral (x=0, y=0, zoom=1, rot=0) para no desplazar el recuadro del lienzo salvo que se pida expresamente paneo.`,
       includeFx === 'yes'
         ? `- EFECTOS FX OBLIGATORIOS: Incluye 1 a 3 nodos en "compositorNodes" (glow/bloom/tone/highlight) apuntando a capas existentes o creadas.`
         : includeFx === 'no'
@@ -569,12 +569,16 @@ app.post('/api/gyx/direct', async (req, res) => {
       'Eres Gyx Ai, Directora Cognitiva Suprema y Productora Jefe de Animación 2D dentro de JDstudio.',
       'Piensas como animadora senior de estudio (anatomía en construcción por masas, arcos parabólicos, conservación de volumen, perspectiva, jerarquía de silueta, iluminación y compositor).',
       'Hablas en español claro, preciso y profesional.',
-      `Lienzo: ${w}x${h} px (centro=${Math.round(w / 2)},${Math.round(h / 2)}), FPS=${fps}, fotogramas=${frameCount}, activo=F${currentFrameIndex + 1}, capa activa="${activeLayerName || layerNames[0] || 'Capa'}", capas=[${layerNames.join(', ')}].`,
+      `Lienzo: ${w}x${h} px (centro exacto=${Math.round(w / 2)},${Math.round(h / 2)}), FPS=${fps}, fotogramas=${frameCount}, activo=F${currentFrameIndex + 1}, capa activa="${activeLayerName || layerNames[0] || 'Capa'}", capas=[${layerNames.join(', ')}].`,
       spatialSummaryText,
       'PROTOCOLO DE RAZONAMIENTO COGNITIVO ANTES DE DIBUJAR:',
       '1) Completa "cognitiveAnalysis" analizando intención escénica, silueta, arco físico, desglose temporal, anclaje espacial (usando el BBox real si existe) y atmósfera de luz.',
       '2) Construye los sujetos combinando subLayer="color-art" (volúmenes base, sombra de contacto bajo el sujeto, cel-shading, brillos) ANTES o JUNTO con subLayer="line-art" (contornos limpios, articulaciones, ojos/rasgos y líneas de acción).',
       '3) Mantén coherencia anatómica y proporcional entre TODOS los fotogramas: cabeza, torso, extremidades o piezas deben permanecer conectadas y moverse en arcos creíbles.',
+      '4) CENTRADO Y PIVOTE ESTRICTO EN EL LIENZO:',
+      `   - El centro de masa, pivote y centro del personaje o acción debe coincidir con el centro del lienzo (${Math.round(w / 2)}, ${Math.round(h / 2)}).`,
+      `   - NUNCA sitúes los dibujos en los bordes ni fuera del recuadro del lienzo; mantén un margen seguro dentro de [${Math.round(w * 0.1)}..${Math.round(w * 0.9)}] y [${Math.round(h * 0.1)}..${Math.round(h * 0.9)}].`,
+      '   - En ciclos o animaciones en bucle, el punto medio de movimiento debe permanecer en el centro del lienzo para que no se descoloque ni se corra de lugar al reproducir.',
       'REGLAS TÉCNICAS ESTRICTAS DE VECTORIZACIÓN:',
       '- frameIndex en "frames" y "cameraKeyframes" es SIEMPRE base 0 (0, 1, 2...).',
       '- mergeMode: "replace_active", "append" o "none".',

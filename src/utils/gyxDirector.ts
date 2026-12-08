@@ -74,7 +74,7 @@ export const DEFAULT_GYX_DIRECTOR_SETTINGS: GyxDirectorSettings = {
   artStyle: 'balanced',
   detailLevel: 'medium',
   focusRegion: 'full',
-  includeCamera: 'auto',
+  includeCamera: 'no',
   includeFx: 'auto',
   preservePalette: false,
   cognitionDepth: 'deep',
@@ -530,6 +530,16 @@ export function applyGyxDirectionToProject(
               ? clamp(reqLayer.zDepth, -400, 400)
               : 0,
           blendMode: blendMode || 'source-over',
+          peg: {
+            parentLayerId: null,
+            pivotX: Math.round(w / 2),
+            pivotY: Math.round(h / 2),
+            offsetX: 0,
+            offsetY: 0,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+          },
         };
         nextLayers.push(newLayer);
         layerMapByName.set(cleanName.toLowerCase(), newLayer);
@@ -567,6 +577,16 @@ export function applyGyxDirectionToProject(
         opacity: 1,
         lineArtVisible: true,
         colorArtVisible: true,
+        peg: {
+          parentLayerId: null,
+          pivotX: Math.round(w / 2),
+          pivotY: Math.round(h / 2),
+          offsetX: 0,
+          offsetY: 0,
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+        },
       };
       nextLayers.push(newLayer);
       layerMapByName.set(newLayer.name.toLowerCase(), newLayer);
@@ -868,8 +888,117 @@ export function applyGyxDirectionToProject(
         interpolateElement(elA, nextEls[idxEl], easedT)
       );
       nextFrames[fIdx].elements.push(...tweened);
+      plannedIndicesCreated.set(fIdx, tweened);
       createdElementsCount += tweened.length;
       populatedFramesCount++;
+    }
+  }
+
+  // 3c. Auto-centering & canvas frame-fitting: Keep all generated animation frames strictly centered at (w/2, h/2)
+  if (plannedIndicesCreated.size > 0) {
+    let globalMinX = Infinity;
+    let globalMaxX = -Infinity;
+    let globalMinY = Infinity;
+    let globalMaxY = -Infinity;
+    let totalSamples = 0;
+
+    for (const els of plannedIndicesCreated.values()) {
+      for (const el of els) {
+        if (Array.isArray(el.points) && el.points.length > 0) {
+          for (const pt of el.points) {
+            if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+              if (pt.x < globalMinX) globalMinX = pt.x;
+              if (pt.x > globalMaxX) globalMaxX = pt.x;
+              if (pt.y < globalMinY) globalMinY = pt.y;
+              if (pt.y > globalMaxY) globalMaxY = pt.y;
+              totalSamples++;
+            }
+          }
+        } else if (el.type === 'circle' || el.type === 'star') {
+          const r = Math.max(4, el.radius || 20);
+          globalMinX = Math.min(globalMinX, el.x - r);
+          globalMaxX = Math.max(globalMaxX, el.x + r);
+          globalMinY = Math.min(globalMinY, el.y - r);
+          globalMaxY = Math.max(globalMaxY, el.y + r);
+          totalSamples++;
+        } else if (el.type === 'rect' || el.type === 'bitmap') {
+          const bw = el.width || 50;
+          const bh = el.height || 50;
+          globalMinX = Math.min(globalMinX, el.x);
+          globalMaxX = Math.max(globalMaxX, el.x + bw);
+          globalMinY = Math.min(globalMinY, el.y);
+          globalMaxY = Math.max(globalMaxY, el.y + bh);
+          totalSamples++;
+        } else if (el.type === 'line') {
+          const ex = el.endX ?? el.x;
+          const ey = el.endY ?? el.y;
+          globalMinX = Math.min(globalMinX, el.x, ex);
+          globalMaxX = Math.max(globalMaxX, el.x, ex);
+          globalMinY = Math.min(globalMinY, el.y, ey);
+          globalMaxY = Math.max(globalMaxY, el.y, ey);
+          totalSamples++;
+        } else {
+          globalMinX = Math.min(globalMinX, el.x);
+          globalMaxX = Math.max(globalMaxX, el.x + 20);
+          globalMinY = Math.min(globalMinY, el.y);
+          globalMaxY = Math.max(globalMaxY, el.y + 20);
+          totalSamples++;
+        }
+      }
+    }
+
+    if (
+      totalSamples > 0 &&
+      Number.isFinite(globalMinX) &&
+      Number.isFinite(globalMaxX) &&
+      globalMaxX > globalMinX
+    ) {
+      const animCenterX = (globalMinX + globalMaxX) / 2;
+      const animCenterY = (globalMinY + globalMaxY) / 2;
+      const targetCenterX = w / 2;
+      const targetCenterY = h / 2;
+
+      const animSpanW = globalMaxX - globalMinX;
+      const animSpanH = globalMaxY - globalMinY;
+      const maxAllowedW = w * 0.82;
+      const maxAllowedH = h * 0.82;
+
+      const scaleFit = Math.min(
+        1,
+        animSpanW > maxAllowedW ? maxAllowedW / animSpanW : 1,
+        animSpanH > maxAllowedH ? maxAllowedH / animSpanH : 1
+      );
+
+      const shiftX = targetCenterX - animCenterX * scaleFit;
+      const shiftY = targetCenterY - animCenterY * scaleFit;
+
+      for (const els of plannedIndicesCreated.values()) {
+        for (const el of els) {
+          el.x = Math.round(el.x * scaleFit + shiftX);
+          el.y = Math.round(el.y * scaleFit + shiftY);
+          if (el.endX !== undefined) {
+            el.endX = Math.round(el.endX * scaleFit + shiftX);
+          }
+          if (el.endY !== undefined) {
+            el.endY = Math.round(el.endY * scaleFit + shiftY);
+          }
+          if (el.width !== undefined) {
+            el.width = Math.round(el.width * scaleFit);
+          }
+          if (el.height !== undefined) {
+            el.height = Math.round(el.height * scaleFit);
+          }
+          if (el.radius !== undefined) {
+            el.radius = Math.round(el.radius * scaleFit);
+          }
+          if (Array.isArray(el.points)) {
+            for (const pt of el.points) {
+              pt.x = Math.round(pt.x * scaleFit + shiftX);
+              pt.y = Math.round(pt.y * scaleFit + shiftY);
+            }
+          }
+        }
+      }
     }
   }
 
@@ -955,21 +1084,35 @@ export function applyGyxDirectionToProject(
       ? plan.recommendedPaperColor.trim()
       : project.paperColor;
 
+  const centeredLayers = nextLayers.map((l) => ({
+    ...l,
+    peg: {
+      parentLayerId: l.peg?.parentLayerId ?? null,
+      pivotX: Math.round(w / 2),
+      pivotY: Math.round(h / 2),
+      offsetX: 0,
+      offsetY: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+    },
+  }));
+
   const nextProject: Project = {
     ...project,
     fps: nextFps,
     paperColor: nextPaperColor,
-    layers: nextLayers,
+    layers: centeredLayers,
     frames: nextFrames,
     cameraEnabled:
       settings.includeCamera === 'no'
-        ? project.cameraEnabled
+        ? false
         : typeof plan.enableCamera === 'boolean'
         ? plan.enableCamera
         : nextCameraKeyframes.length > 0
         ? true
-        : project.cameraEnabled,
-    cameraKeyframes: nextCameraKeyframes,
+        : false,
+    cameraKeyframes: settings.includeCamera === 'no' ? [] : nextCameraKeyframes,
     compositorNodes: nextNodes,
     updatedAt: now,
   };

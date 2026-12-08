@@ -3885,14 +3885,9 @@ export function getLayerPegChain(layerId: string, layers: LayerMeta[]): LayerMet
 export function getLayerDefaultPivot(
   width: number,
   height: number,
-  elements: CanvasElement[],
-  layerId: string
+  _elements?: CanvasElement[],
+  _layerId?: string
 ): Point {
-  const els = elements.filter((el) => el.layerId === layerId);
-  const b = computeLayerElementsBounds(width, height, els);
-  if (b) {
-    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  }
   return { x: width / 2, y: height / 2 };
 }
 
@@ -4853,8 +4848,8 @@ export function renderCompositeCanvas(
   if (opts.moveObjectOverlay) {
     const mo = opts.moveObjectOverlay;
     const b = mo.bounds;
-    const cx = b.x + b.width / 2;
-    const cy = b.y + b.height / 2;
+    const cx = width / 2;
+    const cy = height / 2;
     const { offsetX, offsetY, rotation, scale } = mo.evalTransform;
     const lw = Math.max(2, width / 380);
     const hr = Math.max(8, width / 95);
@@ -4888,17 +4883,18 @@ export function renderCompositeCanvas(
     ctx.rotate((rotation * Math.PI) / 180);
     ctx.scale(scale, scale);
 
-    const hw = b.width / 2;
-    const hh = b.height / 2;
+    const relX = b.x - cx;
+    const relY = b.y - cy;
     ctx.strokeStyle = mo.activeHandle === 'move' ? '#22d3ee' : '#38bdf8';
     ctx.lineWidth = lw;
     ctx.setLineDash([10, 6]);
-    ctx.strokeRect(-hw, -hh, b.width, b.height);
+    ctx.strokeRect(relX, relY, b.width, b.height);
     ctx.setLineDash([]);
 
-    // Center crosshair
-    const ch = Math.max(8, hr * 1.1);
+    // Center crosshair (exact canvas center pivot)
+    const ch = Math.max(10, hr * 1.2);
     ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = lw * 1.2;
     ctx.beginPath();
     ctx.moveTo(-ch, 0);
     ctx.lineTo(ch, 0);
@@ -4906,20 +4902,21 @@ export function renderCompositeCanvas(
     ctx.lineTo(0, ch);
     ctx.stroke();
 
-    // Top rotation handle stalk + circle
+    // Top rotation handle stalk + circle above canvas center
+    const topReach = Math.min(-40, Math.min(relY, -b.height / 2));
     const stalk = Math.max(28, width / 22) / Math.max(0.25, scale);
     ctx.strokeStyle = '#10b981';
     ctx.lineWidth = lw;
     ctx.beginPath();
-    ctx.moveTo(0, -hh);
-    ctx.lineTo(0, -hh - stalk);
+    ctx.moveTo(0, topReach);
+    ctx.lineTo(0, topReach - stalk);
     ctx.stroke();
 
     ctx.fillStyle = mo.activeHandle === 'rotate' ? '#34d399' : '#10b981';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = lw;
     ctx.beginPath();
-    ctx.arc(0, -hh - stalk, hr / Math.max(0.35, scale), 0, Math.PI * 2);
+    ctx.arc(0, topReach - stalk, hr / Math.max(0.35, scale), 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.restore();

@@ -15,7 +15,7 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon,
-  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal
+  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair
 } from 'lucide-react';
 import {
   AnimationStyleId,
@@ -389,6 +389,11 @@ import { EffectsPanel } from './EffectsPanel';
 import { GearMenuModal } from './GearMenuModal';
 import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
+import {
+  detectLayerMaterial,
+  inferCategoryFromLayerName,
+  replaceLayerMaterial,
+} from '../utils/materialManager';
 import { NodeViewOverlay } from './NodeViewOverlay';
 import { NovelMechanicsModal } from './NovelMechanicsModal';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
@@ -1056,6 +1061,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [nodeViewOpen, setNodeViewOpen] = useState<boolean>(false);
   const [xSheetOpen, setXSheetOpen] = useState<boolean>(false);
   const [drawingSubOpen, setDrawingSubOpen] = useState<boolean>(false);
+  const [drawingSubCategory, setDrawingSubCategory] = useState<'Todos' | MaterialCategory>('Todos');
   const [graphEditorOpen, setGraphEditorOpen] = useState<boolean>(false);
   const [assetLibraryOpen, setAssetLibraryOpen] = useState<boolean>(false);
   const [renderPassesOpen, setRenderPassesOpen] = useState<boolean>(false);
@@ -4474,6 +4480,159 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg(`${item.name} insertado: arrastra para mover`);
   };
 
+  const handleReplaceMaterial = (item: MaterialItem, allFrames: boolean = false) => {
+    const targetLayerId = activeLayerId || project.layers[0]?.id;
+    if (!targetLayerId) {
+      handleInsertMaterial(item);
+      return;
+    }
+
+    const targetFrameIndices = allFrames
+      ? project.frames.map((_, i) => i)
+      : [currentFrameIndex];
+
+    const { nextProject } = replaceLayerMaterial({
+      project,
+      targetFrameIndices,
+      layerId: targetLayerId,
+      newMaterial: item,
+      preserveBoundsScale: true,
+    });
+
+    commitProjectChange(nextProject);
+    setSelection(null);
+    setFloatingPasteId(null);
+    const scopeLabel = allFrames
+      ? 'todos los fotogramas'
+      : `fotograma ${currentFrameIndex + 1}`;
+    showToastMsg(`"${item.name}" sustituido en ${scopeLabel}`);
+  };
+
+  const handleCenterFramePivot = (allFrames: boolean = true) => {
+    const w = project.width;
+    const h = project.height;
+    const targetCenterX = w / 2;
+    const targetCenterY = h / 2;
+
+    const frameIndices = allFrames
+      ? project.frames.map((_, i) => i)
+      : [currentFrameIndex];
+
+    const nextFrames = project.frames.map((frame, fIdx) => {
+      if (!frameIndices.includes(fIdx)) return frame;
+
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      let count = 0;
+
+      for (const el of frame.elements) {
+        if (Array.isArray(el.points) && el.points.length > 0) {
+          for (const pt of el.points) {
+            if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+              minX = Math.min(minX, pt.x);
+              maxX = Math.max(maxX, pt.x);
+              minY = Math.min(minY, pt.y);
+              maxY = Math.max(maxY, pt.y);
+              count++;
+            }
+          }
+        } else if (el.type === 'circle' || el.type === 'star') {
+          const r = Math.max(4, el.radius || 20);
+          minX = Math.min(minX, el.x - r);
+          maxX = Math.max(maxX, el.x + r);
+          minY = Math.min(minY, el.y - r);
+          maxY = Math.max(maxY, el.y + r);
+          count++;
+        } else if (el.type === 'rect' || el.type === 'bitmap') {
+          const bw = el.width || 40;
+          const bh = el.height || 40;
+          minX = Math.min(minX, el.x);
+          maxX = Math.max(maxX, el.x + bw);
+          minY = Math.min(minY, el.y);
+          maxY = Math.max(maxY, el.y + bh);
+          count++;
+        } else if (el.type === 'line') {
+          const ex = el.endX ?? el.x;
+          const ey = el.endY ?? el.y;
+          minX = Math.min(minX, el.x, ex);
+          maxX = Math.max(maxX, el.x, ex);
+          minY = Math.min(minY, el.y, ey);
+          maxY = Math.max(maxY, el.y, ey);
+          count++;
+        } else {
+          minX = Math.min(minX, el.x);
+          maxX = Math.max(maxX, el.x + 20);
+          minY = Math.min(minY, el.y);
+          maxY = Math.max(maxY, el.y + 20);
+          count++;
+        }
+      }
+
+      if (count === 0 || !Number.isFinite(minX) || !Number.isFinite(maxX)) {
+        return frame;
+      }
+
+      const curCx = (minX + maxX) / 2;
+      const curCy = (minY + maxY) / 2;
+      const shiftX = Math.round(targetCenterX - curCx);
+      const shiftY = Math.round(targetCenterY - curCy);
+
+      if (shiftX === 0 && shiftY === 0) return frame;
+
+      const shiftedElements = frame.elements.map((el) => {
+        const nextEl = { ...el, x: el.x + shiftX, y: el.y + shiftY };
+        if (nextEl.endX !== undefined) nextEl.endX += shiftX;
+        if (nextEl.endY !== undefined) nextEl.endY += shiftY;
+        if (Array.isArray(nextEl.points)) {
+          nextEl.points = nextEl.points.map((p) => ({
+            ...p,
+            x: p.x + shiftX,
+            y: p.y + shiftY,
+          }));
+        }
+        return nextEl;
+      });
+
+      return {
+        ...frame,
+        elements: shiftedElements,
+      };
+    });
+
+    const resetLayers = project.layers.map((l) => ({
+      ...l,
+      peg: {
+        parentLayerId: l.peg?.parentLayerId ?? null,
+        pivotX: Math.round(w / 2),
+        pivotY: Math.round(h / 2),
+        offsetX: 0,
+        offsetY: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+    }));
+
+    const nextProject: Project = {
+      ...project,
+      frames: nextFrames,
+      layers: resetLayers,
+      cameraEnabled: false,
+      cameraKeyframes: [],
+      updatedAt: Date.now(),
+    };
+
+    commitProjectChange(nextProject);
+    handleResetView();
+    showToastMsg(
+      allFrames
+        ? 'Todos los fotogramas y pivotes centrados en el lienzo'
+        : 'Fotograma actual y pivote centrados en el lienzo'
+    );
+  };
+
   const handleImportImageToCanvas = (
     dataUrl: string,
     name: string,
@@ -5729,9 +5888,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const layerEls = frame.elements.filter((el) => el.layerId === activeLayerIdRef.current);
     if (layerEls.length === 0) return;
 
-    const bounds = computeLayerElementsBounds(latest.width, latest.height, layerEls);
-    const cx = bounds ? bounds.x + bounds.width / 2 : latest.width / 2;
-    const cy = bounds ? bounds.y + bounds.height / 2 : latest.height / 2;
+    const cx = latest.width / 2;
+    const cy = latest.height / 2;
     const evalT = evaluateLayerLiveTransform(layer.liveTransform, liveTimeSecRef.current);
 
     const bakedCanvas = document.createElement('canvas');
@@ -7726,10 +7884,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       };
       const lt = getActiveLayerLiveTransform();
       const evalT = evaluateLayerLiveTransform(lt, liveTimeSecRef.current);
-      const cx = bounds.x + bounds.width / 2 + evalT.offsetX;
-      const cy = bounds.y + bounds.height / 2 + evalT.offsetY;
+      const cx = project.width / 2 + evalT.offsetX;
+      const cy = project.height / 2 + evalT.offsetY;
       const stalk = Math.max(28, project.width / 22);
-      const localY = -(bounds.height / 2) * evalT.scale - stalk;
+      const relY = bounds.y - project.height / 2;
+      const topReach = Math.min(-40, Math.min(relY, -bounds.height / 2));
+      const localY = topReach * evalT.scale - stalk;
       const rad = (evalT.rotation * Math.PI) / 180;
       const rotHandle = { x: cx - localY * Math.sin(rad), y: cy + localY * Math.cos(rad) };
       const hitRadius = Math.max(28, 44 / (baseScale * zoom));
@@ -9006,8 +9166,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         };
         const lt = getActiveLayerLiveTransform();
         const evalT = evaluateLayerLiveTransform(lt, liveTimeSecRef.current);
-        const cx = bounds.x + bounds.width / 2 + evalT.offsetX;
-        const cy = bounds.y + bounds.height / 2 + evalT.offsetY;
+        const cx = project.width / 2 + evalT.offsetX;
+        const cy = project.height / 2 + evalT.offsetY;
         const a0 = Math.atan2(lastPt.y - cy, lastPt.x - cx);
         const a1 = Math.atan2(pt.y - cy, pt.x - cx);
         let dDeg = ((a1 - a0) * 180) / Math.PI;
@@ -11193,6 +11353,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   <RefreshCw className="w-3.5 h-3.5 icon-anim-gear" />
                 </button>
               )}
+
+              <button
+                onClick={() => handleCenterFramePivot(true)}
+                className="hidden sm:flex px-2 py-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700/60 min-h-[36px] items-center gap-1 text-[11px] font-semibold studio-interactive"
+                title="Centrar todo el cuadro y el pivote en el lienzo (elimina descolocamientos)"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden lg:inline">Centrar Pivote</span>
+              </button>
 
               <button
                 onClick={() => setGyxAiOpen((v) => !v)}
@@ -18413,6 +18582,41 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </button>
               </div>
 
+              <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Crosshair className="w-3.5 h-3.5 text-emerald-400" />
+                    Centrado de Cuadro y Pivote
+                  </span>
+                  <span className="text-[10px] text-neutral-400 font-mono">Sin descolocamientos</span>
+                </div>
+                <p className="text-[11px] text-neutral-400">
+                  Bloquea el pivote y centra el dibujo en (w/2, h/2). Elimina sacudidas, offsets de peg y desviaciones de cámara al reproducir en bucle.
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCenterFramePivot(false);
+                      setOpenPopover('none');
+                    }}
+                    className="py-1.5 px-2 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold border border-neutral-700 flex items-center justify-center gap-1 studio-interactive"
+                  >
+                    Fotograma actual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCenterFramePivot(true);
+                      setOpenPopover('none');
+                    }}
+                    className="py-1.5 px-2 rounded-lg bg-emerald-600/80 hover:bg-emerald-600 text-white text-xs font-semibold border border-emerald-500/50 flex items-center justify-center gap-1 studio-interactive"
+                  >
+                    Todos los fotogramas
+                  </button>
+                </div>
+              </div>
+
               <div className="border-t border-neutral-800 pt-2.5">
                 <span className="block text-[11px] font-semibold text-neutral-300 mb-1.5">
                   Guías de Encuadre Pro
@@ -19391,9 +19595,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onClose={() => setMaterialsOpen(false)}
         materials={materials}
         selection={selection}
+        project={project}
+        currentFrameIndex={currentFrameIndex}
+        activeLayerId={activeLayerId}
+        onSelectLayer={(lId) => setActiveLayerId(lId)}
         onPreviewMaterialCapture={handlePreviewMaterialCapture}
         onSaveMaterial={handleSaveMaterial}
         onInsertMaterial={handleInsertMaterial}
+        onReplaceMaterial={handleReplaceMaterial}
         onDeleteMaterial={handleDeleteMaterial}
       />
 
@@ -19640,43 +19849,230 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         </div>
       )}
 
-      {/* DRAWING SUBSTITUTION MODAL */}
-      {drawingSubOpen && (
-        <div onWheel={(e) => e.stopPropagation()} className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="frosted-matte border border-white/15 rounded-2xl w-full max-w-md max-h-[88dvh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <CopyPlus className="w-5 h-5 text-neutral-300" />
-                <h3 className="text-base font-semibold text-neutral-100">Sustitución de Dibujos</h3>
+      {/* DRAWING SUBSTITUTION & MATERIAL REPLACER MODAL */}
+      {drawingSubOpen && (() => {
+        const detected = detectLayerMaterial(project, currentFrameIndex, activeLayerId, materials);
+        const effectiveCategory =
+          drawingSubCategory !== 'Todos'
+            ? drawingSubCategory
+            : detected.hasArtwork && detected.inferredCategory !== 'Otros'
+            ? detected.inferredCategory
+            : 'Todos';
+
+        const filteredMaterials =
+          effectiveCategory === 'Todos'
+            ? materials
+            : materials.filter((m) => m.category === effectiveCategory);
+
+        return (
+          <div onWheel={(e) => e.stopPropagation()} className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="frosted-matte border border-white/15 rounded-t-3xl sm:rounded-2xl w-full max-w-xl max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden safe-pb">
+              {/* Header */}
+              <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center text-neutral-200 shrink-0">
+                    <CopyPlus className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-neutral-100 truncate">
+                      Sustitución de Dibujos & Reemplazo en Capa
+                    </h3>
+                    <p className="text-[11px] text-neutral-400 truncate">
+                      Cambia bocas, ojos o expresiones conservando centro y escala
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setDrawingSubOpen(false)}
+                  className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-300 studio-interactive shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button onClick={() => setDrawingSubOpen(false)} className="p-1.5 rounded-xl hover:bg-neutral-800 text-neutral-300">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-5 space-y-4 flex-1 min-h-0 touch-scroll-y">
-              <p className="text-xs text-neutral-400">Selecciona una variante de símbolo (bocas, manos, ojos) para sustituir en el fotograma actual sin crear nuevos fotogramas.</p>
-              <div className="grid grid-cols-3 gap-2.5">
-                {['Boca A (Abierta)', 'Boca B (Sonrisa)', 'Boca C (O)', 'Mano Abierta', 'Mano Puño', 'Ojos Parpadeo'].map((v, i) => (
+
+              {/* Quick Frame Stepper + Layer Selector Ribbon */}
+              <div className="px-5 py-2.5 bg-neutral-950/80 border-b border-neutral-800/80 flex items-center justify-between gap-2 flex-wrap shrink-0">
+                <div className="flex items-center gap-1.5">
                   <button
-                    key={i}
-                    onClick={() => {
-                      showToastMsg(`Variante "${v}" aplicada en F${currentFrameIndex + 1}`);
-                      setDrawingSubOpen(false);
-                    }}
-                    className="p-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-medium border border-neutral-700/60 flex flex-col items-center justify-center gap-1.5 text-center transition-colors"
+                    onClick={() => setCurrentFrameIndex((i) => Math.max(0, i - 1))}
+                    disabled={currentFrameIndex === 0}
+                    className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 text-neutral-200 border border-neutral-700/60 studio-interactive"
+                    title="Fotograma anterior"
                   >
-                    <span className="w-8 h-8 rounded-lg bg-neutral-900 flex items-center justify-center text-neutral-300 font-bold">{String.fromCharCode(65 + i)}</span>
-                    {v}
+                    <ChevronLeft className="w-4 h-4" />
                   </button>
-                ))}
+                  <span className="text-xs font-mono font-bold text-white px-2 py-1 rounded-lg bg-neutral-900 border border-neutral-700/60">
+                    F{currentFrameIndex + 1} / {project.frames.length}
+                  </span>
+                  <button
+                    onClick={() => setCurrentFrameIndex((i) => Math.min(project.frames.length - 1, i + 1))}
+                    disabled={currentFrameIndex >= project.frames.length - 1}
+                    className="p-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-40 text-neutral-200 border border-neutral-700/60 studio-interactive"
+                    title="Fotograma siguiente"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-neutral-400">Capa:</span>
+                  <select
+                    value={activeLayerId}
+                    onChange={(e) => setActiveLayerId(e.target.value)}
+                    className="bg-neutral-900 border border-neutral-700 text-neutral-200 text-xs rounded-xl px-2.5 py-1 outline-none min-h-[30px]"
+                  >
+                    {project.layers.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-            </div>
-            <div className="px-5 py-3 border-t border-white/10 flex justify-end shrink-0">
-              <button onClick={() => setDrawingSubOpen(false)} className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold">Cerrar</button>
+
+              {/* Detected Material Banner */}
+              <div className="px-5 pt-3 pb-1 shrink-0">
+                <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2.5 flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-lg bg-white border border-neutral-700 flex items-center justify-center p-1 shrink-0 overflow-hidden shadow-inner">
+                    {detected.matchedMaterial ? (
+                      <img
+                        src={detected.matchedMaterial.dataUrl}
+                        alt={detected.matchedMaterial.name}
+                        className="max-w-full max-h-full object-contain pointer-events-none"
+                      />
+                    ) : (
+                      <Sparkles className="w-5 h-5 text-neutral-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-white truncate">
+                        {detected.hasArtwork
+                          ? detected.matchedMaterial?.name || `Material en "${detected.layerName}"`
+                          : `Capa "${detected.layerName}" sin material en F${currentFrameIndex + 1}`}
+                      </span>
+                      {detected.hasArtwork && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30 shrink-0">
+                          Detectado
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-neutral-400 flex items-center gap-1.5 mt-0.5">
+                      <span>Centro: X:{detected.bounds.cx}, Y:{detected.bounds.cy}</span>
+                      <span>·</span>
+                      <span>{detected.bounds.width}×{detected.bounds.height}px</span>
+                      <span>·</span>
+                      <span className="text-neutral-300 font-medium">Categoría: {detected.inferredCategory}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Category Filter Tabs */}
+              <div className="px-5 pt-2 pb-1 shrink-0">
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {(['Todos', 'Bocas', 'Ojos', 'Caras', 'Cuerpos', 'Otros'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setDrawingSubCategory(cat)}
+                      className={`px-2.5 py-1 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors ${
+                        effectiveCategory === cat
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-white'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Material Variants Grid */}
+              <div className="p-5 flex-1 min-h-0 touch-scroll-y">
+                {filteredMaterials.length === 0 ? (
+                  <div className="text-center py-8 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-neutral-400">
+                    No hay materiales en esta categoría. Puedes guardar bocas u ojos desde la Biblioteca de Materiales.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                    {filteredMaterials.map((item) => (
+                      <div
+                        key={item.id}
+                        onClick={() => handleReplaceMaterial(item, false)}
+                        className="bg-neutral-950 border border-neutral-800 hover:border-neutral-500 rounded-xl p-2 flex flex-col gap-1.5 cursor-pointer transition-all group relative studio-card-hover"
+                        title={`Tocar para sustituir "${item.name}" en F${currentFrameIndex + 1}`}
+                      >
+                        <div className="aspect-square rounded-lg bg-white border border-neutral-700/60 flex items-center justify-center p-1.5 overflow-hidden shadow-inner relative">
+                          <img
+                            src={item.dataUrl}
+                            alt={item.name}
+                            className="max-w-full max-h-full object-contain pointer-events-none"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-semibold text-white truncate text-center">
+                            {item.name}
+                          </div>
+                          <div className="text-[9px] text-neutral-400 text-center truncate">
+                            {item.category}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleReplaceMaterial(item, true);
+                          }}
+                          className="w-full mt-0.5 py-0.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/60 text-[9px] text-neutral-300 hover:text-white flex items-center justify-center gap-1"
+                          title="Sustituir en todos los fotogramas"
+                        >
+                          <RefreshCw className="w-2.5 h-2.5 text-emerald-400" />
+                          <span>Todos</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-5 py-3 border-t border-white/10 flex items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawingSubOpen(false);
+                    setMaterialsOpen(true);
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Biblioteca Completa</span>
+                </button>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCenterFramePivot(false)}
+                    className="px-3 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-semibold flex items-center gap-1"
+                    title="Centrar dibujo y pivote en el lienzo"
+                  >
+                    <Crosshair className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Centrar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawingSubOpen(false)}
+                    className="px-4 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold"
+                  >
+                    Listo
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* GRAPH EDITOR MODAL */}
       {graphEditorOpen && (

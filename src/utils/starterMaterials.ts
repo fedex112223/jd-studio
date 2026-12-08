@@ -119,6 +119,88 @@ export function createStarterMaterials(): MaterialItem[] {
       ctx.stroke();
     }),
 
+    createCanvasItem('mat-mouth-3', 'Boca Cerrada', 'Bocas', 120, 40, (ctx) => {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(20, 20);
+      ctx.quadraticCurveTo(60, 25, 100, 20);
+      ctx.stroke();
+    }),
+
+    createCanvasItem('mat-mouth-4', 'Boca Abierta A', 'Bocas', 130, 90, (ctx) => {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5;
+      ctx.fillStyle = '#be123c';
+      ctx.beginPath();
+      ctx.moveTo(20, 25);
+      ctx.quadraticCurveTo(65, 15, 110, 25);
+      ctx.quadraticCurveTo(65, 80, 20, 25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Tongue
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.ellipse(65, 60, 24, 16, 0, 0, Math.PI);
+      ctx.fill();
+    }),
+
+    createCanvasItem('mat-mouth-5', 'Boca O / U', 'Bocas', 80, 80, (ctx) => {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5;
+      ctx.fillStyle = '#881337';
+      ctx.beginPath();
+      ctx.arc(40, 40, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }),
+
+    createCanvasItem('mat-eyes-3', 'Ojos Felices ^ ^', 'Ojos', 200, 80, (ctx) => {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 6;
+      for (const cx of [55, 145]) {
+        ctx.beginPath();
+        ctx.arc(cx, 48, 22, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      }
+    }),
+
+    createCanvasItem('mat-eyes-4', 'Ojos Enojados', 'Ojos', 200, 80, (ctx) => {
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5;
+      // Left eye
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(25, 30);
+      ctx.lineTo(85, 45);
+      ctx.quadraticCurveTo(55, 75, 25, 30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(58, 48, 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Right eye
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(175, 30);
+      ctx.lineTo(115, 45);
+      ctx.quadraticCurveTo(145, 75, 175, 30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(142, 48, 12, 0, Math.PI * 2);
+      ctx.fill();
+    }),
+
     createCanvasItem('mat-body-1', 'Cuerpo Chibi', 'Cuerpos', 220, 260, (ctx) => {
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 6;
