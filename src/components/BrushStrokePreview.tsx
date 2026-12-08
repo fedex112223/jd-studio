@@ -14,6 +14,8 @@ const DARK_BG_BRUSHES = new Set<string>([
   'rim-light-edge',
   'sparkle-trail',
   'smoke-wisp',
+  'chrome-highlight',
+  'fractal-crack-bolt',
 ]);
 
 const PRESET_PREVIEW_COLORS: Record<string, string> = {
@@ -55,6 +57,12 @@ const PRESET_PREVIEW_COLORS: Record<string, string> = {
   'sakuga-genga': '#334155',
   'cel-shadow-hard': '#475569',
   'anime-hair-shine': '#2563eb',
+  'filled-outline-tube': '#0f172a',
+  'wet-mixer-brush': '#ec4899',
+  'multi-strand-fur': '#0f172a',
+  'foliage-cluster': '#16a34a',
+  'fractal-crack-bolt': '#38bdf8',
+  'chrome-highlight': '#06b6d4',
 };
 
 const previewUrlCache = new Map<string, string>();
@@ -120,6 +128,8 @@ function renderBrushPreviewDataUrl(
   ctx.stroke();
 
   const color = PRESET_PREVIEW_COLORS[brushStyle] || '#0f172a';
+  const secondaryColor =
+    brushStyle === 'filled-outline-tube' ? '#38bdf8' : undefined;
   const baseWidth = Math.max(5.5, Math.min(12.5, h * 0.34));
   const pts = buildSampleCurve(w, h);
   const widths = buildSampleWidths(pts.length, baseWidth);
@@ -134,7 +144,8 @@ function renderBrushPreviewDataUrl(
     false,
     taperStart,
     taperEnd,
-    widths
+    widths,
+    secondaryColor
   );
 
   const url = canvas.toDataURL('image/png');
@@ -151,6 +162,7 @@ interface BrushStrokePreviewProps {
   taperStart?: number;
   taperEnd?: number;
   color?: string;
+  secondaryColor?: string;
   strokeWidth?: number;
   opacity?: number;
   isEraser?: boolean;
@@ -165,6 +177,7 @@ export const BrushStrokePreview: React.FC<BrushStrokePreviewProps> = ({
   taperStart = 0.5,
   taperEnd = 0.5,
   color = '#0f172a',
+  secondaryColor = '#38bdf8',
   strokeWidth = 7,
   opacity = 1,
   isEraser = false,
@@ -227,10 +240,11 @@ export const BrushStrokePreview: React.FC<BrushStrokePreviewProps> = ({
       isEraser,
       taperStart,
       taperEnd,
-      widths
+      widths,
+      secondaryColor
     );
     ctx.restore();
-  }, [live, brushStyle, taperStart, taperEnd, color, strokeWidth, opacity, isEraser, width, height]);
+  }, [live, brushStyle, taperStart, taperEnd, color, secondaryColor, strokeWidth, opacity, isEraser, width, height]);
 
   if (live) {
     return (

@@ -20,6 +20,7 @@ import {
   SymmetryMode,
 } from '../types/animation';
 import { evaluateCameraAtFrame } from './audioSync';
+import type { EllipseGuideSession } from './proBrushAndCanvasTools';
 import {
   CelShadeSession,
   drawProGuideOverlay,
@@ -961,7 +962,8 @@ export function drawSmoothStroke(
   isEraser = false,
   taperStart = 1,
   taperEnd = 1,
-  pointWidths?: number[]
+  pointWidths?: number[],
+  secondaryColor?: string
 ) {
   if (points.length === 0) return;
 
@@ -1062,6 +1064,37 @@ export function drawSmoothStroke(
         ctx.globalAlpha = opacity;
         ctx.beginPath();
         ctx.arc(points[0].x, points[0].y, Math.max(1.2, r * 0.52), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
+
+      if (brushStyle === 'filled-outline-tube') {
+        const innerCol =
+          secondaryColor && secondaryColor !== 'transparent'
+            ? secondaryColor
+            : '#f8fafc';
+        ctx.fillStyle = strokeColor;
+        ctx.globalAlpha = opacity;
+        ctx.beginPath();
+        ctx.arc(points[0].x, points[0].y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = innerCol;
+        ctx.beginPath();
+        ctx.arc(points[0].x, points[0].y, Math.max(1, r * 0.62), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
+
+      if (brushStyle === 'chrome-highlight') {
+        const orb = getSoftBrushStamp(strokeColor, r * 1.9, 0.9);
+        ctx.globalAlpha = opacity * 0.65;
+        ctx.drawImage(orb, points[0].x - r * 1.9, points[0].y - r * 1.9, r * 3.8, r * 3.8);
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = opacity * 0.96;
+        ctx.beginPath();
+        ctx.arc(points[0].x, points[0].y, Math.max(1.2, r * 0.5), 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
         return;
@@ -3332,6 +3365,248 @@ export function drawSmoothStroke(
     return;
   }
 
+  if (brushStyle === 'filled-outline-tube') {
+    const innerCol =
+      secondaryColor && secondaryColor !== 'transparent'
+        ? secondaryColor
+        : '#f8fafc';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Outer ink shell
+    ctx.strokeStyle = strokeColor;
+    ctx.fillStyle = strokeColor;
+    ctx.globalAlpha = opacity;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(2.2, getWidthAt(i)));
+
+    // Inner filled color tube
+    const borderRatio = Math.max(0.56, Math.min(0.76, 1 - 3.2 / Math.max(8, strokeWidth)));
+    ctx.strokeStyle = innerCol;
+    ctx.fillStyle = innerCol;
+    ctx.globalAlpha = opacity;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(0.9, getWidthAt(i) * borderRatio));
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'multi-strand-fur') {
+    const strandCount = 7;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let s = 0; s < strandCount; s++) {
+      const normOffset = ((s / (strandCount - 1)) - 0.5) * 1.15;
+      const isCenter = s === 3;
+      const strandPts: Point[] = [];
+      for (let i = 0; i < sampled.length; i++) {
+        const w = getWidthAt(i);
+        const { nx, ny } = getNormalAt(i);
+        const wave = Math.sin(cumDist[i] * 0.085 + s * 1.37) * w * 0.09;
+        const jit = (deterministicRand(i * 19 + s * 41) - 0.5) * w * 0.06;
+        const off = normOffset * w * 0.85 + wave + jit;
+        strandPts.push({
+          x: sampled[i].x + nx * off,
+          y: sampled[i].y + ny * off,
+        });
+      }
+      ctx.strokeStyle = strokeColor;
+      ctx.globalAlpha = opacity * (isCenter ? 0.96 : 0.48 + (1 - Math.abs(normOffset)) * 0.34);
+      strokeVariableWidth(
+        ctx,
+        strandPts,
+        (i) => Math.max(0.55, getWidthAt(i) * (isCenter ? 0.24 : 0.14 + deterministicRand(s * 13 + i) * 0.06))
+      );
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'foliage-cluster') {
+    const [cr, cg, cb] = parseCssColorRgb(strokeColor);
+    const darkLeaf = `rgb(${Math.max(0, Math.round(cr * 0.52))},${Math.max(
+      0,
+      Math.round(cg * 0.58)
+    )},${Math.max(0, Math.round(cb * 0.52))})`;
+    const lightLeaf = `rgb(${Math.min(255, Math.round(cr + (255 - cr) * 0.42))},${Math.min(
+      255,
+      Math.round(cg + (255 - cg) * 0.42)
+    )},${Math.min(255, Math.round(cb + (255 - cb) * 0.28))})`;
+
+    const spacing = Math.max(5.5, strokeWidth * 0.45);
+    let acc = spacing;
+    const leaves: { x: number; y: number; rx: number; ry: number; rot: number; tone: number }[] = [];
+    for (let i = 0; i < sampled.length; i++) {
+      if (i > 0) acc += cumDist[i] - cumDist[i - 1];
+      if (acc < spacing && i !== sampled.length - 1) continue;
+      acc = 0;
+      const w = Math.max(4, getWidthAt(i));
+      const { nx, ny, ang } = getNormalAt(i);
+      for (let k = 0; k < 3; k++) {
+        const h = i * 53 + k * 37;
+        const spread = (deterministicRand(h) - 0.5) * w * 1.45;
+        const fwd = (deterministicRand(h + 5) - 0.5) * w * 0.55;
+        const lx = sampled[i].x + nx * spread + Math.cos(ang) * fwd;
+        const ly = sampled[i].y + ny * spread + Math.sin(ang) * fwd;
+        const lr = Math.max(2.2, w * (0.28 + deterministicRand(h + 9) * 0.24));
+        const rot = ang + (deterministicRand(h + 13) - 0.5) * 2.1;
+        // Upper leaves get sunlit tone, lower leaves get shadow tone
+        const tone = ny * spread < -w * 0.15 ? 2 : ny * spread > w * 0.15 ? 0 : 1;
+        leaves.push({ x: lx, y: ly, rx: lr * 1.28, ry: lr * 0.72, rot, tone });
+      }
+    }
+
+    const tones = [
+      { idx: 0, col: darkLeaf, alpha: 0.88 },
+      { idx: 1, col: strokeColor, alpha: 0.92 },
+      { idx: 2, col: lightLeaf, alpha: 0.9 },
+    ];
+    for (const t of tones) {
+      ctx.fillStyle = t.col;
+      ctx.globalAlpha = opacity * t.alpha;
+      for (const l of leaves) {
+        if (l.tone !== t.idx) continue;
+        ctx.save();
+        ctx.translate(l.x, l.y);
+        ctx.rotate(l.rot);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, l.rx, l.ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'fractal-crack-bolt') {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Jagged main spine
+    const jagged: Point[] = [];
+    for (let i = 0; i < sampled.length; i++) {
+      const w = getWidthAt(i);
+      const { nx, ny } = getNormalAt(i);
+      const edgeFade = Math.min(1, i / 4, (sampled.length - 1 - i) / 4);
+      const j = (deterministicRand(i * 71) - 0.5) * w * 0.75 * edgeFade;
+      jagged.push({ x: sampled[i].x + nx * j, y: sampled[i].y + ny * j });
+    }
+    ctx.strokeStyle = strokeColor;
+    ctx.globalAlpha = opacity * 0.26;
+    strokeVariableWidth(ctx, jagged, (i) => Math.max(2, getWidthAt(i) * 1.45));
+    ctx.globalAlpha = opacity * 0.96;
+    strokeVariableWidth(ctx, jagged, (i) => Math.max(1.1, getWidthAt(i) * 0.42));
+
+    // Recursive fractal side forks
+    const forkEvery = Math.max(4, Math.floor(sampled.length / 12));
+    for (let i = forkEvery; i < sampled.length - 2; i += forkEvery) {
+      const w = getWidthAt(i);
+      const { ang } = getNormalAt(i);
+      const side = deterministicRand(i * 29) > 0.5 ? 1 : -1;
+      const forkAng = ang + side * (0.55 + deterministicRand(i * 37) * 0.65);
+      const len = Math.max(10, w * (1.8 + deterministicRand(i * 43) * 1.9));
+      const p0 = jagged[i];
+      const p1 = {
+        x: p0.x + Math.cos(forkAng) * len * 0.48,
+        y: p0.y + Math.sin(forkAng) * len * 0.48,
+      };
+      const ang2 = forkAng + (deterministicRand(i * 59) - 0.5) * 0.65;
+      const p2 = {
+        x: p1.x + Math.cos(ang2) * len * 0.52,
+        y: p1.y + Math.sin(ang2) * len * 0.52,
+      };
+      ctx.strokeStyle = strokeColor;
+      ctx.globalAlpha = opacity * 0.85;
+      ctx.lineWidth = Math.max(0.8, w * 0.22);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.lineTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.stroke();
+
+      // Tertiary sub-twig
+      const subAng = ang2 - side * 0.55;
+      ctx.lineWidth = Math.max(0.6, w * 0.12);
+      ctx.globalAlpha = opacity * 0.62;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p1.x + Math.cos(subAng) * len * 0.38, p1.y + Math.sin(subAng) * len * 0.38);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'chrome-highlight') {
+    const [cr, cg, cb] = parseCssColorRgb(strokeColor);
+    const darkRim = `rgb(${Math.max(0, Math.round(cr * 0.25))},${Math.max(
+      0,
+      Math.round(cg * 0.28)
+    )},${Math.max(0, Math.round(cb * 0.35))})`;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Outer glow aura
+    ctx.strokeStyle = strokeColor;
+    ctx.globalAlpha = opacity * 0.28;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(3, getWidthAt(i) * 1.7));
+    // Deep metallic chrome rim
+    ctx.strokeStyle = darkRim;
+    ctx.globalAlpha = opacity * 0.92;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(2, getWidthAt(i) * 0.95));
+    // Colored chrome body
+    ctx.strokeStyle = strokeColor;
+    ctx.globalAlpha = opacity * 0.96;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(1.4, getWidthAt(i) * 0.66));
+    // Specular white-hot core highlight
+    ctx.strokeStyle = '#ffffff';
+    ctx.globalAlpha = opacity * 0.98;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(0.9, getWidthAt(i) * 0.28));
+
+    // Specular star glints along path
+    const glintStep = Math.max(6, Math.floor(sampled.length / 4));
+    for (let i = Math.floor(glintStep / 2); i < sampled.length - 2; i += glintStep) {
+      const gx = sampled[i].x;
+      const gy = sampled[i].y;
+      const gs = Math.max(5, getWidthAt(i) * 0.9);
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = opacity * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - gs);
+      ctx.quadraticCurveTo(gx + gs * 0.14, gy - gs * 0.14, gx + gs, gy);
+      ctx.quadraticCurveTo(gx + gs * 0.14, gy + gs * 0.14, gx, gy + gs);
+      ctx.quadraticCurveTo(gx - gs * 0.14, gy + gs * 0.14, gx - gs, gy);
+      ctx.quadraticCurveTo(gx - gs * 0.14, gy - gs * 0.14, gx, gy - gs);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (brushStyle === 'wet-mixer-brush') {
+    const [cr, cg, cb] = parseCssColorRgb(strokeColor);
+    const mixCol = `rgb(${Math.min(255, Math.round((cr + 56) * 0.72))},${Math.min(
+      255,
+      Math.round((cg + 189) * 0.68)
+    )},${Math.min(255, Math.round((cb + 248) * 0.68))})`;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = strokeColor;
+    ctx.globalAlpha = opacity * 0.52;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(2.5, getWidthAt(i) * 1.18));
+    // Blended secondary pigment ribbons (simulating wet canvas pickup in preview)
+    const offsetPts = sampled.map((p, i) => {
+      const { nx, ny } = getNormalAt(i);
+      const w = getWidthAt(i);
+      return { x: p.x + nx * w * 0.18, y: p.y + ny * w * 0.18 };
+    });
+    ctx.strokeStyle = mixCol;
+    ctx.globalAlpha = opacity * 0.68;
+    strokeVariableWidth(ctx, offsetPts, (i) => Math.max(1.5, getWidthAt(i) * 0.68));
+    ctx.strokeStyle = strokeColor;
+    ctx.globalAlpha = opacity * 0.42;
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(1.2, getWidthAt(i) * 0.45));
+    ctx.restore();
+    return;
+  }
+
   if (brushStyle === 'sakura-petals') {
     const [cr, cg, cb] = parseCssColorRgb(strokeColor);
     const petalLight = `rgb(${Math.min(255, Math.round(cr + (255 - cr) * 0.68))},${Math.min(
@@ -3596,7 +3871,8 @@ export function drawElement(
       Boolean(el.isEraser),
       el.taperStart ?? 1,
       el.taperEnd ?? 1,
-      el.pointWidths
+      el.pointWidths,
+      el.fill
     );
     return;
   }
@@ -4356,6 +4632,7 @@ export interface RenderOptions {
     points: Point[];
     pointWidths?: number[];
     color: string;
+    secondaryColor?: string;
     width: number;
     opacity: number;
     brushStyle: BrushStyle;
@@ -4417,6 +4694,7 @@ export interface RenderOptions {
     points: Point[];
     pointWidths?: number[];
     color: string;
+    secondaryColor?: string;
     width: number;
     opacity: number;
     brushStyle: BrushStyle;
@@ -4430,6 +4708,16 @@ export interface RenderOptions {
     axisX: number;
     axisY: number;
     radialCount: number;
+    kaleidoscope?: boolean;
+  } | null;
+  wetMixerPreview?: {
+    layerId: string;
+    canvas: HTMLCanvasElement;
+    opacity: number;
+  } | null;
+  ellipseGuideOverlay?: {
+    guide: EllipseGuideSession;
+    showHandles: boolean;
   } | null;
   bezierOverlay?: {
     anchors: Point[];
@@ -4729,7 +5017,7 @@ export function renderCompositeCanvas(
       y: 0,
       points: opts.activeStroke.points,
       pointWidths: opts.activeStroke.pointWidths,
-      fill: 'transparent',
+      fill: opts.activeStroke.secondaryColor || 'transparent',
       stroke: opts.activeStroke.color,
       strokeWidth: opts.activeStroke.width,
       opacity: opts.activeStroke.opacity,
@@ -4754,7 +5042,7 @@ export function renderCompositeCanvas(
           y: 0,
           points: st.points,
           pointWidths: st.pointWidths,
-          fill: 'transparent',
+          fill: st.secondaryColor || 'transparent',
           stroke: st.color,
           strokeWidth: st.width,
           opacity: st.opacity,
@@ -5218,9 +5506,17 @@ export function renderCompositeCanvas(
     }
   }
 
+  // Wet Mixer Live Brush Preview
+  if (opts.wetMixerPreview) {
+    ctx.save();
+    ctx.globalAlpha = opts.wetMixerPreview.opacity;
+    ctx.drawImage(opts.wetMixerPreview.canvas, 0, 0);
+    ctx.restore();
+  }
+
   // Symmetry Axis Overlay
   if (opts.symmetryOverlay) {
-    const { mode, axisX, axisY, radialCount } = opts.symmetryOverlay;
+    const { mode, axisX, axisY, radialCount, kaleidoscope } = opts.symmetryOverlay;
     const lw = Math.max(1.5, width / 480);
     ctx.save();
     ctx.strokeStyle = 'rgba(59, 130, 246, 0.72)';
@@ -5239,7 +5535,7 @@ export function renderCompositeCanvas(
       ctx.stroke();
     }
     if (mode === 'radial') {
-      const count = Math.max(3, radialCount);
+      const count = Math.max(3, Math.min(16, radialCount));
       const radius = Math.hypot(width, height);
       for (let i = 0; i < count; i++) {
         const ang = (i * 2 * Math.PI) / count - Math.PI / 2;
@@ -5248,11 +5544,22 @@ export function renderCompositeCanvas(
         ctx.lineTo(axisX + Math.cos(ang) * radius, axisY + Math.sin(ang) * radius);
         ctx.stroke();
       }
+      if (kaleidoscope) {
+        ctx.strokeStyle = 'rgba(244, 114, 182, 0.45)';
+        ctx.setLineDash([4, 6]);
+        for (let i = 0; i < count; i++) {
+          const ang = ((i + 0.5) * 2 * Math.PI) / count - Math.PI / 2;
+          ctx.beginPath();
+          ctx.moveTo(axisX, axisY);
+          ctx.lineTo(axisX + Math.cos(ang) * radius, axisY + Math.sin(ang) * radius);
+          ctx.stroke();
+        }
+      }
     }
     ctx.setLineDash([]);
     const hr = Math.max(7, width / 110);
     ctx.fillStyle = '#0f172a';
-    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeStyle = kaleidoscope && mode === 'radial' ? '#f472b6' : '#38bdf8';
     ctx.lineWidth = Math.max(2, width / 380);
     ctx.beginPath();
     ctx.arc(axisX, axisY, hr, 0, Math.PI * 2);
@@ -5526,6 +5833,71 @@ export function renderCompositeCanvas(
     drawRulerOverlay(ctx, width, opts.rulerSession);
   }
 
+  // Magnetic Ellipse & French Curve Guide Overlay
+  if (opts.ellipseGuideOverlay && opts.ellipseGuideOverlay.guide.enabled) {
+    const g = opts.ellipseGuideOverlay.guide;
+    const rad = (g.rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const lw = Math.max(1.5, width / 520);
+    ctx.save();
+    ctx.translate(g.cx, g.cy);
+    ctx.rotate(rad);
+    ctx.strokeStyle = g.snapEnabled
+      ? 'rgba(56, 189, 248, 0.86)'
+      : 'rgba(148, 163, 184, 0.6)';
+    ctx.lineWidth = lw * 1.3;
+    ctx.setLineDash([10, 6]);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, Math.max(12, g.rx), Math.max(12, g.ry), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = lw * 0.8;
+    ctx.setLineDash([4, 6]);
+    ctx.beginPath();
+    ctx.moveTo(-g.rx, 0);
+    ctx.lineTo(g.rx, 0);
+    ctx.moveTo(0, -g.ry);
+    ctx.lineTo(0, g.ry);
+    ctx.stroke();
+    ctx.restore();
+
+    if (opts.ellipseGuideOverlay.showHandles) {
+      const rotOff = Math.max(44, g.ry + 36);
+      const handles = {
+        move: { x: g.cx, y: g.cy },
+        rx: { x: g.cx + g.rx * cos, y: g.cy + g.rx * sin },
+        ry: { x: g.cx - g.ry * sin, y: g.cy + g.ry * cos },
+        rotate: { x: g.cx + rotOff * sin, y: g.cy - rotOff * cos },
+      };
+      ctx.save();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.moveTo(g.cx, g.cy);
+      ctx.lineTo(handles.rotate.x, handles.rotate.y);
+      ctx.stroke();
+      const hr = Math.max(7, width / 115);
+      const drawKnob = (pt: Point, fill: string, label: string) => {
+        ctx.fillStyle = fill;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(2, lw);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, hr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = `700 ${Math.max(10, Math.round(hr * 1.15))}px sans-serif`;
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillText(label, pt.x + hr + 4, pt.y + 4);
+      };
+      drawKnob(handles.move, '#38bdf8', 'Centro');
+      drawKnob(handles.rx, '#fbbf24', 'Rx');
+      drawKnob(handles.ry, '#34d399', 'Ry');
+      drawKnob(handles.rotate, '#f472b6', 'Rotar');
+      ctx.restore();
+    }
+  }
+
   // Interactive Canvas Crop Overlay
   if (opts.cropSession) {
     drawCropOverlay(ctx, width, height, opts.cropSession);
@@ -5620,7 +5992,7 @@ export function renderCompositeCanvas(
   }
 }
 
-function hexToRgb(hex: string): [number, number, number] {
+export function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   const full =
     clean.length === 3

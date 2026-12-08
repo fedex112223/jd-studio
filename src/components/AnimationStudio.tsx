@@ -398,6 +398,23 @@ import {
   inferCategoryFromLayerName,
   replaceLayerMaterial,
 } from '../utils/materialManager';
+import {
+  bakeWetMixerSession,
+  buildFlippedSelectionElements,
+  buildQuickShadowForSelection,
+  createDefaultEllipseGuide,
+  createLiveFillSession,
+  createWetMixerSession,
+  EllipseGuideSession,
+  EyedropperLoupeState,
+  hitTestEllipseGuideHandle,
+  LiveFillSession,
+  runFloodFillFromBuffer,
+  sampleEyedropperLoupe,
+  snapPointToEllipseGuide,
+  stepWetMixerStroke,
+  WetMixerSession,
+} from '../utils/proBrushAndCanvasTools';
 import { NodeViewOverlay } from './NodeViewOverlay';
 import { NovelMechanicsModal } from './NovelMechanicsModal';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
@@ -529,6 +546,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [selectedTool, setSelectedTool] = useState<ToolType>('pencil');
   const [brushStyle, setBrushStyle] = useState<BrushStyle>('gpen');
   const [brushColor, setBrushColor] = useState<string>('#0f172a');
+  const [tubeInnerColor, setTubeInnerColor] = useState<string>('#38bdf8');
   const [brushSize, setBrushSize] = useState<number>(10);
   const [eraserSize, setEraserSize] = useState<number>(24);
   const [brushOpacity, setBrushOpacity] = useState<number>(1);
@@ -790,12 +808,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   // Symmetry Tool State (Simetría)
   const [symmetryMode, setSymmetryMode] = useState<SymmetryMode>('vertical');
   const [symmetryRadialCount, setSymmetryRadialCount] = useState<number>(6);
+  const [symmetryKaleidoscope, setSymmetryKaleidoscope] = useState<boolean>(false);
   const [symmetryAxis, setSymmetryAxis] = useState<Point>({
     x: project.width / 2,
     y: project.height / 2,
   });
   const [symmetryEraser, setSymmetryEraser] = useState<boolean>(false);
   const draggingSymmetryCenterRef = useRef<boolean>(false);
+
+  // Pro Brushes & Canvas Tools (Wet Mixer, Eyedropper Loupe, Live Slide-Fill, Magnetic Ellipse Guide)
+  const wetMixerSessionRef = useRef<WetMixerSession | null>(null);
+  const wetMixerLastPtRef = useRef<Point | null>(null);
+  const [wetMixerTick, setWetMixerTick] = useState<number>(0);
+
+  const [eyedropperLoupe, setEyedropperLoupe] = useState<EyedropperLoupeState | null>(null);
+  const eyedropperDraggingRef = useRef<boolean>(false);
+
+  const liveFillSessionRef = useRef<LiveFillSession | null>(null);
+  const [liveFillTolerance, setLiveFillTolerance] = useState<number | null>(null);
+
+  const [ellipseGuide, setEllipseGuide] = useState<EllipseGuideSession | null>(null);
+  const ellipseDragLastRef = useRef<Point | null>(null);
 
   // Bezier Vector Curve Tool State (Curva Vector)
   const [bezierAnchors, setBezierAnchors] = useState<Point[]>([]);
@@ -1300,6 +1333,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     points: Point[];
     pointWidths?: number[];
     color: string;
+    secondaryColor?: string;
     width: number;
     opacity: number;
     brushStyle: BrushStyle;
@@ -1903,7 +1937,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     pts: Point[],
     mode: SymmetryMode,
     radialCount: number,
-    axis: Point
+    axis: Point,
+    kaleidoscope: boolean = false
   ): Point[][] => {
     if (pts.length === 0) return [];
     if (mode === 'vertical') {
@@ -1919,22 +1954,36 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         pts.map((p) => ({ x: 2 * axis.x - p.x, y: 2 * axis.y - p.y })),
       ];
     }
-    const count = Math.max(3, radialCount);
+    const count = Math.max(3, Math.min(16, radialCount));
     const out: Point[][] = [];
-    for (let k = 1; k < count; k++) {
+    for (let k = 0; k < count; k++) {
       const ang = (k * 2 * Math.PI) / count;
       const cos = Math.cos(ang);
       const sin = Math.sin(ang);
-      out.push(
-        pts.map((p) => {
-          const dx = p.x - axis.x;
-          const dy = p.y - axis.y;
-          return {
-            x: axis.x + dx * cos - dy * sin,
-            y: axis.y + dx * sin + dy * cos,
-          };
-        })
-      );
+      if (k > 0) {
+        out.push(
+          pts.map((p) => {
+            const dx = p.x - axis.x;
+            const dy = p.y - axis.y;
+            return {
+              x: axis.x + dx * cos - dy * sin,
+              y: axis.y + dx * sin + dy * cos,
+            };
+          })
+        );
+      }
+      if (kaleidoscope) {
+        out.push(
+          pts.map((p) => {
+            const dx = p.x - axis.x;
+            const dy = -(p.y - axis.y);
+            return {
+              x: axis.x + dx * cos - dy * sin,
+              y: axis.y + dx * sin + dy * cos,
+            };
+          })
+        );
+      }
     }
     return out;
   };
@@ -2008,7 +2057,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             activeStroke.points,
             symmetryMode,
             symmetryRadialCount,
-            symmetryAxis
+            symmetryAxis,
+            symmetryKaleidoscope
           ).map((pts) => ({
             ...activeStroke,
             points: pts,
@@ -2098,6 +2148,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               axisX: symmetryAxis.x,
               axisY: symmetryAxis.y,
               radialCount: symmetryRadialCount,
+              kaleidoscope: symmetryKaleidoscope,
+            }
+          : null,
+      wetMixerPreview:
+        !isPlaying && wetMixerSessionRef.current
+          ? {
+              layerId: activeLayerId,
+              canvas: wetMixerSessionRef.current.strokeCanvas,
+              opacity: brushOpacity,
+            }
+          : null,
+      ellipseGuideOverlay:
+        !isPlaying && ellipseGuide?.enabled
+          ? {
+              guide: ellipseGuide,
+              showHandles: selectedTool === 'ellipse-guide',
             }
           : null,
       bezierOverlay:
@@ -2327,7 +2393,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     autoFillTick,
     symmetryMode,
     symmetryRadialCount,
+    symmetryKaleidoscope,
     symmetryAxis,
+    tubeInnerColor,
+    wetMixerTick,
+    ellipseGuide,
     bezierAnchors,
     bezierCurvePoints,
     bezierClosed,
@@ -4422,6 +4492,78 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     commitFrames(nextFrames);
     setSelection(null);
     showToastMsg('Selección borrada');
+  };
+
+  const handleFlipSelectionHorizontal = () => {
+    if (!selection) return;
+    const ok = buildFlippedSelectionElements(
+      project,
+      currentFrameIndex,
+      activeLayerId,
+      selection,
+      (els) => {
+        appendElementsToActiveLayer(els);
+        showToastMsg('Selección volteada horizontalmente');
+      }
+    );
+    if (!ok) showToastMsg('No hay contenido en la selección');
+  };
+
+  const handleDuplicateSelectionInPlace = () => {
+    if (!selection) return;
+    const copied = copyFromActiveLayer(project, currentFrameIndex, activeLayerId, selection);
+    if (!copied) {
+      showToastMsg('La selección está vacía');
+      return;
+    }
+    const id = `dup-sel-${Date.now()}`;
+    const dupEl: CanvasElement = {
+      id,
+      layerId: activeLayerId,
+      type: 'bitmap',
+      x: Math.min(project.width - copied.width, copied.x + 18),
+      y: Math.min(project.height - copied.height, copied.y + 18),
+      width: copied.width,
+      height: copied.height,
+      dataUrl: copied.dataUrl,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      opacity: 1,
+    };
+    appendElementsToActiveLayer([dupEl]);
+    setSelection(null);
+    setFloatingPasteId(id);
+    setPasteScale(1);
+    setPasteOpacity(1);
+    pasteBaseSizeRef.current = { width: copied.width, height: copied.height };
+    showToastMsg('Selección duplicada: arrastra para mover');
+  };
+
+  const handleQuickShadowSelection = () => {
+    if (!selection) return;
+    const ok = buildQuickShadowForSelection(
+      project,
+      currentFrameIndex,
+      activeLayerId,
+      selection,
+      brushColor,
+      (shadowEl) => {
+        const nextFrames = projectRef.current.frames.map((f, idx) => {
+          if (idx !== currentFrameIndex) return f;
+          const firstLayerIdx = f.elements.findIndex((el) => el.layerId === activeLayerId);
+          if (firstLayerIdx === -1) {
+            return { ...f, elements: [shadowEl, ...f.elements] };
+          }
+          const copyEls = [...f.elements];
+          copyEls.splice(firstLayerIdx, 0, shadowEl);
+          return { ...f, elements: copyEls };
+        });
+        commitFrames(nextFrames);
+        showToastMsg('Sombra rápida aplicada debajo de la selección');
+      }
+    );
+    if (!ok) showToastMsg('La selección está vacía');
   };
 
   // Materials Library actions
@@ -7067,6 +7209,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setSelectedTool('ruler');
       return;
     }
+    if (t === 'ellipse-guide') {
+      setEllipseGuide((prev) =>
+        prev && prev.enabled ? prev : createDefaultEllipseGuide(project.width, project.height)
+      );
+      setSelectedTool('ellipse-guide');
+      return;
+    }
     if (t === 'color-adjust') {
       const sess = createColorAdjustSession(project, currentFrameIndex, activeLayerId);
       if (!sess) {
@@ -8424,15 +8573,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (ctx) {
-        const px = Math.max(0, Math.min(project.width - 1, Math.round(pt.x)));
-        const py = Math.max(0, Math.min(project.height - 1, Math.round(pt.y)));
-        const data = ctx.getImageData(px, py, 1, 1).data;
-        const hex = `#${[data[0], data[1], data[2]]
-          .map((v) => v.toString(16).padStart(2, '0'))
-          .join('')}`;
-        setBrushColor(hex);
-        setSelectedTool('pencil');
-        showToastMsg(`Color tomado: ${hex.toUpperCase()}`);
+        eyedropperDraggingRef.current = true;
+        const loupe = sampleEyedropperLoupe(
+          ctx,
+          project.width,
+          project.height,
+          pt.x,
+          pt.y,
+          e.clientX,
+          e.clientY,
+          brushColor
+        );
+        setEyedropperLoupe(loupe);
       }
       return;
     }
@@ -8445,13 +8597,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (
       layer &&
       layer.locked &&
-      !['hand', 'eyedropper', 'wand', 'lasso', 'marquee', 'ruler', 'camera'].includes(selectedTool)
+      !['hand', 'eyedropper', 'wand', 'lasso', 'marquee', 'ruler', 'ellipse-guide', 'camera'].includes(selectedTool)
     ) {
       showToastMsg('La capa actual está bloqueada');
       return;
     }
 
     if (selectedTool === 'fill') {
+      const sess = createLiveFillSession(
+        project,
+        currentFrameIndex,
+        activeLayerId,
+        pt.x,
+        pt.y,
+        e.clientX,
+        brushColor,
+        brushOpacity,
+        38
+      );
+      if (sess) {
+        liveFillSessionRef.current = sess;
+        setLiveFillTolerance(38);
+        setPreviewShape(sess.previewElement);
+        return;
+      }
       const fillEl = performFloodFill(
         project,
         currentFrameIndex,
@@ -8570,16 +8739,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         draggingSymmetryCenterRef.current = true;
         return;
       }
+      const symStartPt =
+        ellipseGuide?.enabled && ellipseGuide.snapEnabled
+          ? snapPointToEllipseGuide(pt, ellipseGuide)
+          : pt;
       isDrawingRef.current = true;
-      smoothPointRef.current = pt;
-      drawPointsRef.current = [pt];
+      smoothPointRef.current = symStartPt;
+      drawPointsRef.current = [symStartPt];
       const initSymW = symmetryEraser ? eraserSize : brushSize;
       smoothWidthRef.current = initSymW;
       drawPointWidthsRef.current = [initSymW];
       setActiveStroke({
-        points: [pt],
+        points: [symStartPt],
         pointWidths: [initSymW],
         color: brushColor,
+        secondaryColor:
+          !symmetryEraser && brushStyle === 'filled-outline-tube' ? tubeInnerColor : undefined,
         width: initSymW,
         opacity: brushOpacity,
         brushStyle,
@@ -8789,6 +8964,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         setRulerSession({ ...sess, activeHandle: 'end' });
       } else {
         setRulerSession({ ...sess, start: pt, end: pt, activeHandle: 'end' });
+      }
+      return;
+    }
+
+    if (selectedTool === 'ellipse-guide') {
+      isDrawingRef.current = false;
+      const guide = ellipseGuide || createDefaultEllipseGuide(project.width, project.height);
+      const hitRadius = Math.max(26, 42 / (baseScale * zoom));
+      const hit = hitTestEllipseGuideHandle(pt, guide, hitRadius);
+      if (hit === 'move') {
+        ellipseDragLastRef.current = pt;
+        setEllipseGuide({ ...guide, enabled: true, activeHandle: 'move' });
+      } else if (hit) {
+        setEllipseGuide({ ...guide, enabled: true, activeHandle: hit });
+      } else {
+        ellipseDragLastRef.current = pt;
+        setEllipseGuide({ ...guide, enabled: true, cx: pt.x, cy: pt.y, activeHandle: 'move' });
       }
       return;
     }
@@ -9003,7 +9195,40 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     ) {
       const isEr = selectedTool === 'eraser';
       const isInv = selectedTool === 'invisible-stroke';
-      const startPt = !isEr ? snapPtIfGrid(pt) : pt;
+      let startPt = !isEr ? snapPtIfGrid(pt) : pt;
+      if (ellipseGuide?.enabled && ellipseGuide.snapEnabled) {
+        startPt = snapPointToEllipseGuide(startPt, ellipseGuide);
+      }
+
+      if (
+        !isEr &&
+        !isInv &&
+        (selectedTool === 'pencil' || selectedTool === 'sublayer-art') &&
+        brushStyle === 'wet-mixer-brush'
+      ) {
+        const wetSess = createWetMixerSession(
+          project,
+          currentFrameIndex,
+          activeLayerId,
+          startPt,
+          brushColor,
+          activeToolSize
+        );
+        if (wetSess) {
+          wetMixerSessionRef.current = wetSess;
+          wetMixerLastPtRef.current = startPt;
+          setWetMixerTick((t) => t + 1);
+          setPointerCircle({
+            screenX: e.clientX - vpRect.left,
+            screenY: e.clientY - vpRect.top,
+            rawX: e.clientX - vpRect.left,
+            rawY: e.clientY - vpRect.top,
+            visible: true,
+          });
+          return;
+        }
+      }
+
       const initW = isInv ? 2 : activeToolSize;
       smoothPointRef.current = startPt;
       drawPointsRef.current = [startPt];
@@ -9013,6 +9238,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         points: [startPt],
         pointWidths: [initW],
         color: isInv ? '#94a3b8' : brushColor,
+        secondaryColor:
+          !isEr && !isInv && brushStyle === 'filled-outline-tube' ? tubeInnerColor : undefined,
         width: initW,
         opacity: isInv ? 0.9 : brushOpacity,
         brushStyle: selectedTool === 'vector-pencil' ? 'gpen' : brushStyle,
@@ -9163,6 +9390,49 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       project.height,
       viewportTransform
     );
+
+    if (selectedTool === 'eyedropper' && eyedropperDraggingRef.current) {
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+      if (ctx) {
+        const loupe = sampleEyedropperLoupe(
+          ctx,
+          project.width,
+          project.height,
+          pt.x,
+          pt.y,
+          e.clientX,
+          e.clientY,
+          brushColor
+        );
+        setEyedropperLoupe(loupe);
+      }
+      return;
+    }
+
+    if (selectedTool === 'fill' && liveFillSessionRef.current) {
+      const sess = liveFillSessionRef.current;
+      const deltaX = e.clientX - sess.startClientX;
+      const nextTol = Math.max(4, Math.min(125, Math.round(38 + deltaX * 0.45)));
+      if (Math.abs(nextTol - sess.tolerance) >= 3) {
+        sess.tolerance = nextTol;
+        setLiveFillTolerance(nextTol);
+        const previewEl = runFloodFillFromBuffer(
+          sess.srcData,
+          sess.width,
+          sess.height,
+          activeLayerId,
+          sess.startX,
+          sess.startY,
+          sess.fillHex,
+          sess.opacity,
+          nextTol
+        );
+        sess.previewElement = previewEl;
+        setPreviewShape(previewEl);
+      }
+      return;
+    }
 
     if (selectedTool === 'move-object' && moveObjectHandleRef.current) {
       const lastPt = moveObjectLastPtRef.current || pt;
@@ -9710,6 +9980,44 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'ellipse-guide' && ellipseGuide?.activeHandle) {
+      const h = ellipseGuide.activeHandle;
+      if (h === 'move') {
+        const last = ellipseDragLastRef.current || pt;
+        const dx = pt.x - last.x;
+        const dy = pt.y - last.y;
+        ellipseDragLastRef.current = pt;
+        setEllipseGuide((prev) =>
+          prev
+            ? {
+                ...prev,
+                cx: Math.max(0, Math.min(project.width, prev.cx + dx)),
+                cy: Math.max(0, Math.min(project.height, prev.cy + dy)),
+              }
+            : null
+        );
+      } else if (h === 'rx') {
+        setEllipseGuide((prev) =>
+          prev
+            ? { ...prev, rx: Math.max(18, Math.round(Math.hypot(pt.x - prev.cx, pt.y - prev.cy))) }
+            : null
+        );
+      } else if (h === 'ry') {
+        setEllipseGuide((prev) =>
+          prev
+            ? { ...prev, ry: Math.max(18, Math.round(Math.hypot(pt.x - prev.cx, pt.y - prev.cy))) }
+            : null
+        );
+      } else if (h === 'rotate') {
+        setEllipseGuide((prev) => {
+          if (!prev) return null;
+          const deg = Math.round(((Math.atan2(pt.x - prev.cx, -(pt.y - prev.cy)) * 180) / Math.PI) * 10) / 10;
+          return { ...prev, rotationDeg: deg };
+        });
+      }
+      return;
+    }
+
     if (!isDrawingRef.current) return;
 
     if (selectedTool === 'marquee' && marqueePreview) {
@@ -9921,7 +10229,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const perspOn =
         selectedTool === 'perspective-grid' ||
         (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective');
-      if (
+      if (ellipseGuide?.enabled && ellipseGuide.snapEnabled) {
+        nextPt = snapPointToEllipseGuide(pt, ellipseGuide);
+      } else if (
         perspOn &&
         perspectiveSession &&
         perspectiveSnapOriginRef.current
@@ -9950,6 +10260,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         rawY: e.clientY - vpRect.top,
         visible: true,
       });
+
+      if (
+        !isEr &&
+        (selectedTool === 'pencil' || selectedTool === 'sublayer-art') &&
+        brushStyle === 'wet-mixer-brush' &&
+        wetMixerSessionRef.current
+      ) {
+        const prevPt = wetMixerLastPtRef.current || nextPt;
+        stepWetMixerStroke(wetMixerSessionRef.current, prevPt, nextPt);
+        wetMixerLastPtRef.current = nextPt;
+        setWetMixerTick((t) => t + 1);
+        return;
+      }
 
       const pts = drawPointsRef.current;
       const last = pts[pts.length - 1];
@@ -10089,6 +10412,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (selectedTool === 'hand') {
       if (activePointersRef.current.size === 0) {
         handLastRef.current = null;
+      }
+      return;
+    }
+
+    if (selectedTool === 'eyedropper' && eyedropperDraggingRef.current) {
+      eyedropperDraggingRef.current = false;
+      const picked = eyedropperLoupe?.hex;
+      setEyedropperLoupe(null);
+      if (picked) {
+        setBrushColor(picked);
+        setSelectedTool('pencil');
+        showToastMsg(`Color tomado: ${picked.toUpperCase()}`);
+      }
+      return;
+    }
+
+    if (selectedTool === 'fill' && liveFillSessionRef.current) {
+      const sess = liveFillSessionRef.current;
+      liveFillSessionRef.current = null;
+      setLiveFillTolerance(null);
+      setPreviewShape(null);
+      if (sess.previewElement) {
+        appendElementsToActiveLayer([{ ...sess.previewElement, subLayer: activeSubLayer }]);
       }
       return;
     }
@@ -10266,6 +10612,26 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (selectedTool === 'ruler') {
       setRulerSession((prev) => (prev ? { ...prev, activeHandle: null } : null));
+      return;
+    }
+
+    if (selectedTool === 'ellipse-guide') {
+      ellipseDragLastRef.current = null;
+      setEllipseGuide((prev) => (prev ? { ...prev, activeHandle: null } : null));
+      return;
+    }
+
+    if (wetMixerSessionRef.current) {
+      isDrawingRef.current = false;
+      const sess = wetMixerSessionRef.current;
+      wetMixerSessionRef.current = null;
+      wetMixerLastPtRef.current = null;
+      smoothPointRef.current = null;
+      setWetMixerTick((t) => t + 1);
+      const baked = bakeWetMixerSession(sess, activeLayerId, brushOpacity);
+      if (baked) {
+        appendElementsToActiveLayer([{ ...baked, subLayer: activeSubLayer }]);
+      }
       return;
     }
 
@@ -10452,6 +10818,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         drawPointWidthsRef.current.length >= 2 ? [...drawPointWidthsRef.current] : undefined;
       if (pts.length > 0) {
         const symWidth = symmetryEraser ? eraserSize : brushSize;
+        const symFill =
+          !symmetryEraser && brushStyle === 'filled-outline-tube' ? tubeInnerColor : 'transparent';
         newEl = {
           id,
           layerId: activeLayerId,
@@ -10460,7 +10828,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           y: 0,
           points: pts,
           pointWidths: widths,
-          fill: 'transparent',
+          fill: symFill,
           stroke: brushColor,
           strokeWidth: symWidth,
           opacity: brushOpacity,
@@ -10474,7 +10842,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           pts,
           symmetryMode,
           symmetryRadialCount,
-          symmetryAxis
+          symmetryAxis,
+          symmetryKaleidoscope
         );
         mirrored.forEach((mPts, idx) => {
           extraElements.push({
@@ -10485,7 +10854,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             y: 0,
             points: mPts,
             pointWidths: widths,
-            fill: 'transparent',
+            fill: symFill,
             stroke: brushColor,
             strokeWidth: symWidth,
             opacity: brushOpacity,
@@ -10511,6 +10880,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective')
     ) {
       const isInv = selectedTool === 'invisible-stroke';
+      const isEr = selectedTool === 'eraser';
       const widths =
         drawPointWidthsRef.current.length >= 2 ? [...drawPointWidthsRef.current] : undefined;
       if (drawPointsRef.current.length > 0) {
@@ -10522,14 +10892,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           y: 0,
           points: drawPointsRef.current,
           pointWidths: widths,
-          fill: 'transparent',
+          fill: !isEr && !isInv && brushStyle === 'filled-outline-tube' ? tubeInnerColor : 'transparent',
           stroke: isInv ? '#94a3b8' : brushColor,
-          strokeWidth: selectedTool === 'eraser' ? eraserSize : isInv ? 2 : brushSize,
+          strokeWidth: isEr ? eraserSize : isInv ? 2 : brushSize,
           opacity: isInv ? 1 : brushOpacity,
           brushStyle: selectedTool === 'vector-pencil' ? 'gpen' : brushStyle,
           taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
           taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
-          isEraser: selectedTool === 'eraser',
+          isEraser: isEr,
           subLayer: activeSubLayer,
           isInvisibleStroke: isInv,
         };
@@ -10909,6 +11279,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       clone: <Stamp className="w-5 h-5" />,
       crop: <Crop className="w-5 h-5" />,
       ruler: <Ruler className="w-5 h-5" />,
+      'ellipse-guide': <Orbit className="w-5 h-5" />,
       polygon: <Hexagon className="w-5 h-5" />,
       polyline: <Waypoints className="w-5 h-5" />,
       pixel: <Grid2x2 className="w-5 h-5" />,
@@ -11132,6 +11503,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <Crop className="w-4 h-4" />;
       case 'ruler':
         return <Ruler className="w-4 h-4" />;
+      case 'ellipse-guide':
+        return <Orbit className="w-4 h-4" />;
       case 'polygon':
         return <Hexagon className="w-4 h-4" />;
       case 'polyline':
@@ -11525,6 +11898,51 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               className="absolute top-0 left-0 rounded-full border border-neutral-900/80 shadow-[0_0_0_1px_rgba(255,255,255,0.85)] pointer-events-none z-20"
             />
           </>
+        )}
+
+        {/* PRECISION EYEDROPPER 9x9 LOUPE */}
+        {eyedropperLoupe && (
+          <div
+            style={{
+              left: Math.max(76, Math.min(window.innerWidth - 76, eyedropperLoupe.clientX)),
+              top: Math.max(96, eyedropperLoupe.clientY - 120),
+            }}
+            className="fixed -translate-x-1/2 -translate-y-1/2 z-50 pointer-events-none flex flex-col items-center gap-1.5"
+          >
+            <div className="relative w-24 h-24 rounded-full overflow-hidden border-[3px] border-white shadow-[0_10px_30px_rgba(0,0,0,0.85)] ring-2 ring-neutral-900">
+              <div className="grid grid-cols-9 grid-rows-9 w-full h-full">
+                {eyedropperLoupe.gridColors.map((c, idx) => (
+                  <div
+                    key={idx}
+                    style={{ backgroundColor: c }}
+                    className={
+                      idx === 40 ? 'ring-2 ring-inset ring-white shadow-inner' : ''
+                    }
+                  />
+                ))}
+              </div>
+              <div className="absolute inset-x-0 top-0 h-2.5 flex">
+                <div className="flex-1" style={{ backgroundColor: eyedropperLoupe.prevHex }} />
+                <div className="flex-1" style={{ backgroundColor: eyedropperLoupe.hex }} />
+              </div>
+            </div>
+            <div className="px-2.5 py-0.5 rounded-lg bg-neutral-950/95 border border-neutral-700 text-[11px] font-mono text-white shadow flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-white/40"
+                style={{ backgroundColor: eyedropperLoupe.hex }}
+              />
+              {eyedropperLoupe.hex.toUpperCase()}
+            </div>
+          </div>
+        )}
+
+        {/* LIVE SLIDE-TO-FILL TOLERANCE PILL */}
+        {liveFillTolerance !== null && (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-neutral-950/95 border border-sky-400/70 text-white rounded-2xl px-3.5 py-1.5 shadow-2xl flex items-center gap-2.5">
+            <PaintBucket className="w-4 h-4 text-sky-400" />
+            <span className="text-xs font-semibold">Tolerancia: {liveFillTolerance}</span>
+            <span className="text-[11px] text-neutral-400">Desliza izq / der y suelta</span>
+          </div>
         )}
 
         {/* REFERENCE WINDOW FLOATING OVERLAY */}
@@ -12024,6 +12442,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px] whitespace-nowrap shrink-0"
             >
               <Copy className="w-3.5 h-3.5 text-neutral-300" /> Copiar
+            </button>
+            <button
+              onClick={handleDuplicateSelectionInPlace}
+              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px] whitespace-nowrap shrink-0"
+              title="Duplicar selección en su sitio y mover"
+            >
+              <CopyPlus className="w-3.5 h-3.5 text-sky-300" /> Duplicar
+            </button>
+            <button
+              onClick={handleFlipSelectionHorizontal}
+              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px] whitespace-nowrap shrink-0"
+              title="Voltear selección horizontalmente"
+            >
+              <FlipHorizontal2 className="w-3.5 h-3.5 text-amber-300" /> Voltear H
+            </button>
+            <button
+              onClick={handleQuickShadowSelection}
+              className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[36px] whitespace-nowrap shrink-0"
+              title="Añadir sombra rápida debajo de la selección"
+            >
+              <CloudSun className="w-3.5 h-3.5 text-purple-300" /> Sombra
             </button>
             {clipboard && (
               <button
@@ -13718,13 +14157,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <input
                   type="range"
                   min={3}
-                  max={12}
+                  max={16}
                   step={1}
                   value={symmetryRadialCount}
                   onChange={(e) => setSymmetryRadialCount(Number(e.target.value))}
                   className="w-16 studio-slider"
                 />
                 <span className="text-[11px] font-mono text-neutral-300 w-4">{symmetryRadialCount}</span>
+                <button
+                  onClick={() => setSymmetryKaleidoscope((v) => !v)}
+                  className={`ml-1 px-2 py-1 rounded-lg text-[10px] font-semibold border whitespace-nowrap ${
+                    symmetryKaleidoscope
+                      ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                      : 'bg-neutral-900 border-neutral-700 text-neutral-300'
+                  }`}
+                  title="Espejo caleidoscópico dentro de cada sector radial"
+                >
+                  Caleidoscopio
+                </button>
               </div>
             )}
 
@@ -14610,6 +15060,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 >
                   Copiar
                 </button>
+                <button
+                  onClick={handleDuplicateSelectionInPlace}
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-sky-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                >
+                  Duplicar
+                </button>
+                <button
+                  onClick={handleFlipSelectionHorizontal}
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                >
+                  Voltear H
+                </button>
+                <button
+                  onClick={handleQuickShadowSelection}
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-purple-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+                >
+                  Sombra
+                </button>
                 {clipboard && (
                   <button
                     onClick={handlePaste}
@@ -14912,6 +15380,91 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
           );
         })()}
+
+        {/* GUÍA MAGNÉTICA DE ELIPSE Y CURVA FRANCESA */}
+        {selectedTool === 'ellipse-guide' && ellipseGuide && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-sky-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-sky-300 whitespace-nowrap px-1">
+              <Orbit className="w-4 h-4" />
+              <span className="hidden sm:inline">Guía Elipse</span>
+            </span>
+            <button
+              onClick={() =>
+                setEllipseGuide((p) => (p ? { ...p, snapEnabled: !p.snapEnabled } : null))
+              }
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border whitespace-nowrap min-h-[34px] ${
+                ellipseGuide.snapEnabled
+                  ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-300'
+              }`}
+            >
+              {ellipseGuide.snapEnabled ? 'Imán ON' : 'Imán OFF'}
+            </button>
+            <button
+              onClick={() =>
+                setEllipseGuide((p) => (p ? { ...p, ry: p.rx, rotationDeg: 0 } : null))
+              }
+              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+            >
+              Círculo 1:1
+            </button>
+            <button
+              onClick={() => {
+                setEllipseGuide((p) => (p ? { ...p, enabled: true, snapEnabled: true } : null));
+                setSelectedTool('pencil');
+                showToastMsg('Dibuja con Pincel imantado a la elipse');
+              }}
+              className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
+            >
+              <Pencil className="w-3.5 h-3.5" /> Trazar con Pincel
+            </button>
+            <button
+              onClick={() => {
+                setEllipseGuide(null);
+                setSelectedTool('pencil');
+              }}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px]"
+              title="Quitar Guía Elipse"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {ellipseGuide?.enabled && selectedTool !== 'ellipse-guide' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-3 z-25 bg-neutral-900/90 border border-sky-500/40 rounded-xl px-2.5 py-1 flex items-center gap-2 shadow-lg"
+          >
+            <Orbit className="w-3.5 h-3.5 text-sky-400" />
+            <button
+              onClick={() =>
+                setEllipseGuide((p) => (p ? { ...p, snapEnabled: !p.snapEnabled } : null))
+              }
+              className={`text-[11px] font-semibold ${
+                ellipseGuide.snapEnabled ? 'text-sky-300' : 'text-neutral-400'
+              }`}
+            >
+              {ellipseGuide.snapEnabled ? 'Imán Elipse ON' : 'Imán OFF'}
+            </button>
+            <button
+              onClick={() => setSelectedTool('ellipse-guide')}
+              className="text-[11px] text-neutral-300 hover:text-white underline"
+            >
+              Mover
+            </button>
+            <button
+              onClick={() => setEllipseGuide(null)}
+              className="text-neutral-400 hover:text-white"
+              title="Ocultar guía"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* HERRAMIENTA ESENCIAL 6: POLÍGONO REGULAR (3..16 LADOS) */}
         {selectedTool === 'polygon' && !isPlaying && (
@@ -18869,6 +19422,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     live
                     brushStyle={brushStyle}
                     color={brushColor}
+                    secondaryColor={tubeInnerColor}
                     strokeWidth={activeToolSize}
                     opacity={brushOpacity}
                     taperStart={taperStart}
@@ -18900,6 +19454,33 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   />
                 </div>
               </div>
+
+              {brushStyle === 'filled-outline-tube' && selectedTool !== 'eraser' && (
+                <div className="flex items-center justify-between gap-2 bg-neutral-950 border border-neutral-800 rounded-xl px-2.5 py-2">
+                  <span className="text-[11px] font-semibold text-sky-300">Relleno interior</span>
+                  <div className="flex items-center gap-1.5">
+                    {['#38bdf8', '#facc15', '#fb7185', '#4ade80', '#ffffff'].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setTubeInnerColor(hex)}
+                        style={{ backgroundColor: hex }}
+                        className={`w-5 h-5 rounded-md border ${
+                          tubeInnerColor.toLowerCase() === hex.toLowerCase()
+                            ? 'border-white scale-110'
+                            : 'border-neutral-700'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={tubeInnerColor}
+                      onChange={(e) => setTubeInnerColor(e.target.value)}
+                      className="w-6 h-6 rounded cursor-pointer bg-transparent border border-neutral-700"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
@@ -19062,6 +19643,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           <BrushStrokePreview
                             brushStyle={b.id}
                             color={brushColor}
+                            secondaryColor={b.id === 'filled-outline-tube' ? tubeInnerColor : undefined}
                             strokeWidth={10}
                             opacity={1}
                             taperStart={b.defaultTaperStart}
@@ -19667,6 +20249,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         brushStyle={brushStyle}
         onChangeBrushStyle={handleSelectBrushStyle}
         brushColor={brushColor}
+        tubeInnerColor={tubeInnerColor}
+        onChangeTubeInnerColor={setTubeInnerColor}
         brushSize={brushSize}
         eraserSize={eraserSize}
         onChangeToolSize={updateActiveToolSize}

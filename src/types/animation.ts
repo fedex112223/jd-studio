@@ -150,7 +150,8 @@ export type ToolType =
   | 'tool-rasterize-layer'
   | 'tool-clone-to-next-frame'
   | 'tool-propagate-layer-all'
-  | 'tool-micro-jitter-frame';
+  | 'tool-micro-jitter-frame'
+  | 'ellipse-guide';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';
@@ -554,6 +555,12 @@ export type BrushStyle =
   | 'wet-ink-bleed'
   | 'ribbon-fold-brush'
   | 'glitter-shimmer'
+  | 'filled-outline-tube'
+  | 'wet-mixer-brush'
+  | 'multi-strand-fur'
+  | 'foliage-cluster'
+  | 'fractal-crack-bolt'
+  | 'chrome-highlight'
   | (string & {});
 
 export interface CustomBrush {

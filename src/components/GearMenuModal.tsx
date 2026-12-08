@@ -93,6 +93,8 @@ interface GearMenuModalProps {
   brushStyle: BrushStyle;
   onChangeBrushStyle: (style: BrushStyle) => void;
   brushColor?: string;
+  tubeInnerColor?: string;
+  onChangeTubeInnerColor?: (hex: string) => void;
   brushSize: number;
   eraserSize: number;
   onChangeToolSize: (size: number) => void;
@@ -262,6 +264,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   brushStyle,
   onChangeBrushStyle,
   brushColor = '#0f172a',
+  tubeInnerColor = '#38bdf8',
+  onChangeTubeInnerColor,
   brushSize,
   eraserSize,
   onChangeToolSize,
@@ -512,6 +516,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'clone', label: 'Clonar', icon: Stamp, highlight: true },
     { id: 'crop', label: 'Recortar', icon: Crop, highlight: true },
     { id: 'ruler', label: 'Regla', icon: Ruler, highlight: true },
+    { id: 'ellipse-guide', label: 'Guía Elipse', icon: Orbit, highlight: true },
     { id: 'polygon', label: 'Polígono', icon: Hexagon, highlight: true },
     { id: 'polyline', label: 'Polilínea', icon: Waypoints, highlight: true },
     { id: 'pixel', label: 'Pixel Art', icon: Grid2x2, highlight: true },
@@ -1121,28 +1126,61 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
 
                 {/* Live Active Brush Preview Strip */}
-                <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2.5 mb-3 flex items-center gap-3">
-                  <BrushStrokePreview
-                    live
-                    brushStyle={brushStyle}
-                    color={brushColor}
-                    strokeWidth={brushSize}
-                    opacity={brushOpacity}
-                    taperStart={taperStart}
-                    taperEnd={taperEnd}
-                    width={148}
-                    height={36}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-white truncate">
-                      {BRUSH_PRESETS.find((b) => b.id === brushStyle)?.name ||
-                        customBrushes.find((c) => c.id === brushStyle)?.name ||
-                        'Pincel activo'}
-                    </div>
-                    <div className="text-[10px] text-neutral-400 font-mono mt-0.5">
-                      {brushSize}px · {Math.round(brushOpacity * 100)}% opacidad · {Math.round(taperStart * 100)}/{Math.round(taperEnd * 100)}% punta
+                <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2.5 mb-3 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <BrushStrokePreview
+                      live
+                      brushStyle={brushStyle}
+                      color={brushColor}
+                      secondaryColor={tubeInnerColor}
+                      strokeWidth={brushSize}
+                      opacity={brushOpacity}
+                      taperStart={taperStart}
+                      taperEnd={taperEnd}
+                      width={148}
+                      height={36}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-white truncate">
+                        {BRUSH_PRESETS.find((b) => b.id === brushStyle)?.name ||
+                          customBrushes.find((c) => c.id === brushStyle)?.name ||
+                          'Pincel activo'}
+                      </div>
+                      <div className="text-[10px] text-neutral-400 font-mono mt-0.5">
+                        {brushSize}px · {Math.round(brushOpacity * 100)}% opacidad · {Math.round(taperStart * 100)}/{Math.round(taperEnd * 100)}% punta
+                      </div>
                     </div>
                   </div>
+                  {brushStyle === 'filled-outline-tube' && onChangeTubeInnerColor && (
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-neutral-800/80">
+                      <span className="text-[11px] font-semibold text-sky-300">
+                        Color interior del Tubo:
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {['#38bdf8', '#facc15', '#fb7185', '#4ade80', '#ffffff', '#c084fc'].map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => onChangeTubeInnerColor(hex)}
+                            style={{ backgroundColor: hex }}
+                            className={`w-5 h-5 rounded-md border ${
+                              tubeInnerColor.toLowerCase() === hex.toLowerCase()
+                                ? 'border-white scale-110'
+                                : 'border-neutral-700'
+                            }`}
+                            title={`Relleno ${hex}`}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={tubeInnerColor}
+                          onChange={(e) => onChangeTubeInnerColor(e.target.value)}
+                          className="w-6 h-6 rounded cursor-pointer bg-transparent border border-neutral-700"
+                          title="Elegir color interior personalizado"
+                        />
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Search & Category Filters */}
@@ -1231,6 +1269,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           >
                             <BrushStrokePreview
                               brushStyle={b.id}
+                              secondaryColor={b.id === 'filled-outline-tube' ? tubeInnerColor : undefined}
                               taperStart={b.defaultTaperStart}
                               taperEnd={b.defaultTaperEnd}
                               width={210}

@@ -32,6 +32,9 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'manga-speed-brush', name: 'Trazo Ráfaga Manga', category: 'Anime y Caricatura', defaultTaperStart: 0.25, defaultTaperEnd: 0.0 },
   { id: 'anime-cloud-puff', name: 'Nube Cel Anime', category: 'Anime y Caricatura', defaultTaperStart: 0.5, defaultTaperEnd: 0.45 },
   { id: 'neon-laser-double', name: 'Láser Dual Plasma', category: 'Anime y Caricatura', defaultTaperStart: 0.3, defaultTaperEnd: 0.2 },
+  { id: 'filled-outline-tube', name: 'Tubo Relleno + Contorno', category: 'Anime y Caricatura', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },
+  { id: 'multi-strand-fur', name: 'Cabello / Pelaje Multi-Hebra', category: 'Anime y Caricatura', defaultTaperStart: 0.25, defaultTaperEnd: 0.08 },
+  { id: 'fractal-crack-bolt', name: 'Grietas / Rayos Fractales', category: 'Anime y Caricatura', defaultTaperStart: 0.3, defaultTaperEnd: 0.08 },
 
   // Tinta y Cómic (12)
   { id: 'gpen', name: 'Pluma G', category: 'Tinta y Cómic', defaultTaperStart: 0.35, defaultTaperEnd: 0.12 },
@@ -71,6 +74,8 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'palette-knife', name: 'Espátula', category: 'Pintura y Acuarela', defaultTaperStart: 0.9, defaultTaperEnd: 0.6 },
   { id: 'tempera', name: 'Témpera Suave', category: 'Pintura y Acuarela', defaultTaperStart: 0.75, defaultTaperEnd: 0.7 },
   { id: 'blend-smear', name: 'Veladura Suave', category: 'Pintura y Acuarela', defaultTaperStart: 0.5, defaultTaperEnd: 0.5 },
+  { id: 'wet-mixer-brush', name: 'Mezclador Húmedo Real', category: 'Pintura y Acuarela', defaultTaperStart: 0.7, defaultTaperEnd: 0.55 },
+  { id: 'foliage-cluster', name: 'Follaje Luz / Sombra', category: 'Pintura y Acuarela', defaultTaperStart: 0.8, defaultTaperEnd: 0.75 },
 
   // Marcadores y Caligrafía (11)
   { id: 'marker', name: 'Rotulador', category: 'Marcadores y Caligrafía', defaultTaperStart: 1.0, defaultTaperEnd: 1.0 },
@@ -99,6 +104,7 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'sakura-petals', name: 'Pétalos al Viento', category: 'Texturas y Efectos', defaultTaperStart: 0.75, defaultTaperEnd: 0.65 },
   { id: 'chain-links', name: 'Cadena Metálica', category: 'Texturas y Efectos', defaultTaperStart: 0.9, defaultTaperEnd: 0.9 },
   { id: 'glitter-shimmer', name: 'Destellos Mágicos', category: 'Texturas y Efectos', defaultTaperStart: 0.65, defaultTaperEnd: 0.65 },
+  { id: 'chrome-highlight', name: 'Cromo / Brillo Metálico', category: 'Texturas y Efectos', defaultTaperStart: 0.3, defaultTaperEnd: 0.2 },
 ];
 
 export const CANVAS_PRESETS: CanvasPreset[] = [
