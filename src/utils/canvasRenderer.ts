@@ -4,6 +4,7 @@ import {
   CanvasElement,
   ClipboardData,
   CompositorNode,
+  DynamicBackgroundConfig,
   Frame,
   FramePegPose,
   GuideOverlayType,
@@ -19,6 +20,7 @@ import {
   SelectionState,
   SymmetryMode,
 } from '../types/animation';
+import { drawDynamicBackground, preloadCustomDynamicBgImage } from './dynamicBackgrounds';
 import { evaluateCameraAtFrame } from './audioSync';
 import type { EllipseGuideSession } from './proBrushAndCanvasTools';
 import {
@@ -4826,6 +4828,7 @@ export interface RenderOptions {
   activeSubLayer?: 'line-art' | 'color-art';
   isInvisibleStrokeActive?: boolean;
   activeSwatchId?: string;
+  dynamicBackground?: DynamicBackgroundConfig | null;
 }
 
 export function renderCompositeCanvas(
@@ -4865,6 +4868,10 @@ export function renderCompositeCanvas(
     ctx.fillRect(0, 0, width, height);
   }
   ctx.restore();
+
+  if (opts.dynamicBackground?.enabled) {
+    drawDynamicBackground(ctx, width, height, opts.dynamicBackground, opts.liveTimeSec ?? 0);
+  }
 
   if (opts.showGrid) {
     ctx.save();
@@ -6547,6 +6554,8 @@ export function renderProjectThumbnail(project: Project): string {
     currentFrameIndex: 0,
     onionSkin: false,
     showGrid: false,
+    dynamicBackground: project.dynamicBackground,
+    liveTimeSec: 0.35,
   });
 
   const out = document.createElement('canvas');
@@ -6584,6 +6593,7 @@ export function exportFramePng(project: Project, frameIndex: number) {
     showGrid: false,
     compositorNodes: project.compositorNodes,
     multiplaneCamera: project.multiplaneCamera,
+    dynamicBackground: project.dynamicBackground,
     liveTimeSec: frameIndex / Math.max(1, project.fps),
     liveFast: false,
   });
@@ -6623,6 +6633,7 @@ export function exportSpriteSheetPng(project: Project) {
       showGrid: false,
       compositorNodes: project.compositorNodes,
       multiplaneCamera: project.multiplaneCamera,
+      dynamicBackground: project.dynamicBackground,
       liveTimeSec: i / Math.max(1, project.fps),
       liveFast: false,
     });
@@ -6636,6 +6647,14 @@ export function exportSpriteSheetPng(project: Project) {
 export async function exportAnimationWebM(project: Project): Promise<boolean> {
   if (typeof MediaRecorder === 'undefined') {
     return false;
+  }
+
+  if (
+    project.dynamicBackground?.enabled &&
+    project.dynamicBackground.presetId === 'custom-image' &&
+    project.dynamicBackground.customMeta?.imageDataUrl
+  ) {
+    await preloadCustomDynamicBgImage(project.dynamicBackground.customMeta.imageDataUrl);
   }
 
   const canvas = document.createElement('canvas');
@@ -6748,6 +6767,7 @@ export async function exportAnimationWebM(project: Project): Promise<boolean> {
         cameraTransform: cam,
         compositorNodes: project.compositorNodes,
         multiplaneCamera: project.multiplaneCamera,
+        dynamicBackground: project.dynamicBackground,
         liveTimeSec: idx / Math.max(1, project.fps),
         liveFast: false,
       });

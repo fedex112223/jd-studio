@@ -856,6 +856,39 @@ export interface ProjectFolder {
   updatedAt: number;
 }
 
+export type DynamicBackgroundId =
+  | 'beach-highway'
+  | 'desert-highway'
+  | 'city-highway'
+  | 'valley-highway'
+  | 'mountain-highway'
+  | 'custom-image';
+
+export type DynamicBackgroundSeamMode = 'mirror' | 'crossfade' | 'direct';
+export type DynamicBackgroundAxis = 'horizontal' | 'vertical';
+
+export interface CustomDynamicBackgroundMeta {
+  imageDataUrl: string;
+  seamMode: DynamicBackgroundSeamMode;
+  axis: DynamicBackgroundAxis;
+  parallaxBands: boolean;
+  horizonRatio: number; // 0.12 .. 0.65
+  groundRatio: number; // 0.45 .. 0.90
+  bandSpeeds: [number, number, number]; // [top/sky, middle, bottom/ground]
+}
+
+export interface DynamicBackgroundConfig {
+  enabled: boolean;
+  presetId: DynamicBackgroundId;
+  speed: number; // 0.4 .. 4.0 (default 2.0)
+  direction: 1 | -1; // 1 = background moves left (or down), -1 = background moves right (or up)
+  opacity: number; // 0.2 .. 1.0
+  motionBlurLines?: boolean;
+  materialId?: string;
+  customName?: string;
+  customMeta?: CustomDynamicBackgroundMeta;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -884,6 +917,7 @@ export interface Project {
   compositorNodes?: CompositorNode[];
   multiplaneCamera?: MultiplaneCameraConfig;
   masterControllers?: MasterControllerPreset[];
+  dynamicBackground?: DynamicBackgroundConfig | null;
 }
 
 export interface StudioInteractionSettings {
@@ -921,7 +955,13 @@ export interface ClipboardData {
   height: number;
 }
 
-export type MaterialCategory = 'Caras' | 'Ojos' | 'Bocas' | 'Cuerpos' | 'Otros';
+export type MaterialCategory =
+  | 'Caras'
+  | 'Ojos'
+  | 'Bocas'
+  | 'Cuerpos'
+  | 'Fondos Dinámicos'
+  | 'Otros';
 
 export interface MaterialItem {
   id: string;
@@ -931,6 +971,8 @@ export interface MaterialItem {
   width: number;
   height: number;
   createdAt: number;
+  dynamicBackgroundId?: DynamicBackgroundId;
+  customDynamicBackground?: CustomDynamicBackgroundMeta;
 }
 
 export type FloatingActionId =

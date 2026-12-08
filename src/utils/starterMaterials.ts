@@ -1,5 +1,9 @@
 import { MaterialItem } from '../types/animation';
 import { registerBitmapCanvas } from './canvasRenderer';
+import {
+  createDynamicBackgroundThumbnailCanvas,
+  DYNAMIC_BACKGROUND_PRESETS,
+} from './dynamicBackgrounds';
 
 function createCanvasItem(
   id: string,
@@ -31,10 +35,42 @@ function createCanvasItem(
   };
 }
 
+export function createDynamicBackgroundMaterials(): MaterialItem[] {
+  if (typeof document === 'undefined') return [];
+  const now = Date.now();
+  return DYNAMIC_BACKGROUND_PRESETS.map((preset, idx) => {
+    const c = createDynamicBackgroundThumbnailCanvas(preset.id, 320, 200);
+    const dataUrl = c.toDataURL('image/png');
+    registerBitmapCanvas(dataUrl, c);
+    return {
+      id: preset.materialId,
+      name: preset.name,
+      category: 'Fondos Dinámicos',
+      dataUrl,
+      width: 320,
+      height: 200,
+      createdAt: now + idx,
+      dynamicBackgroundId: preset.id,
+    };
+  });
+}
+
+export function mergeBuiltInDynamicBackgroundMaterials(existing: MaterialItem[]): MaterialItem[] {
+  const builtIns = createDynamicBackgroundMaterials();
+  if (builtIns.length === 0) return existing;
+  const existingDynIds = new Set(
+    existing.map((m) => m.dynamicBackgroundId).filter(Boolean)
+  );
+  const missing = builtIns.filter((b) => !existingDynIds.has(b.dynamicBackgroundId));
+  if (missing.length === 0) return existing;
+  return [...existing, ...missing];
+}
+
 export function createStarterMaterials(): MaterialItem[] {
   if (typeof document === 'undefined') return [];
 
   return [
+    ...createDynamicBackgroundMaterials(),
     createCanvasItem('mat-face-1', 'Cabeza Base', 'Caras', 220, 240, (ctx) => {
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 6;

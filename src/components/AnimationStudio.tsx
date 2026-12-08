@@ -37,6 +37,8 @@ import {
   FloatingButtonConfig,
   Frame,
   FramePegPose,
+  DynamicBackgroundConfig,
+  DynamicBackgroundId,
   FrameScopeMode,
   GradientMode,
   GuideOverlayType,
@@ -350,7 +352,14 @@ import {
   MeshWarpSession,
   resizeMeshWarpSession,
 } from '../utils/meshWarp';
-import { createStarterMaterials } from '../utils/starterMaterials';
+import {
+  createStarterMaterials,
+  mergeBuiltInDynamicBackgroundMaterials,
+} from '../utils/starterMaterials';
+import {
+  DYNAMIC_BACKGROUND_PRESETS,
+  preloadCustomDynamicBgImage,
+} from '../utils/dynamicBackgrounds';
 import {
   bakeClothWaveFrame,
   bakeTransformSession,
@@ -465,6 +474,7 @@ interface HistorySnapshot {
   compositorNodes?: CompositorNode[];
   multiplaneCamera?: MultiplaneCameraConfig;
   masterControllers?: MasterControllerPreset[];
+  dynamicBackground?: DynamicBackgroundConfig | null;
   currentFrameIndex: number;
   activeLayerId: string;
 }
@@ -491,6 +501,7 @@ const createHistorySnapshot = (
   compositorNodes: proj.compositorNodes,
   multiplaneCamera: proj.multiplaneCamera,
   masterControllers: proj.masterControllers,
+  dynamicBackground: proj.dynamicBackground ?? null,
   currentFrameIndex: Math.max(0, Math.min(frameIdx, Math.max(0, proj.frames.length - 1))),
   activeLayerId: layerId,
 });
@@ -1124,7 +1135,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const raw = localStorage.getItem(MATERIALS_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeBuiltInDynamicBackgroundMaterials(parsed);
+        }
       }
     } catch {
       // ignore
@@ -1371,11 +1384,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     for (const m of materials) {
       if (m.dataUrl) urls.push(m.dataUrl);
+      if (m.customDynamicBackground?.imageDataUrl) {
+        void preloadCustomDynamicBgImage(m.customDynamicBackground.imageDataUrl, () =>
+          setBitmapTick((t) => t + 1)
+        );
+      }
+    }
+    if (project.dynamicBackground?.customMeta?.imageDataUrl) {
+      void preloadCustomDynamicBgImage(project.dynamicBackground.customMeta.imageDataUrl, () =>
+        setBitmapTick((t) => t + 1)
+      );
     }
     if (urls.length > 0) {
       hydrateBitmaps(urls, () => setBitmapTick((t) => t + 1));
     }
-  }, [project.frames, materials]);
+  }, [project.frames, project.dynamicBackground?.customMeta?.imageDataUrl, materials]);
 
   useEffect(() => {
     let active = true;
@@ -1383,7 +1406,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const loaded = await loadMaterialsFromDevice();
       if (!active) return;
       if (loaded && loaded.length > 0) {
-        setMaterials(loaded);
+        setMaterials(mergeBuiltInDynamicBackgroundMaterials(loaded));
       }
       materialsHydratedRef.current = true;
     })();
@@ -1439,8 +1462,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       !isPlaying &&
       trajectorySession !== null &&
       trajectorySession.exactPath.length >= 2;
-    return layerHasLoop || sessionHasLoop || trajectoryPreviewActive;
-  }, [project.layers, selectedTool, effectsSession, effectsLoopPaused, isPlaying, trajectorySession]);
+    const dynamicBgActive = Boolean(project.dynamicBackground?.enabled);
+    return layerHasLoop || sessionHasLoop || trajectoryPreviewActive || dynamicBgActive;
+  }, [
+    project.layers,
+    project.dynamicBackground,
+    selectedTool,
+    effectsSession,
+    effectsLoopPaused,
+    isPlaying,
+    trajectorySession,
+  ]);
 
   // Imperative 0-re-render RAF loop with adaptive mobile touch/CPU pacing
   useEffect(() => {
@@ -2334,6 +2366,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       pencilEditorTarget: !isPlaying ? resolvedPencilEditorTarget : null,
       compositorNodes: project.compositorNodes,
       multiplaneCamera: project.multiplaneCamera,
+      dynamicBackground: project.dynamicBackground,
       showInvisibleStrokes:
         !isPlaying &&
         (showInvisibleStrokes ||
@@ -2372,6 +2405,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     project.height,
     project.paperColor,
     project.paperCheckerboard,
+    project.dynamicBackground,
     project.gridSize,
     project.gridOpacity,
     project.layers,
@@ -2574,7 +2608,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       curSnap.width === latest.width &&
       curSnap.height === latest.height &&
       curSnap.cameraKeyframes === latest.cameraKeyframes &&
-      curSnap.cameraEnabled === latest.cameraEnabled
+      curSnap.cameraEnabled === latest.cameraEnabled &&
+      curSnap.dynamicBackground === latest.dynamicBackground
     ) {
       return;
     }
@@ -2624,6 +2659,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       compositorNodes: snap.compositorNodes,
       multiplaneCamera: snap.multiplaneCamera,
       masterControllers: snap.masterControllers,
+      dynamicBackground: snap.dynamicBackground ?? null,
       updatedAt: Date.now(),
     };
 
@@ -4634,7 +4670,93 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     return true;
   };
 
+  const handleApplyDynamicBackground = (presetId: DynamicBackgroundId) => {
+    const presetMeta = DYNAMIC_BACKGROUND_PRESETS.find((p) => p.id === presetId);
+    const prev = projectRef.current.dynamicBackground;
+    const nextConfig: DynamicBackgroundConfig = {
+      enabled: true,
+      presetId,
+      speed: prev?.speed ?? presetMeta?.defaultSpeed ?? 2.0,
+      direction: prev?.direction ?? 1,
+      opacity: prev?.opacity ?? 1,
+      motionBlurLines: prev?.motionBlurLines ?? true,
+    };
+    commitProjectChange({
+      ...projectRef.current,
+      dynamicBackground: nextConfig,
+      updatedAt: Date.now(),
+    });
+    showToastMsg(`Fondo en vivo "${presetMeta?.name || presetId}" activado`);
+  };
+
+  const handleUpdateDynamicBackground = (updates: Partial<DynamicBackgroundConfig>) => {
+    const latest = projectRef.current;
+    if (!latest.dynamicBackground) return;
+    const nextConfig: DynamicBackgroundConfig = {
+      ...latest.dynamicBackground,
+      ...updates,
+    };
+    const updatedProj: Project = {
+      ...latest,
+      dynamicBackground: nextConfig,
+      updatedAt: Date.now(),
+    };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
+  };
+
+  const handleApplyCustomDynamicBackground = (
+    item: MaterialItem,
+    overrides?: { speed?: number; motionBlurLines?: boolean }
+  ) => {
+    if (!item.customDynamicBackground) return;
+    const prev = projectRef.current.dynamicBackground;
+    const nextConfig: DynamicBackgroundConfig = {
+      enabled: true,
+      presetId: 'custom-image',
+      speed: overrides?.speed ?? prev?.speed ?? 2.0,
+      direction: prev?.direction ?? 1,
+      opacity: prev?.opacity ?? 1,
+      motionBlurLines: overrides?.motionBlurLines ?? prev?.motionBlurLines ?? true,
+      materialId: item.id,
+      customName: item.name,
+      customMeta: { ...item.customDynamicBackground },
+    };
+    commitProjectChange({
+      ...projectRef.current,
+      dynamicBackground: nextConfig,
+      updatedAt: Date.now(),
+    });
+    showToastMsg(`Fondo en vivo "${item.name}" activado`);
+  };
+
+  const handleSaveCustomDynamicBackgroundMaterial = (
+    item: MaterialItem,
+    speed: number,
+    motionBlurLines: boolean
+  ) => {
+    setMaterials((prev) => [item, ...prev]);
+    handleApplyCustomDynamicBackground(item, { speed, motionBlurLines });
+  };
+
+  const handleClearDynamicBackground = () => {
+    commitProjectChange({
+      ...projectRef.current,
+      dynamicBackground: null,
+      updatedAt: Date.now(),
+    });
+    showToastMsg('Fondo dinámico desactivado');
+  };
+
   const handleInsertMaterial = (item: MaterialItem) => {
+    if (item.dynamicBackgroundId) {
+      handleApplyDynamicBackground(item.dynamicBackgroundId);
+      return;
+    }
+    if (item.customDynamicBackground) {
+      handleApplyCustomDynamicBackground(item);
+      return;
+    }
     const id = `mat-el-${Date.now()}`;
     const maxDim = Math.min(project.width, project.height) * 0.45;
     const fitScale =
@@ -4672,6 +4794,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const handleReplaceMaterial = (item: MaterialItem, allFrames: boolean = false) => {
+    if (item.dynamicBackgroundId) {
+      handleApplyDynamicBackground(item.dynamicBackgroundId);
+      return;
+    }
+    if (item.customDynamicBackground) {
+      handleApplyCustomDynamicBackground(item);
+      return;
+    }
     const targetLayerId = activeLayerId || project.layers[0]?.id;
     if (!targetLayerId) {
       handleInsertMaterial(item);
@@ -20713,6 +20843,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onInsertMaterial={handleInsertMaterial}
         onReplaceMaterial={handleReplaceMaterial}
         onDeleteMaterial={handleDeleteMaterial}
+        onApplyDynamicBackground={handleApplyDynamicBackground}
+        onApplyCustomDynamicBackground={handleApplyCustomDynamicBackground}
+        onSaveCustomDynamicBackgroundMaterial={handleSaveCustomDynamicBackgroundMaterial}
+        onUpdateDynamicBackground={handleUpdateDynamicBackground}
+        onClearDynamicBackground={handleClearDynamicBackground}
       />
 
       {/* GEAR SETTINGS MODAL */}
@@ -21082,7 +21217,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               {/* Category Filter Tabs */}
               <div className="px-5 pt-2 pb-1 shrink-0">
                 <div className="flex gap-1.5 overflow-x-auto pb-1">
-                  {(['Todos', 'Bocas', 'Ojos', 'Caras', 'Cuerpos', 'Otros'] as const).map((cat) => (
+                  {(['Todos', 'Bocas', 'Ojos', 'Caras', 'Cuerpos', 'Fondos Dinámicos', 'Otros'] as const).map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -21107,42 +21242,64 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                    {filteredMaterials.map((item) => (
-                      <div
-                        key={item.id}
-                        onClick={() => handleReplaceMaterial(item, false)}
-                        className="bg-neutral-950 border border-neutral-800 hover:border-neutral-500 rounded-xl p-2 flex flex-col gap-1.5 cursor-pointer transition-all group relative studio-card-hover"
-                        title={`Tocar para sustituir "${item.name}" en F${currentFrameIndex + 1}`}
-                      >
-                        <div className="aspect-square rounded-lg bg-white border border-neutral-700/60 flex items-center justify-center p-1.5 overflow-hidden shadow-inner relative">
-                          <img
-                            src={item.dataUrl}
-                            alt={item.name}
-                            className="max-w-full max-h-full object-contain pointer-events-none"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-semibold text-white truncate text-center">
-                            {item.name}
-                          </div>
-                          <div className="text-[9px] text-neutral-400 text-center truncate">
-                            {item.category}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleReplaceMaterial(item, true);
-                          }}
-                          className="w-full mt-0.5 py-0.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/60 text-[9px] text-neutral-300 hover:text-white flex items-center justify-center gap-1"
-                          title="Sustituir en todos los fotogramas"
+                    {filteredMaterials.map((item) => {
+                      const isDyn = Boolean(item.dynamicBackgroundId || item.customDynamicBackground);
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => handleReplaceMaterial(item, false)}
+                          className="bg-neutral-950 border border-neutral-800 hover:border-neutral-500 rounded-xl p-2 flex flex-col gap-1.5 cursor-pointer transition-all group relative studio-card-hover"
+                          title={
+                            isDyn
+                              ? `Tocar para activar "${item.name}" en vivo`
+                              : `Tocar para sustituir "${item.name}" en F${currentFrameIndex + 1}`
+                          }
                         >
-                          <RefreshCw className="w-2.5 h-2.5 text-emerald-400" />
-                          <span>Todos</span>
-                        </button>
-                      </div>
-                    ))}
+                          <div
+                            className={`aspect-square rounded-lg border flex items-center justify-center overflow-hidden shadow-inner relative ${
+                              isDyn
+                                ? 'bg-neutral-900 border-neutral-700 p-0'
+                                : 'bg-white border-neutral-700/60 p-1.5'
+                            }`}
+                          >
+                            <img
+                              src={item.dataUrl}
+                              alt={item.name}
+                              className={`pointer-events-none ${
+                                isDyn ? 'w-full h-full object-cover' : 'max-w-full max-h-full object-contain'
+                              }`}
+                            />
+                            {isDyn && (
+                              <span className="absolute top-1 left-1 text-[8px] px-1 py-0.5 rounded bg-neutral-950/80 text-sky-300 font-bold border border-sky-400/40">
+                                EN VIVO
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold text-white truncate text-center">
+                              {item.name}
+                            </div>
+                            <div className="text-[9px] text-neutral-400 text-center truncate">
+                              {isDyn ? 'Bucle rápido' : item.category}
+                            </div>
+                          </div>
+                          {!isDyn && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleReplaceMaterial(item, true);
+                              }}
+                              className="w-full mt-0.5 py-0.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/60 text-[9px] text-neutral-300 hover:text-white flex items-center justify-center gap-1"
+                              title="Sustituir en todos los fotogramas"
+                            >
+                              <RefreshCw className="w-2.5 h-2.5 text-emerald-400" />
+                              <span>Todos</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
