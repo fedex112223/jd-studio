@@ -28,7 +28,10 @@ import {
   DeviceStorageDiagnostics,
   exportProjectToDeviceDocuments,
   getDeviceStorageDiagnostics,
+  loadMaterialsFromDevice,
+  saveMaterialsToDevice,
 } from '../utils/deviceStorage';
+import { parseAndImportJdFile } from '../utils/jdImporter';
 import {
   apiUrl,
   getApiBaseUrl,
@@ -262,25 +265,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
-  const handleImportJsonFile = (file: File) => {
+  const handleImportJdOrJsonFile = (file: File) => {
     setImportError('');
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       try {
-        const parsed = JSON.parse(String(ev.target?.result || '{}'));
-        if (
-          !parsed ||
-          typeof parsed.width !== 'number' ||
-          typeof parsed.height !== 'number' ||
-          !Array.isArray(parsed.layers) ||
-          !Array.isArray(parsed.frames)
-        ) {
-          setImportError('Archivo .json inválido para proyecto JD studio.');
-          return;
+        const textContent = String(ev.target?.result || '{}');
+        const existingMats = (await loadMaterialsFromDevice()) || [];
+        const result = parseAndImportJdFile(textContent, existingMats);
+
+        if (result.importedMaterials.length > 0) {
+          const mergedMats = [...existingMats];
+          for (const im of result.importedMaterials) {
+            if (!mergedMats.some((m) => m.id === im.id || m.dataUrl === im.dataUrl)) {
+              mergedMats.unshift(im);
+            }
+          }
+          await saveMaterialsToDevice(mergedMats);
         }
-        onImportProject(parsed as Project);
-      } catch {
-        setImportError('No se pudo leer el archivo JSON.');
+
+        onImportProject(result.project);
+        setStorageFeedback(result.summaryMessage);
+        window.setTimeout(() => setStorageFeedback(''), 6000);
+      } catch (err: any) {
+        setImportError(err?.message || 'No se pudo leer el archivo .jd / .json.');
       }
     };
     reader.readAsText(file);
@@ -464,17 +472,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <label
             className="h-10 sm:h-11 px-3 sm:px-3.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shrink-0 studio-interactive"
-            title="Importar respaldo de proyecto (.json)"
+            title="Importar proyecto .jd o respaldo .json"
           >
             <Upload className="w-4 h-4 text-neutral-300 icon-anim-home" />
-            <span className="hidden sm:inline">Importar .json</span>
+            <span className="hidden sm:inline">Importar .jd / .json</span>
             <input
               type="file"
-              accept=".json,application/json"
+              accept=".jd,.json,application/json"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) handleImportJsonFile(file);
+                if (file) handleImportJdOrJsonFile(file);
                 e.target.value = '';
               }}
             />

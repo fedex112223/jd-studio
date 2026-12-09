@@ -85,6 +85,7 @@ import {
   loadMaterialsFromDevice,
   saveMaterialsToDevice,
 } from '../utils/deviceStorage';
+import { parseAndImportJdFile } from '../utils/jdImporter';
 import {
   bakeGradientSession,
   bakeLiquifySession,
@@ -4446,25 +4447,40 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const handleImportProjectJson = (file: File) => {
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       try {
-        const parsed = JSON.parse(String(ev.target?.result || ''));
-        if (!parsed || !Array.isArray(parsed.layers) || !Array.isArray(parsed.frames)) {
-          showToastMsg('Archivo .json de proyecto no válido');
-          return;
+        const textContent = String(ev.target?.result || '');
+        const existingMats = (await loadMaterialsFromDevice()) || [];
+        const result = parseAndImportJdFile(textContent, existingMats);
+
+        if (result.importedMaterials.length > 0) {
+          const mergedMats = [...existingMats];
+          for (const im of result.importedMaterials) {
+            if (!mergedMats.some((m) => m.id === im.id || m.dataUrl === im.dataUrl)) {
+              mergedMats.unshift(im);
+            }
+          }
+          await saveMaterialsToDevice(mergedMats);
+          setMaterials(mergedMats);
         }
+
+        if (result.importedBrushes.length > 0 && result.project.customBrushes) {
+          setCustomBrushes(result.project.customBrushes);
+        }
+
         const imported: Project = {
-          ...parsed,
+          ...result.project,
           id: projectRef.current.id,
           updatedAt: Date.now(),
         };
+
         commitProjectChange(imported, {
           frameIndex: 0,
           activeLayerId: imported.layers[imported.layers.length - 1]?.id || imported.layers[0]?.id || 'layer-1',
         });
-        showToastMsg('Proyecto .json restaurado');
-      } catch {
-        showToastMsg('Error al leer archivo .json');
+        showToastMsg(result.summaryMessage);
+      } catch (err: any) {
+        showToastMsg(err?.message || 'Error al leer archivo .jd / .json');
       }
     };
     reader.readAsText(file);
