@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  Cloud,
   Eye,
   EyeOff,
   Film,
   FolderLock,
   KeyRound,
   Lock,
+  LogIn,
   Pencil,
   ShieldCheck,
   Trash2,
@@ -26,6 +28,10 @@ import {
   deletePrivateVault,
   unlockPrivateVault,
 } from '../utils/privateVaultApi';
+import {
+  signInWithGoogle,
+  useFirebaseAuthState,
+} from '../utils/firebaseClient';
 
 interface CreatePrivateVaultModalProps {
   open: boolean;
@@ -69,6 +75,8 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
   const [importedJsonProject, setImportedJsonProject] = useState<Project | null>(null);
   const [openImmediately, setOpenImmediately] = useState(true);
 
+  const { user: firebaseUser } = useFirebaseAuthState();
+  const [authLoading, setAuthLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -126,6 +134,21 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleConnectGoogle = async () => {
+    setError('');
+    setAuthLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (!code.includes('popup-closed-by-user') && !code.includes('cancelled-popup-request')) {
+        setError(err?.message || 'No se pudo conectar la cuenta de Google.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -202,6 +225,14 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
 
     setSubmitting(true);
     try {
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        try {
+          await signInWithGoogle();
+        } catch {
+          // If popup cancelled or blocked, createPrivateVault still tries backend server or reports clear error
+        }
+      }
+
       const { session } = await createPrivateVault({
         publicName: cleanName,
         ownerAlias,
@@ -263,6 +294,34 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
           {error && (
             <div className="bg-rose-950/70 border border-rose-500/50 text-rose-200 rounded-xl px-3.5 py-2.5 text-xs">
               {error}
+            </div>
+          )}
+
+          {/* Cloud Publishing Status */}
+          {firebaseUser && firebaseUser.emailVerified ? (
+            <div className="bg-emerald-950/45 border border-emerald-500/35 rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-emerald-200">
+              <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">
+                Nube conectada ({firebaseUser.displayName || firebaseUser.email}) · Buscable por tus amigos en cualquier dispositivo
+              </span>
+            </div>
+          ) : (
+            <div className="bg-sky-950/45 border border-sky-500/35 rounded-2xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs text-sky-100">
+              <div className="flex items-start gap-2 min-w-0">
+                <Cloud className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                <span className="leading-snug">
+                  Conecta tu cuenta Google para publicar en la nube compartida y que tus amigos lo encuentren al buscarlo.
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={handleConnectGoogle}
+                className="px-3 py-1.5 bg-sky-400 hover:bg-sky-300 disabled:opacity-60 text-neutral-950 font-bold rounded-xl text-[11px] flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {authLoading ? 'Conectando...' : 'Conectar Google'}
+              </button>
             </div>
           )}
 
@@ -630,9 +689,11 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
   onUnlocked,
   onDeleted,
 }) => {
+  const { user: firebaseUser } = useFirebaseAuthState();
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -646,6 +707,9 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
   if (!vault || typeof document === 'undefined') return null;
 
   const isDelete = mode === 'delete';
+  const isCloudOwnedByOther = Boolean(
+    isDelete && vault.ownerUid && firebaseUser?.uid !== vault.ownerUid
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -742,7 +806,7 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
             </div>
             <span className="px-2 py-1 rounded-lg bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300 shrink-0 flex items-center gap-1">
               <Lock className="w-3 h-3 text-emerald-400" />
-              Cifrado
+              {vault.source === 'cloud' ? 'Nube' : vault.source === 'server' ? 'Servidor' : 'Cifrado'}
             </span>
           </div>
 
@@ -753,9 +817,37 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
           )}
 
           {isDelete ? (
-            <div className="bg-rose-950/35 border border-rose-500/35 rounded-2xl p-3.5 text-xs text-neutral-200 leading-relaxed">
-              ¿Seguro que deseas eliminar permanentemente este proyecto remoto cifrado? No requiere contraseña para borrarlo, pero esta acción no se puede deshacer.
-            </div>
+            isCloudOwnedByOther ? (
+              <div className="bg-amber-950/45 border border-amber-500/40 rounded-2xl p-3.5 text-xs text-amber-100 space-y-2.5">
+                <p className="leading-relaxed">
+                  Este proyecto fue publicado en la nube por su dueño. Inicia sesión con la cuenta Google del creador para poder eliminarlo.
+                </p>
+                {!firebaseUser && (
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={async () => {
+                      setAuthLoading(true);
+                      try {
+                        await signInWithGoogle();
+                      } catch (err: any) {
+                        setError(err?.message || 'No se pudo iniciar sesión con Google.');
+                      } finally {
+                        setAuthLoading(false);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 font-bold text-[11px] inline-flex items-center gap-1.5"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    {authLoading ? 'Conectando...' : 'Conectar cuenta Google'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="bg-rose-950/35 border border-rose-500/35 rounded-2xl p-3.5 text-xs text-neutral-200 leading-relaxed">
+                ¿Seguro que deseas eliminar permanentemente este proyecto remoto cifrado? Esta acción no se puede deshacer.
+              </div>
+            )
           ) : (
             <div>
               <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
@@ -786,12 +878,12 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || isCloudOwnedByOther}
             className={`w-full py-3 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 min-h-[46px] transition-all ${
               isDelete
                 ? 'bg-rose-600 hover:bg-rose-500 text-white'
                 : 'bg-neutral-200 hover:bg-white text-neutral-950'
-            } disabled:opacity-60`}
+            } disabled:opacity-50`}
           >
             {isDelete ? <Trash2 className="w-4 h-4" /> : <Check className="w-4 h-4" />}
             {loading

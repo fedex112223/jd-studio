@@ -1093,6 +1093,7 @@ export interface PrivateProjectPublicSummary {
   id: string;
   publicName: string;
   ownerAlias?: string;
+  ownerUid?: string;
   mode: ProjectMode;
   width: number;
   height: number;
@@ -1102,6 +1103,13 @@ export interface PrivateProjectPublicSummary {
   authSalt: string;
   createdAt: number;
   updatedAt: number;
+  chunkCount?: number;
+  algorithm?: 'AES-GCM';
+  kdf?: 'PBKDF2-SHA256';
+  iterations?: number;
+  saltBase64?: string;
+  ivBase64?: string;
+  source?: 'cloud' | 'server' | 'local';
 }
 
 export interface PrivateProjectVaultRecord extends PrivateProjectPublicSummary {

@@ -20,7 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '60mb' }));
 
 app.use('/api', (req, res, next) => {
   const origin = req.headers.origin;
@@ -1101,10 +1101,21 @@ async function writeVaultRecord(vault: StoredServerVault): Promise<void> {
   await fs.rename(tmpPath, filePath);
 }
 
+function normalizeSearchableText(value: string): string {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 app.get('/api/private-vaults', async (req, res) => {
   try {
     await ensureVaultStorageDir();
-    const q = typeof req.query?.q === 'string' ? req.query.q.trim().toLowerCase().slice(0, 100) : '';
+    const rawQ = typeof req.query?.q === 'string' ? req.query.q : '';
+    const q = normalizeSearchableText(rawQ).slice(0, 100);
+    const queryWords = q ? q.split(' ').filter(Boolean) : [];
     const entries = await fs.readdir(VAULT_STORAGE_DIR);
     const summaries = [];
 
@@ -1114,10 +1125,12 @@ app.get('/api/private-vaults', async (req, res) => {
       const record = await readVaultRecord(id);
       if (!record) continue;
 
-      if (q) {
-        const hayName = (record.publicName || '').toLowerCase();
-        const hayOwner = (record.ownerAlias || '').toLowerCase();
-        if (!hayName.includes(q) && !hayOwner.includes(q)) {
+      if (queryWords.length > 0) {
+        const haystack = normalizeSearchableText(
+          `${record.publicName || ''} ${record.ownerAlias || ''} ${record.id || ''}`
+        );
+        const matchesAll = queryWords.every((word) => haystack.includes(word));
+        if (!matchesAll) {
           continue;
         }
       }

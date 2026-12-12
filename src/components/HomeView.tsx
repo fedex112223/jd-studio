@@ -4,7 +4,8 @@ import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
   ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
   FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, RefreshCw,
-  Folder, FolderPlus, FolderInput, FolderOpen, ArrowLeft, ChevronRight, Edit3
+  Folder, FolderPlus, FolderInput, FolderOpen, ArrowLeft, ChevronRight, Edit3,
+  Cloud, LogIn, LogOut, UploadCloud
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import {
@@ -23,7 +24,12 @@ import {
   UnlockPrivateVaultModal,
 } from './PrivateVaultModals';
 import { LegalInfoFullscreenModal } from './LegalInfoFullscreenModal';
-import { searchPrivateVaults } from '../utils/privateVaultApi';
+import { searchPrivateVaults, syncLocalVaultToCloud } from '../utils/privateVaultApi';
+import {
+  signInWithGoogle,
+  signOutFirebase,
+  useFirebaseAuthState,
+} from '../utils/firebaseClient';
 import {
   DeviceStorageDiagnostics,
   exportProjectToDeviceDocuments,
@@ -112,6 +118,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
 
   // Private encrypted project folders state
+  const { user: firebaseUser } = useFirebaseAuthState();
+  const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
+  const [syncingVaultId, setSyncingVaultId] = useState<string | null>(null);
+  const [privateVaultBannerError, setPrivateVaultBannerError] = useState('');
   const [privateSearchQuery, setPrivateSearchQuery] = useState('');
   const [privateVaults, setPrivateVaults] = useState<PrivateProjectPublicSummary[]>([]);
   const [privateSearchLoading, setPrivateSearchLoading] = useState(false);
@@ -209,10 +219,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   };
 
-  const refreshPrivateVaults = async (queryText: string = privateSearchQuery) => {
+  const refreshPrivateVaults = async (
+    queryText: string = privateSearchQuery,
+    forceRefresh: boolean = false
+  ) => {
     setPrivateSearchLoading(true);
     try {
-      const results = await searchPrivateVaults(queryText);
+      const results = await searchPrivateVaults(queryText, forceRefresh);
       setPrivateVaults(results);
     } finally {
       setPrivateSearchLoading(false);
@@ -224,7 +237,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const timer = window.setTimeout(async () => {
       setPrivateSearchLoading(true);
       try {
-        const results = await searchPrivateVaults(privateSearchQuery);
+        const results = await searchPrivateVaults(privateSearchQuery, false);
         if (active) setPrivateVaults(results);
       } finally {
         if (active) setPrivateSearchLoading(false);
@@ -234,7 +247,50 @@ export const HomeView: React.FC<HomeViewProps> = ({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [privateSearchQuery]);
+  }, [privateSearchQuery, firebaseUser?.uid]);
+
+  const handleToggleGoogleCloud = async () => {
+    setPrivateVaultBannerError('');
+    setCloudAuthBusy(true);
+    try {
+      if (firebaseUser) {
+        await signOutFirebase();
+      } else {
+        await signInWithGoogle();
+      }
+      await refreshPrivateVaults(privateSearchQuery, true);
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (!code.includes('popup-closed-by-user') && !code.includes('cancelled-popup-request')) {
+        setPrivateVaultBannerError(
+          err?.message || 'No se pudo cambiar la sesión de Google en la nube.'
+        );
+      }
+    } finally {
+      setCloudAuthBusy(false);
+    }
+  };
+
+  const handleSyncVaultToCloud = async (vault: PrivateProjectPublicSummary) => {
+    setPrivateVaultBannerError('');
+    setSyncingVaultId(vault.id);
+    try {
+      if (!firebaseUser || !firebaseUser.emailVerified) {
+        await signInWithGoogle();
+      }
+      await syncLocalVaultToCloud(vault);
+      await refreshPrivateVaults(privateSearchQuery, true);
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      if (!code.includes('popup-closed-by-user') && !code.includes('cancelled-popup-request')) {
+        setPrivateVaultBannerError(
+          err?.message || 'No se pudo subir este proyecto a la nube compartida.'
+        );
+      }
+    } finally {
+      setSyncingVaultId(null);
+    }
+  };
 
   // Canvas creator form state
   const [selectedPresetId, setSelectedPresetId] = useState<string>('mobile-vertical');
@@ -1103,47 +1159,100 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 Proyectos Remotos Cifrados
               </h2>
               <p className="text-xs text-neutral-400">
-                Busca cualquier proyecto remoto cifrado por su nombre público e ingresa la contraseña de su dueño para descifrar su animación 2D o dibujo
+                Busca cualquier proyecto remoto cifrado de la nube por su nombre público o dueño e ingresa su contraseña para abrirlo
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {firebaseUser && firebaseUser.emailVerified ? (
+                <button
+                  type="button"
+                  disabled={cloudAuthBusy}
+                  onClick={handleToggleGoogleCloud}
+                  className="px-3 py-2 bg-neutral-900 hover:bg-neutral-800 border border-emerald-500/35 text-emerald-200 text-xs font-semibold rounded-xl flex items-center gap-1.5 min-h-[42px] studio-interactive"
+                  title="Cerrar sesión de la nube compartida"
+                >
+                  <Cloud className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="max-w-[140px] truncate">
+                    {firebaseUser.displayName || firebaseUser.email}
+                  </span>
+                  <LogOut className="w-3.5 h-3.5 text-neutral-400 ml-0.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={cloudAuthBusy}
+                  onClick={handleToggleGoogleCloud}
+                  className="px-3 py-2 bg-neutral-900 hover:bg-neutral-800 border border-sky-500/40 text-sky-200 text-xs font-semibold rounded-xl flex items-center gap-1.5 min-h-[42px] studio-interactive"
+                  title="Conectar cuenta Google para publicar proyectos en la nube buscable"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{cloudAuthBusy ? 'Conectando...' : 'Conectar Google'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatePrivateSourceId(null);
+                  setCreatePrivateOpen(true);
+                }}
+                className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[42px] studio-interactive"
+              >
+                <Plus className="w-4 h-4" />
+                Crear Proyecto Remoto Cifrado
+              </button>
+            </div>
+          </div>
+
+          {privateVaultBannerError && (
+            <div className="bg-rose-950/70 border border-rose-500/45 text-rose-200 rounded-2xl px-4 py-2.5 text-xs flex items-center justify-between gap-3">
+              <span>{privateVaultBannerError}</span>
+              <button
+                type="button"
+                onClick={() => setPrivateVaultBannerError('')}
+                className="p-1 rounded-lg hover:bg-white/10 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Search Public Name Input + Manual Cloud Refresh */}
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={privateSearchQuery}
+                onChange={(e) => setPrivateSearchQuery(e.target.value)}
+                placeholder="Buscar proyecto remoto cifrado por nombre público o dueño..."
+                className="w-full bg-neutral-900 border border-neutral-800 focus:border-emerald-400 rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-colors"
+              />
+              {privateSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setPrivateSearchQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-400 hover:text-white"
+                  title="Limpiar búsqueda"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
             <button
               type="button"
-              onClick={() => {
-                setCreatePrivateSourceId(null);
-                setCreatePrivateOpen(true);
-              }}
-              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[42px] studio-interactive"
+              onClick={() => void refreshPrivateVaults(privateSearchQuery, true)}
+              disabled={privateSearchLoading}
+              className="px-3.5 py-3 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 rounded-2xl flex items-center gap-1.5 text-xs font-semibold shrink-0 studio-interactive disabled:opacity-60"
+              title="Actualizar proyectos remotos desde la nube"
             >
-              <Plus className="w-4 h-4" />
-              Crear Proyecto Remoto Cifrado
+              <RefreshCw className={`w-4 h-4 text-emerald-400 ${privateSearchLoading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Actualizar</span>
             </button>
-          </div>
-
-          {/* Search Public Name Input */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-neutral-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={privateSearchQuery}
-              onChange={(e) => setPrivateSearchQuery(e.target.value)}
-              placeholder="Buscar proyecto remoto cifrado por nombre público o dueño..."
-              className="w-full bg-neutral-900 border border-neutral-800 focus:border-emerald-400 rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-colors"
-            />
-            {privateSearchQuery && (
-              <button
-                type="button"
-                onClick={() => setPrivateSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-neutral-400 hover:text-white"
-                title="Limpiar búsqueda"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
           </div>
 
           {privateSearchLoading && privateVaults.length === 0 ? (
             <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-6 text-center text-xs text-neutral-400">
-              Buscando proyectos remotos cifrados...
+              Buscando proyectos remotos cifrados en la nube...
             </div>
           ) : privateVaults.length === 0 ? (
             <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-7 text-center space-y-2">
@@ -1156,77 +1265,112 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   : 'Aún no hay proyectos remotos cifrados'}
               </p>
               <p className="text-xs text-neutral-400 max-w-md mx-auto">
-                Crea un proyecto remoto cifrado con nombre público y contraseña para guardar animaciones 2D o dibujos completamente cifrados.
+                Crea un proyecto remoto cifrado con nombre público y contraseña para compartirlo de forma cifrada con tus amigos.
               </p>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {privateVaults.map((vault) => (
-                <div
-                  key={vault.id}
-                  className="bg-neutral-900 border border-neutral-800 hover:border-emerald-500/45 rounded-2xl overflow-hidden flex flex-col studio-card-hover"
-                >
-                  {/* Encrypted Vault Cover (never leaks secret artwork thumbnail) */}
-                  <button
-                    type="button"
-                    onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                    className="relative bg-neutral-950 h-36 w-full flex flex-col items-center justify-center gap-2 p-4 overflow-hidden group cursor-pointer"
-                  >
-                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center group-hover:scale-105 transition-transform">
-                      <Lock className="w-6 h-6" />
-                    </div>
-                    <span className="text-[11px] font-semibold text-neutral-300 flex items-center gap-1.5">
-                      <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-                      Contenido cifrado · Toca para acceder
-                    </span>
-                    <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300">
-                      {vault.mode === 'drawing' ? 'Dibujo' : 'Animación 2D'}
-                    </span>
-                  </button>
+              {privateVaults.map((vault) => {
+                const canDelete = !vault.ownerUid || vault.ownerUid === firebaseUser?.uid;
+                const sourceLabel =
+                  vault.source === 'cloud'
+                    ? 'Nube compartida'
+                    : vault.source === 'server'
+                    ? 'Servidor'
+                    : 'Solo local';
+                const sourceBadgeClass =
+                  vault.source === 'cloud'
+                    ? 'bg-emerald-950/90 border-emerald-500/40 text-emerald-300'
+                    : vault.source === 'server'
+                    ? 'bg-sky-950/90 border-sky-500/40 text-sky-300'
+                    : 'bg-amber-950/90 border-amber-500/40 text-amber-300';
 
-                  <div className="p-4 flex items-center justify-between gap-2 border-t border-neutral-800">
+                return (
+                  <div
+                    key={vault.id}
+                    className="bg-neutral-900 border border-neutral-800 hover:border-emerald-500/45 rounded-2xl overflow-hidden flex flex-col studio-card-hover"
+                  >
+                    {/* Encrypted Vault Cover (never leaks secret artwork thumbnail) */}
                     <button
                       type="button"
                       onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                      className="text-left flex-1 min-w-0"
+                      className="relative bg-neutral-950 h-36 w-full flex flex-col items-center justify-center gap-2 p-4 overflow-hidden group cursor-pointer"
                     >
-                      <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
-                        <span className="truncate">{vault.publicName}</span>
+                      <span
+                        className={`absolute top-3 left-3 px-2 py-0.5 rounded-md border text-[10px] font-semibold flex items-center gap-1 ${sourceBadgeClass}`}
+                      >
+                        <Cloud className="w-3 h-3" />
+                        {sourceLabel}
+                      </span>
+                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center group-hover:scale-105 transition-transform">
+                        <Lock className="w-6 h-6" />
                       </div>
-                      <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
-                        {vault.mode === 'drawing'
-                          ? `${vault.width}×${vault.height} · ${vault.layerCount} capas`
-                          : `${vault.width}×${vault.height} · ${vault.frameCount} fot. · ${vault.fps} FPS`}
-                      </div>
-                      {vault.ownerAlias && (
-                        <div className="text-[11px] text-emerald-300/80 mt-0.5 truncate">
-                          Dueño: {vault.ownerAlias}
-                        </div>
-                      )}
+                      <span className="text-[11px] font-semibold text-neutral-300 flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                        Contenido cifrado · Toca para acceder
+                      </span>
+                      <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300">
+                        {vault.mode === 'drawing' ? 'Dibujo' : 'Animación 2D'}
+                      </span>
                     </button>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="p-4 flex items-center justify-between gap-2 border-t border-neutral-800">
                       <button
                         type="button"
                         onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                        className="px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-neutral-950 border border-emerald-500/40 rounded-xl min-h-[40px] text-xs font-bold flex items-center gap-1.5 studio-interactive"
-                        title="Abrir con contraseña"
+                        className="text-left flex-1 min-w-0"
                       >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>Acceder</span>
+                        <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{vault.publicName}</span>
+                        </div>
+                        <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
+                          {vault.mode === 'drawing'
+                            ? `${vault.width}×${vault.height} · ${vault.layerCount} capas`
+                            : `${vault.width}×${vault.height} · ${vault.frameCount} fot. · ${vault.fps} FPS`}
+                        </div>
+                        {vault.ownerAlias && (
+                          <div className="text-[11px] text-emerald-300/80 mt-0.5 truncate">
+                            Dueño: {vault.ownerAlias}
+                          </div>
+                        )}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setUnlockModalState({ vault, mode: 'delete' })}
-                        className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
-                        title="Eliminar proyecto remoto cifrado"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {vault.source !== 'cloud' && (
+                          <button
+                            type="button"
+                            disabled={syncingVaultId === vault.id}
+                            onClick={() => void handleSyncVaultToCloud(vault)}
+                            className="p-2 bg-sky-500/15 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive disabled:opacity-50"
+                            title="Subir a la nube compartida para que tus amigos puedan buscarlo"
+                          >
+                            <UploadCloud className={`w-4 h-4 ${syncingVaultId === vault.id ? 'animate-pulse' : ''}`} />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                          className="px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-neutral-950 border border-emerald-500/40 rounded-xl min-h-[40px] text-xs font-bold flex items-center gap-1.5 studio-interactive"
+                          title="Abrir con contraseña"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Acceder</span>
+                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => setUnlockModalState({ vault, mode: 'delete' })}
+                            className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
+                            title="Eliminar proyecto remoto cifrado"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -2467,7 +2611,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           if (options.removeSourceProjectId) {
             onDeleteProject(options.removeSourceProjectId);
           }
-          refreshPrivateVaults(privateSearchQuery);
+          void refreshPrivateVaults(privateSearchQuery, true);
           if (options.openImmediately) {
             onOpenPrivateSession(session);
           }

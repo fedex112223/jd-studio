@@ -1,0 +1,240 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidChunkId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 8 && id.matches('^[0-9]+$');
+    }
+
+    function isValidPrivateVault(data, vaultId) {
+      return data.keys().hasAll([
+          'id',
+          'publicName',
+          'publicNameNormalized',
+          'ownerUid',
+          'isSearchable',
+          'mode',
+          'width',
+          'height',
+          'fps',
+          'frameCount',
+          'layerCount',
+          'authSalt',
+          'algorithm',
+          'kdf',
+          'iterations',
+          'saltBase64',
+          'ivBase64',
+          'chunkCount',
+          'searchTokens',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'publicName',
+          'publicNameNormalized',
+          'ownerAlias',
+          'ownerUid',
+          'isSearchable',
+          'mode',
+          'width',
+          'height',
+          'fps',
+          'frameCount',
+          'layerCount',
+          'authSalt',
+          'algorithm',
+          'kdf',
+          'iterations',
+          'saltBase64',
+          'ivBase64',
+          'chunkCount',
+          'searchTokens',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == vaultId
+        && isValidId(data.id)
+        && data.publicName is string
+        && data.publicName.size() >= 1
+        && data.publicName.size() <= 80
+        && data.publicNameNormalized is string
+        && data.publicNameNormalized.size() >= 1
+        && data.publicNameNormalized.size() <= 80
+        && (!('ownerAlias' in data) || (data.ownerAlias is string && data.ownerAlias.size() <= 50))
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1
+        && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.isSearchable is bool
+        && data.mode in ['animation', 'drawing']
+        && data.width is number
+        && data.width >= 128
+        && data.width <= 4096
+        && data.height is number
+        && data.height >= 128
+        && data.height <= 4096
+        && data.fps is number
+        && data.fps >= 1
+        && data.fps <= 60
+        && data.frameCount is number
+        && data.frameCount >= 1
+        && data.frameCount <= 5000
+        && data.layerCount is number
+        && data.layerCount >= 1
+        && data.layerCount <= 200
+        && data.authSalt is string
+        && data.authSalt.size() >= 8
+        && data.authSalt.size() <= 128
+        && data.algorithm == 'AES-GCM'
+        && data.kdf == 'PBKDF2-SHA256'
+        && data.iterations is number
+        && data.iterations >= 10000
+        && data.iterations <= 2000000
+        && data.saltBase64 is string
+        && data.saltBase64.size() >= 8
+        && data.saltBase64.size() <= 256
+        && data.ivBase64 is string
+        && data.ivBase64.size() >= 8
+        && data.ivBase64.size() <= 256
+        && data.chunkCount is number
+        && data.chunkCount >= 1
+        && data.chunkCount <= 50
+        && data.searchTokens is list
+        && data.searchTokens.size() >= 1
+        && data.searchTokens.size() <= 24
+        && data.searchTokens[0] is string
+        && data.searchTokens[0].size() >= 1
+        && data.searchTokens[0].size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVaultChunk(data, vaultId) {
+      return data.keys().hasAll(['vaultId', 'chunkIndex', 'ownerUid', 'data', 'createdAt'])
+        && data.keys().hasOnly(['vaultId', 'chunkIndex', 'ownerUid', 'data', 'createdAt'])
+        && data.vaultId is string
+        && data.vaultId == vaultId
+        && isValidId(data.vaultId)
+        && data.chunkIndex is number
+        && data.chunkIndex >= 0
+        && data.chunkIndex < 50
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.data is string
+        && data.data.size() >= 1
+        && data.data.size() <= 700000
+        && data.createdAt is timestamp;
+    }
+
+    match /private_vaults/{vaultId} {
+      allow get: if isValidId(vaultId)
+        && (existing().isSearchable == true || (isSignedIn() && existing().ownerUid == request.auth.uid));
+
+      allow list: if existing().isSearchable == true
+        || (isSignedIn() && existing().ownerUid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(vaultId)
+        && isValidPrivateVault(incoming(), vaultId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(vaultId)
+        && isValidPrivateVault(incoming(), vaultId)
+        && existing().ownerUid == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'publicName',
+          'publicNameNormalized',
+          'ownerAlias',
+          'isSearchable',
+          'mode',
+          'width',
+          'height',
+          'fps',
+          'frameCount',
+          'layerCount',
+          'saltBase64',
+          'ivBase64',
+          'chunkCount',
+          'searchTokens',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(vaultId)
+        && existing().ownerUid == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(vaultId)
+          && isValidChunkId(chunkId)
+          && (
+            get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+            || (isSignedIn() && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid)
+          );
+
+        allow list: if existing().vaultId == vaultId
+          && (
+            get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+            || (isSignedIn() && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid)
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidChunkId(chunkId)
+          && isValidVaultChunk(incoming(), vaultId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+          && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid;
+
+        allow update: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidChunkId(chunkId)
+          && isValidVaultChunk(incoming(), vaultId)
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+          && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+          && incoming().vaultId == existing().vaultId
+          && incoming().chunkIndex == existing().chunkIndex
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['data']);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidChunkId(chunkId)
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+          && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid;
+      }
+    }
+  }
+}

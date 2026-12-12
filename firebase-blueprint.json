@@ -1,0 +1,200 @@
+{
+  "entities": {
+    "PrivateVault": {
+      "title": "PrivateVault",
+      "description": "Searchable encrypted remote project directory entry. Stores public search metadata and AES-GCM header params; secret project artwork is encrypted client-side in chunks.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Vault document ID matching path variable.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "publicName": {
+          "type": "string",
+          "description": "Publicly searchable project name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "publicNameNormalized": {
+          "type": "string",
+          "description": "Lowercase accent-stripped name for search matching.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerAlias": {
+          "type": "string",
+          "description": "Optional public creator alias.",
+          "minLength": 0,
+          "maxLength": 50
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vault creator.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "isSearchable": {
+          "type": "boolean",
+          "description": "Whether this encrypted project appears in remote search results."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["animation", "drawing"],
+          "description": "Project mode (2D animation or drawing)."
+        },
+        "width": {
+          "type": "number",
+          "description": "Canvas width in pixels."
+        },
+        "height": {
+          "type": "number",
+          "description": "Canvas height in pixels."
+        },
+        "fps": {
+          "type": "number",
+          "description": "Animation frames per second."
+        },
+        "frameCount": {
+          "type": "number",
+          "description": "Total number of frames."
+        },
+        "layerCount": {
+          "type": "number",
+          "description": "Total number of layers."
+        },
+        "authSalt": {
+          "type": "string",
+          "description": "Public salt for client-side PBKDF2 key derivation.",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "algorithm": {
+          "type": "string",
+          "enum": ["AES-GCM"],
+          "description": "Symmetric cipher algorithm."
+        },
+        "kdf": {
+          "type": "string",
+          "enum": ["PBKDF2-SHA256"],
+          "description": "Key derivation function."
+        },
+        "iterations": {
+          "type": "number",
+          "description": "PBKDF2 iteration count."
+        },
+        "saltBase64": {
+          "type": "string",
+          "description": "AES-GCM encryption salt in Base64.",
+          "minLength": 8,
+          "maxLength": 256
+        },
+        "ivBase64": {
+          "type": "string",
+          "description": "AES-GCM initialization vector in Base64.",
+          "minLength": 8,
+          "maxLength": 256
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of encrypted ciphertext chunks in subcollection."
+        },
+        "searchTokens": {
+          "type": "array",
+          "description": "Bounded normalized search tokens for publicName and ownerAlias."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "publicName",
+        "publicNameNormalized",
+        "ownerUid",
+        "isSearchable",
+        "mode",
+        "width",
+        "height",
+        "fps",
+        "frameCount",
+        "layerCount",
+        "authSalt",
+        "algorithm",
+        "kdf",
+        "iterations",
+        "saltBase64",
+        "ivBase64",
+        "chunkCount",
+        "searchTokens",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateVaultChunk": {
+      "title": "PrivateVaultChunk",
+      "description": "Single chunk of AES-GCM-256 Base64 ciphertext stored safely under 1MB per Firestore document.",
+      "type": "object",
+      "properties": {
+        "vaultId": {
+          "type": "string",
+          "description": "Parent PrivateVault document ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based index of this ciphertext chunk."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the vault owner.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "data": {
+          "type": "string",
+          "description": "Slice of Base64 ciphertext.",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        }
+      },
+      "required": [
+        "vaultId",
+        "chunkIndex",
+        "ownerUid",
+        "data",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/private_vaults/{vaultId}": {
+      "schema": {
+        "$ref": "#/entities/PrivateVault"
+      },
+      "description": "Searchable encrypted remote project metadata directory."
+    },
+    "/private_vaults/{vaultId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/PrivateVaultChunk"
+      },
+      "description": "AES-GCM-256 encrypted payload chunks for a searchable remote project."
+    }
+  }
+}
