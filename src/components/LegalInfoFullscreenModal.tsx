@@ -167,10 +167,10 @@ export const LegalInfoFullscreenModal: React.FC<LegalInfoFullscreenModalProps> =
                 <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-5 space-y-2.5">
                   <div className="flex items-center gap-2 text-sm font-bold text-white">
                     <Lock className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>3. Carpetas Privadas Cifradas y Responsabilidad</span>
+                    <span>3. Proyectos Remotos Cifrados y Responsabilidad</span>
                   </div>
                   <p className="text-xs text-neutral-300 leading-relaxed">
-                    Las carpetas privadas utilizan cifrado definido por la contraseña del usuario. <strong className="text-white">Jonasdev enterprise</strong> no almacena contraseñas en texto plano, no tiene obligación de recuperar accesos olvidados y queda libre de toda responsabilidad legal sobre el contenido que cada usuario decida cifrar, nombrar públicamente o compartir.
+                    Los proyectos remotos cifrados utilizan cifrado definido por la contraseña del usuario. <strong className="text-white">Jonasdev enterprise</strong> no almacena contraseñas en texto plano, no tiene obligación de recuperar accesos olvidados y queda libre de toda responsabilidad legal sobre el contenido que cada usuario decida cifrar, nombrar públicamente o compartir.
                   </p>
                 </div>
 
@@ -218,7 +218,7 @@ export const LegalInfoFullscreenModal: React.FC<LegalInfoFullscreenModalProps> =
                 {[
                   {
                     title: 'Respeto y convivencia creativa',
-                    desc: 'Trata con respeto a otros animadores e ilustradores. No se tolera acoso, discriminación, amenazas, difamación ni spam en nombres públicos de carpetas privadas o canales de la comunidad.',
+                    desc: 'Trata con respeto a otros animadores e ilustradores. No se tolera acoso, discriminación, amenazas, difamación ni spam en nombres públicos de proyectos remotos cifrados o canales de la comunidad.',
                   },
                   {
                     title: 'Contenido legal y respeto a derechos de autor',
@@ -320,7 +320,7 @@ export const LegalInfoFullscreenModal: React.FC<LegalInfoFullscreenModalProps> =
                     <span>Capacidades del Motor</span>
                   </div>
                   <p className="text-xs text-neutral-300 leading-relaxed">
-                    Incluye modo Animación 2D configurable (FPS, DPI y papel cebolla), modo Solo Dibujo, sistema de capas con modos de fusión, carpetas organizadoras en Inicio, carpetas privadas cifradas con contraseña, referencias 3D articulables, trazador de trayectorias, efectos cinematográficos y exportación de proyectos.
+                    Incluye modo Animación 2D configurable (FPS, DPI y papel cebolla), modo Solo Dibujo, sistema de capas con modos de fusión, carpetas organizadoras en Inicio, proyectos remotos cifrados con contraseña, referencias 3D articulables, trazador de trayectorias, efectos cinematográficos y exportación de proyectos.
                   </p>
                 </div>
               </div>

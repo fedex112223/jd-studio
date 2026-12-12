@@ -195,7 +195,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setServerTestStatus({
         state: 'ok',
         message: data.aiConfigured
-          ? 'Conectado correctamente · Gyx Ai y Carpetas Privadas listos.'
+          ? 'Conectado correctamente · Gyx Ai y Proyectos Remotos Cifrados listos.'
           : 'Servidor conectado (falta GEMINI_API_KEY en el servidor para Gyx Ai).',
       });
     } catch (err: any) {
@@ -567,10 +567,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 setCreatePrivateOpen(true);
               }}
               className="w-full sm:w-auto flex-1 px-5 py-3.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-sm font-semibold rounded-2xl flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap studio-interactive"
-              title="Crear carpeta de proyecto privado cifrada con contraseña y nombre público buscable"
+              title="Crear proyecto remoto cifrado con contraseña y nombre público buscable"
             >
               <FolderLock className="w-4 h-4 text-emerald-300" />
-              Proyecto Privado
+              Proyecto Remoto Cifrado
             </button>
           </div>
         </section>
@@ -1002,7 +1002,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           setCreatePrivateOpen(true);
                         }}
                         className="p-2.5 bg-neutral-800 hover:bg-emerald-500/20 text-neutral-300 hover:text-emerald-300 rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
-                        title="Cifrar en carpeta privada con contraseña"
+                        title="Guardar como proyecto remoto cifrado con contraseña"
                       >
                         <Lock className="w-4 h-4" />
                       </button>
@@ -1044,10 +1044,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div>
               <h2 className="text-base md:text-lg font-semibold text-neutral-100 flex items-center gap-2">
                 <FolderLock className="w-5 h-5 text-emerald-400" />
-                Proyectos Privados (Cifrados con Contraseña)
+                Proyectos Remotos Cifrados
               </h2>
               <p className="text-xs text-neutral-400">
-                Busca cualquier carpeta por su nombre público e ingresa la contraseña de su dueño para descifrar su animación 2D o dibujo
+                Busca cualquier proyecto remoto cifrado por su nombre público e ingresa la contraseña de su dueño para descifrar su animación 2D o dibujo
               </p>
             </div>
             <button
@@ -1059,7 +1059,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[42px] studio-interactive"
             >
               <Plus className="w-4 h-4" />
-              Crear Carpeta Privada
+              Crear Proyecto Remoto Cifrado
             </button>
           </div>
 
@@ -1070,7 +1070,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               type="text"
               value={privateSearchQuery}
               onChange={(e) => setPrivateSearchQuery(e.target.value)}
-              placeholder="Buscar proyecto privado por nombre público o dueño..."
+              placeholder="Buscar proyecto remoto cifrado por nombre público o dueño..."
               className="w-full bg-neutral-900 border border-neutral-800 focus:border-emerald-400 rounded-2xl pl-11 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 outline-none transition-colors"
             />
             {privateSearchQuery && (
@@ -1087,7 +1087,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           {privateSearchLoading && privateVaults.length === 0 ? (
             <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-6 text-center text-xs text-neutral-400">
-              Buscando proyectos privados...
+              Buscando proyectos remotos cifrados...
             </div>
           ) : privateVaults.length === 0 ? (
             <div className="bg-neutral-900/70 border border-neutral-800 rounded-2xl p-7 text-center space-y-2">
@@ -1096,11 +1096,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
               <p className="text-sm font-medium text-neutral-200">
                 {privateSearchQuery.trim()
-                  ? `No se encontraron carpetas privadas con "${privateSearchQuery.trim()}"`
-                  : 'Aún no hay carpetas de proyectos privados'}
+                  ? `No se encontraron proyectos remotos cifrados con "${privateSearchQuery.trim()}"`
+                  : 'Aún no hay proyectos remotos cifrados'}
               </p>
               <p className="text-xs text-neutral-400 max-w-md mx-auto">
-                Crea una carpeta privada con nombre público y contraseña para guardar animaciones 2D o dibujos completamente cifrados.
+                Crea un proyecto remoto cifrado con nombre público y contraseña para guardar animaciones 2D o dibujos completamente cifrados.
               </p>
             </div>
           ) : (
@@ -1163,7 +1163,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         type="button"
                         onClick={() => setUnlockModalState({ vault, mode: 'delete' })}
                         className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
-                        title="Eliminar carpeta privada (requiere contraseña)"
+                        title="Eliminar proyecto remoto cifrado"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1950,7 +1950,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </h4>
                     </div>
                     <p className="text-[11px] text-neutral-400 leading-relaxed">
-                      Si compilas la app Android (.apk), escribe aquí la URL de tu servidor (por ejemplo Render) para que Gyx Ai y el buscador público de carpetas privadas funcionen dentro de la app instalada. Déjalo vacío en el navegador web.
+                      Si compilas la app Android (.apk), escribe aquí la URL de tu servidor (por ejemplo Render) para que Gyx Ai y el buscador público de proyectos remotos cifrados funcionen dentro de la app instalada. Déjalo vacío en el navegador web.
                     </p>
 
                     <div className="flex flex-col sm:flex-row gap-2">

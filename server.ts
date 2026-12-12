@@ -1094,7 +1094,7 @@ async function writeVaultRecord(vault: StoredServerVault): Promise<void> {
   await ensureVaultStorageDir();
   const filePath = resolveVaultFilePath(vault.id);
   if (!filePath) {
-    throw new Error('Identificador de carpeta privada inválido.');
+    throw new Error('Identificador de proyecto remoto cifrado inválido.');
   }
   const tmpPath = `${filePath}.tmp-${crypto.randomBytes(4).toString('hex')}`;
   await fs.writeFile(tmpPath, JSON.stringify(vault), 'utf8');
@@ -1128,7 +1128,7 @@ app.get('/api/private-vaults', async (req, res) => {
     res.json({ vaults: summaries });
   } catch (err) {
     console.error('Error listing private vaults:', err);
-    res.status(500).json({ error: 'No se pudo consultar la lista de proyectos privados.' });
+    res.status(500).json({ error: 'No se pudo consultar la lista de proyectos remotos cifrados.' });
   }
 });
 
@@ -1192,7 +1192,7 @@ app.post('/api/private-vaults', async (req, res) => {
     res.status(201).json({ summary: toPublicSummary(record) });
   } catch (err) {
     console.error('Error creating private vault:', err);
-    res.status(500).json({ error: 'No se pudo guardar la carpeta de proyecto privado.' });
+    res.status(500).json({ error: 'No se pudo guardar el proyecto remoto cifrado.' });
   }
 });
 
@@ -1212,7 +1212,7 @@ app.post('/api/private-vaults/:id/unlock', async (req, res) => {
 
     const record = await readVaultRecord(vaultId);
     if (!record) {
-      return res.status(404).json({ error: 'Carpeta de proyecto privado no encontrada.' });
+      return res.status(404).json({ error: 'Proyecto remoto cifrado no encontrado.' });
     }
 
     const authProof = extractBearerAuthProof(req);
@@ -1224,7 +1224,7 @@ app.post('/api/private-vaults/:id/unlock', async (req, res) => {
     if (!valid) {
       recordUnlockFailure(req, vaultId);
       return res.status(401).json({
-        error: 'Contraseña incorrecta. Acceso denegado al proyecto privado.',
+        error: 'Contraseña incorrecta. Acceso denegado al proyecto remoto cifrado.',
       });
     }
 
@@ -1235,7 +1235,7 @@ app.post('/api/private-vaults/:id/unlock', async (req, res) => {
     });
   } catch (err) {
     console.error('Error unlocking private vault:', err);
-    res.status(500).json({ error: 'Error al verificar el acceso a la carpeta privada.' });
+    res.status(500).json({ error: 'Error al verificar el acceso al proyecto remoto cifrado.' });
   }
 });
 
@@ -1248,7 +1248,7 @@ app.put('/api/private-vaults/:id', async (req, res) => {
 
     const record = await readVaultRecord(vaultId);
     if (!record) {
-      return res.status(404).json({ error: 'Carpeta de proyecto privado no encontrada.' });
+      return res.status(404).json({ error: 'Proyecto remoto cifrado no encontrado.' });
     }
 
     const authProof = extractBearerAuthProof(req);
@@ -1259,7 +1259,7 @@ app.put('/api/private-vaults/:id', async (req, res) => {
     );
     if (!valid) {
       return res.status(401).json({
-        error: 'No autorizado para modificar esta carpeta de proyecto privado.',
+        error: 'No autorizado para modificar este proyecto remoto cifrado.',
       });
     }
 
@@ -1304,7 +1304,7 @@ app.put('/api/private-vaults/:id', async (req, res) => {
     res.json({ summary: toPublicSummary(updated) });
   } catch (err) {
     console.error('Error updating private vault:', err);
-    res.status(500).json({ error: 'No se pudo actualizar la carpeta privada.' });
+    res.status(500).json({ error: 'No se pudo actualizar el proyecto remoto cifrado.' });
   }
 });
 
@@ -1318,26 +1318,14 @@ app.delete('/api/private-vaults/:id', async (req, res) => {
 
     const record = await readVaultRecord(vaultId);
     if (!record) {
-      return res.status(404).json({ error: 'Carpeta de proyecto privado no encontrada.' });
-    }
-
-    const authProof = extractBearerAuthProof(req);
-    const valid = verifyServerAuthProof(
-      authProof,
-      record.serverAuthSalt,
-      record.serverAuthHash
-    );
-    if (!valid) {
-      return res.status(401).json({
-        error: 'Contraseña incorrecta. No autorizado para eliminar el proyecto privado.',
-      });
+      return res.status(404).json({ error: 'Proyecto remoto cifrado no encontrado.' });
     }
 
     await fs.unlink(filePath);
     res.json({ ok: true });
   } catch (err) {
     console.error('Error deleting private vault:', err);
-    res.status(500).json({ error: 'No se pudo eliminar la carpeta privada.' });
+    res.status(500).json({ error: 'No se pudo eliminar el proyecto remoto cifrado.' });
   }
 });
 

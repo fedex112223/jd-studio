@@ -16,6 +16,8 @@ const DARK_BG_BRUSHES = new Set<string>([
   'smoke-wisp',
   'chrome-highlight',
   'fractal-crack-bolt',
+  'airbrush-neon-bloom',
+  'airbrush-starlight-dust',
 ]);
 
 const PRESET_PREVIEW_COLORS: Record<string, string> = {
@@ -63,6 +65,17 @@ const PRESET_PREVIEW_COLORS: Record<string, string> = {
   'foliage-cluster': '#16a34a',
   'fractal-crack-bolt': '#38bdf8',
   'chrome-highlight': '#06b6d4',
+  'airbrush-soft-pro': '#3b82f6',
+  'airbrush-hard-edge': '#0284c7',
+  'airbrush-stipple-noise': '#334155',
+  'airbrush-spatter-mist': '#6366f1',
+  'airbrush-neon-bloom': '#22d3ee',
+  'airbrush-dual-gradient': '#ec4899',
+  'airbrush-velvet-shader': '#7c3aed',
+  'airbrush-stencil-crisp': '#0f172a',
+  'airbrush-starlight-dust': '#a855f7',
+  'airbrush-graffiti-cap': '#ef4444',
+  'airbrush-directional-fan': '#059669',
 };
 
 const previewUrlCache = new Map<string, string>();
@@ -129,7 +142,9 @@ function renderBrushPreviewDataUrl(
 
   const color = PRESET_PREVIEW_COLORS[brushStyle] || '#0f172a';
   const secondaryColor =
-    brushStyle === 'filled-outline-tube' ? '#38bdf8' : undefined;
+    brushStyle === 'filled-outline-tube' || brushStyle === 'airbrush-dual-gradient'
+      ? '#38bdf8'
+      : undefined;
   const baseWidth = Math.max(5.5, Math.min(12.5, h * 0.34));
   const pts = buildSampleCurve(w, h);
   const widths = buildSampleWidths(pts.length, baseWidth);

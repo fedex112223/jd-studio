@@ -12,6 +12,7 @@ import {
   LayerLiveTransform,
   LayerMeta,
   LayerPegTransform,
+  MeshCutLine,
   MotionPathMode,
   MotionPathShape,
   MultiplaneCameraConfig,
@@ -33,7 +34,9 @@ import {
 } from './proAnimationTools';
 import {
   buildPuppetMeshFromCanvas,
+  drawBoneMeshOverlay,
   drawBoneOverlay,
+  drawScissorCutOverlay,
   hasMovedBones,
   PuppetMeshData,
   renderDeformedPuppet,
@@ -199,11 +202,22 @@ function getCachedElementLayerPuppetMesh(
   layerEls: CanvasElement[],
   width: number,
   height: number,
-  showInvisibleStrokes: boolean
+  showInvisibleStrokes: boolean,
+  cutLines?: MeshCutLine[]
 ): PuppetMeshData | null {
+  const cutSig =
+    cutLines && cutLines.length > 0
+      ? `|cuts:${cutLines
+          .map(
+            (c) =>
+              `${Math.round(c.a.x)},${Math.round(c.a.y)}-${Math.round(c.b.x)},${Math.round(c.b.y)}`
+          )
+          .join(';')}`
+      : '';
+  const fullKey = `${cacheKey}${cutSig}`;
   const bSig = getLayerBitmapReadinessSig(layerEls);
   let frameMap = frameRigMeshCache.get(elements);
-  const existing = frameMap?.get(cacheKey);
+  const existing = frameMap?.get(fullKey);
   if (
     existing &&
     bSig !== null &&
@@ -231,7 +245,8 @@ function getCachedElementLayerPuppetMesh(
     width,
     height,
     layerEls,
-    showInvisibleStrokes
+    showInvisibleStrokes,
+    cutLines
   );
   if (!mesh) return null;
 
@@ -240,7 +255,7 @@ function getCachedElementLayerPuppetMesh(
       frameMap = new Map();
       frameRigMeshCache.set(elements, frameMap);
     }
-    frameMap.set(cacheKey, { bitmapSig: bSig, width, height, mesh });
+    frameMap.set(fullKey, { bitmapSig: bSig, width, height, mesh });
   }
   return mesh;
 }
@@ -1122,6 +1137,25 @@ export function drawSmoothStroke(
         ctx.restore();
         return;
       }
+
+      if (brushStyle.startsWith('airbrush-')) {
+        const outerR = Math.max(4, r * 1.75);
+        const orb = getSoftBrushStamp(strokeColor, outerR, brushStyle === 'airbrush-hard-edge' ? 0.55 : 0.92);
+        ctx.globalAlpha = opacity * 0.72;
+        ctx.drawImage(orb, points[0].x - outerR, points[0].y - outerR, outerR * 2, outerR * 2);
+        if (brushStyle === 'airbrush-neon-bloom') {
+          const core = getSoftBrushStamp('#ffffff', Math.max(2.5, r * 0.8), 0.7);
+          ctx.globalAlpha = opacity * 0.92;
+          ctx.drawImage(core, points[0].x - r * 0.8, points[0].y - r * 0.8, r * 1.6, r * 1.6);
+        } else if (brushStyle === 'airbrush-dual-gradient') {
+          const sec = secondaryColor && secondaryColor !== 'transparent' ? secondaryColor : '#38bdf8';
+          const core = getSoftBrushStamp(sec, Math.max(3, r * 1.05), 0.85);
+          ctx.globalAlpha = opacity * 0.75;
+          ctx.drawImage(core, points[0].x - r * 1.05, points[0].y - r * 1.05, r * 2.1, r * 2.1);
+        }
+        ctx.restore();
+        return;
+      }
     }
     ctx.beginPath();
     ctx.arc(points[0].x, points[0].y, r, 0, Math.PI * 2);
@@ -1366,6 +1400,260 @@ export function drawSmoothStroke(
     }
     ctx.restore();
     return;
+  }
+
+  // --- AERÓGRAFOS PRO (11 distinct procedural airbrushes) ---
+  if (brushStyle.startsWith('airbrush-')) {
+    if (brushStyle === 'airbrush-soft-pro' || brushStyle === 'airbrush-velvet-shader') {
+      const isVelvet = brushStyle === 'airbrush-velvet-shader';
+      const spacing = Math.max(2, strokeWidth * (isVelvet ? 0.22 : 0.2));
+      const radMult = isVelvet ? 1.85 : 1.45;
+      ctx.globalAlpha = opacity * (isVelvet ? 0.11 : 0.16);
+      let acc = spacing;
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const r = Math.max(5, getWidthAt(i) * radMult);
+        const stamp = getSoftBrushStamp(strokeColor, r, isVelvet ? 0.96 : 0.93);
+        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (brushStyle === 'airbrush-hard-edge' || brushStyle === 'airbrush-stencil-crisp') {
+      const isStencil = brushStyle === 'airbrush-stencil-crisp';
+      const spacing = Math.max(2, strokeWidth * 0.22);
+      let acc = spacing;
+      ctx.globalAlpha = opacity * (isStencil ? 0.24 : 0.28);
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const r = Math.max(3.5, getWidthAt(i) * (isStencil ? 1.1 : 1.0));
+        const stamp = getSoftBrushStamp(strokeColor, r, isStencil ? 0.35 : 0.52);
+        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+      }
+      if (isStencil) {
+        // Sharp inner core spine for stencil clean airbrush mask look
+        ctx.strokeStyle = strokeColor;
+        ctx.globalAlpha = opacity * 0.42;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        strokeVariableWidth(ctx, sampled, (i) => Math.max(1.2, getWidthAt(i) * 0.58));
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (brushStyle === 'airbrush-stipple-noise' || brushStyle === 'airbrush-spatter-mist') {
+      const isSpatter = brushStyle === 'airbrush-spatter-mist';
+      const spacing = Math.max(2.5, strokeWidth * 0.28);
+      let acc = spacing;
+      ctx.globalAlpha = opacity * (isSpatter ? 0.14 : 0.18);
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const r = Math.max(4, getWidthAt(i) * 1.25);
+        const stamp = getSoftBrushStamp(strokeColor, r, 0.9);
+        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+      }
+      ctx.fillStyle = strokeColor;
+      ctx.globalAlpha = opacity * (isSpatter ? 0.46 : 0.36);
+      ctx.beginPath();
+      const countPerPt = isSpatter ? 7 : 5;
+      const step = sampled.length > 160 ? 2 : 1;
+      for (let i = 0; i < sampled.length; i += step) {
+        const w = getWidthAt(i);
+        for (let m = 0; m < countPerPt; m++) {
+          const ang = deterministicRand(i * 41 + m * 19) * Math.PI * 2;
+          const dist = Math.pow(deterministicRand(i * 53 + m * 29), 0.72) * w * (isSpatter ? 1.55 : 1.15);
+          const mx = sampled[i].x + Math.cos(ang) * dist;
+          const my = sampled[i].y + Math.sin(ang) * dist;
+          const mr = isSpatter
+            ? Math.max(0.55, Math.min(2.2, w * (0.04 + deterministicRand(i * 11 + m) * 0.1)))
+            : Math.max(0.45, Math.min(1.15, w * 0.065));
+          ctx.moveTo(mx + mr, my);
+          ctx.arc(mx, my, mr, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (brushStyle === 'airbrush-neon-bloom') {
+      const spacing = Math.max(2.5, strokeWidth * 0.25);
+      let acc = spacing;
+      ctx.globalAlpha = opacity * 0.24;
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const r = Math.max(6, getWidthAt(i) * 1.95);
+        const stamp = getSoftBrushStamp(strokeColor, r, 0.94);
+        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+      }
+      ctx.strokeStyle = strokeColor;
+      ctx.globalAlpha = opacity * 0.65;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      strokeVariableWidth(ctx, sampled, (i) => Math.max(2, getWidthAt(i) * 0.62));
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = opacity * 0.92;
+      strokeVariableWidth(ctx, sampled, (i) => Math.max(0.9, getWidthAt(i) * 0.24));
+      ctx.restore();
+      return;
+    }
+
+    if (brushStyle === 'airbrush-dual-gradient') {
+      const innerColor =
+        secondaryColor && secondaryColor !== 'transparent' ? secondaryColor : '#38bdf8';
+      const spacing = Math.max(2.4, strokeWidth * 0.24);
+      let acc = spacing;
+      ctx.globalAlpha = opacity * 0.2;
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const w = getWidthAt(i);
+        const rOut = Math.max(5, w * 1.55);
+        const stampOut = getSoftBrushStamp(strokeColor, rOut, 0.92);
+        ctx.drawImage(stampOut, sampled[i].x - rOut, sampled[i].y - rOut, rOut * 2, rOut * 2);
+      }
+      acc = spacing;
+      ctx.globalAlpha = opacity * 0.22;
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const w = getWidthAt(i);
+        const rIn = Math.max(3, w * 0.85);
+        const stampIn = getSoftBrushStamp(innerColor, rIn, 0.84);
+        ctx.drawImage(stampIn, sampled[i].x - rIn, sampled[i].y - rIn, rIn * 2, rIn * 2);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (brushStyle === 'airbrush-starlight-dust') {
+      const spacing = Math.max(3, strokeWidth * 0.28);
+      let acc = spacing;
+      ctx.globalAlpha = opacity * 0.16;
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const r = Math.max(5, getWidthAt(i) * 1.6);
+        const stamp = getSoftBrushStamp(strokeColor, r, 0.94);
+        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+      }
+      // Twinkling micro-starlight specks & tiny cross glints
+      const starStep = Math.max(2, Math.floor(sampled.length / 24));
+      for (let i = 0; i < sampled.length; i += starStep) {
+        const w = Math.max(4, getWidthAt(i));
+        for (let k = 0; k < 2; k++) {
+          const h = i * 67 + k * 41;
+          const sx = sampled[i].x + (deterministicRand(h) - 0.5) * w * 2.5;
+          const sy = sampled[i].y + (deterministicRand(h + 3) - 0.5) * w * 2.5;
+          const sz = Math.max(1, w * (0.08 + deterministicRand(h + 9) * 0.16));
+          ctx.fillStyle = k === 0 ? '#ffffff' : strokeColor;
+          ctx.globalAlpha = opacity * 0.88;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sz, 0, Math.PI * 2);
+          ctx.fill();
+          if (k === 0 && sz > 1.3) {
+            ctx.beginPath();
+            ctx.moveTo(sx - sz * 2.4, sy);
+            ctx.lineTo(sx + sz * 2.4, sy);
+            ctx.moveTo(sx, sy - sz * 2.4);
+            ctx.lineTo(sx, sy + sz * 2.4);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = Math.max(0.6, sz * 0.45);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (brushStyle === 'airbrush-graffiti-cap') {
+      const spacing = Math.max(2.2, strokeWidth * 0.22);
+      let acc = spacing;
+      ctx.globalAlpha = opacity * 0.26;
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const w = getWidthAt(i);
+        const r = Math.max(4.5, w * 1.25);
+        const stamp = getSoftBrushStamp(strokeColor, r, 0.75);
+        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+      }
+      // Dense fat-cap overspray specks + occasional gravity drip
+      ctx.fillStyle = strokeColor;
+      ctx.globalAlpha = opacity * 0.5;
+      ctx.beginPath();
+      const step = sampled.length > 150 ? 2 : 1;
+      for (let i = 0; i < sampled.length; i += step) {
+        const w = getWidthAt(i);
+        for (let m = 0; m < 4; m++) {
+          const ang = deterministicRand(i * 37 + m * 13) * Math.PI * 2;
+          const dist = (0.45 + deterministicRand(i * 61 + m * 23) * 1.15) * w;
+          const mx = sampled[i].x + Math.cos(ang) * dist;
+          const my = sampled[i].y + Math.sin(ang) * dist;
+          const mr = Math.max(0.6, Math.min(1.8, w * 0.08));
+          ctx.moveTo(mx + mr, my);
+          ctx.arc(mx, my, mr, 0, Math.PI * 2);
+        }
+        if (i % 19 === 7 && w >= 6) {
+          const dripLen = w * (1.1 + deterministicRand(i * 17) * 1.8);
+          const dx = sampled[i].x + (deterministicRand(i * 23) - 0.5) * w * 0.5;
+          const dy = sampled[i].y + w * 0.4;
+          const dr = Math.max(0.8, w * 0.09);
+          ctx.moveTo(dx + dr, dy);
+          ctx.ellipse(dx, dy + dripLen * 0.5, dr, dripLen * 0.5, 0, 0, Math.PI * 2);
+        }
+      }
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    if (brushStyle === 'airbrush-directional-fan') {
+      const spacing = Math.max(2.5, strokeWidth * 0.25);
+      let acc = spacing;
+      ctx.globalAlpha = opacity * 0.2;
+      for (let i = 0; i < sampled.length; i++) {
+        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
+        acc += d;
+        if (acc < spacing && i !== sampled.length - 1) continue;
+        acc = 0;
+        const w = getWidthAt(i);
+        const r = Math.max(5, w * 1.35);
+        const { ang } = getNormalAt(i);
+        const stamp = getSoftBrushStamp(strokeColor, r, 0.85);
+        ctx.save();
+        ctx.translate(sampled[i].x, sampled[i].y);
+        ctx.rotate(ang);
+        ctx.scale(0.45, 1.45);
+        ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
   }
 
   if (brushStyle === 'watercolor' || brushStyle === 'wet-wash') {
@@ -4323,7 +4611,8 @@ export function renderSingleFrameLayers(
   framePegPoses?: Record<string, FramePegPose> | null,
   frameRigBones?: BoneNode[] | null,
   frameRigLayerIds?: string[] | null,
-  frameLiveEffectsByLayer?: Record<string, LayerEffectsConfig | null> | null
+  frameLiveEffectsByLayer?: Record<string, LayerEffectsConfig | null> | null,
+  frameRigCutLinesByLayer?: Record<string, MeshCutLine[]> | null
 ) {
   const scratch = getScratchCanvas(width, height);
   const sCtx = scratch.getContext('2d');
@@ -4532,7 +4821,8 @@ export function renderSingleFrameLayers(
             layerEls,
             width,
             height,
-            showInvisibleStrokes
+            showInvisibleStrokes,
+            frameRigCutLinesByLayer?.[layer.id]
           );
           if (rigMesh) {
             renderDeformedPuppet(sCtx, rigMesh, frameRigBones);
@@ -4700,7 +4990,10 @@ export interface RenderOptions {
   puppetFalloff?: { pad: number; power: number };
   selectedBoneId?: string | null;
   showBonesOverlay?: boolean;
+  showBoneMesh?: boolean;
+  scissorCutPreview?: { start: Point; end: Point } | null;
   ikMode?: boolean;
+  chainMode?: boolean;
   pegOverlay?: {
     activeLayerId: string;
     mode: 'transform' | 'pivot';
@@ -4973,7 +5266,8 @@ export function renderCompositeCanvas(
             prevFrame.pegPoses,
             prevFrame.rigBones,
             prevFrame.rigLayerIds,
-            prevFrame.liveEffectsByLayer
+            prevFrame.liveEffectsByLayer,
+            prevFrame.rigCutLinesByLayer
           );
         }
       }
@@ -5016,7 +5310,8 @@ export function renderCompositeCanvas(
             nextFrame.pegPoses,
             nextFrame.rigBones,
             nextFrame.rigLayerIds,
-            nextFrame.liveEffectsByLayer
+            nextFrame.liveEffectsByLayer,
+            nextFrame.rigCutLinesByLayer
           );
         }
       }
@@ -5171,7 +5466,8 @@ export function renderCompositeCanvas(
     currentFrame?.pegPoses,
     currentFrame?.rigBones,
     currentFrame?.rigLayerIds,
-    currentFrame?.liveEffectsByLayer
+    currentFrame?.liveEffectsByLayer,
+    currentFrame?.rigCutLinesByLayer
   );
 
   if (opts.morphPreviewElements && opts.morphPreviewElements.length > 0) {
@@ -5358,9 +5654,45 @@ export function renderCompositeCanvas(
     );
   }
 
-  // Bone Puppet / IK overlay
+  // Object-Adapted Deformable Bone Mesh Overlay (triangulated silhouette + cut seams)
+  if (opts.showBoneMesh) {
+    const activeMeshes =
+      opts.puppetMeshes && opts.puppetMeshes.length > 0
+        ? opts.puppetMeshes
+        : opts.puppetMesh
+        ? [opts.puppetMesh]
+        : [];
+    drawBoneMeshOverlay(ctx, activeMeshes, opts.puppetBones || [], width);
+  }
+
+  // Interactive Scissor Cut-Line Preview Overlay
+  if (opts.scissorCutPreview) {
+    const activeMeshes =
+      opts.puppetMeshes && opts.puppetMeshes.length > 0
+        ? opts.puppetMeshes
+        : opts.puppetMesh
+        ? [opts.puppetMesh]
+        : [];
+    drawScissorCutOverlay(
+      ctx,
+      opts.scissorCutPreview.start,
+      opts.scissorCutPreview.end,
+      width,
+      activeMeshes,
+      opts.puppetBones || []
+    );
+  }
+
+  // Bone Puppet / IK / Chain Inertia overlay
   if (opts.showBonesOverlay && opts.puppetBones && opts.puppetBones.length > 0) {
-    drawBoneOverlay(ctx, opts.puppetBones, opts.selectedBoneId || null, width, Boolean(opts.ikMode));
+    drawBoneOverlay(
+      ctx,
+      opts.puppetBones,
+      opts.selectedBoneId || null,
+      width,
+      Boolean(opts.ikMode),
+      Boolean(opts.chainMode)
+    );
   }
 
   // Hierarchical Layer Pegs Overlay
@@ -6070,6 +6402,105 @@ export function hexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
+export function applyFloodDilation(
+  visited: Uint8Array,
+  outData: Uint8ClampedArray,
+  w: number,
+  h: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  fillR: number,
+  fillG: number,
+  fillB: number,
+  dilation: number
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  const dilate = Math.max(0, Math.min(20, Math.round(dilation)));
+  if (dilate <= 0) {
+    return { minX, minY, maxX, maxY };
+  }
+
+  const padMinX = Math.max(0, minX - dilate);
+  const padMinY = Math.max(0, minY - dilate);
+  const padMaxX = Math.min(w - 1, maxX + dilate);
+  const padMaxY = Math.min(h - 1, maxY + dilate);
+  const bw = padMaxX - padMinX + 1;
+  const bh = padMaxY - padMinY + 1;
+
+  const INF = 32000;
+  const dist = new Int16Array(bw * bh);
+  for (let ly = 0; ly < bh; ly++) {
+    const gy = padMinY + ly;
+    const rowOff = ly * bw;
+    const gRowOff = gy * w + padMinX;
+    for (let lx = 0; lx < bw; lx++) {
+      dist[rowOff + lx] = visited[gRowOff + lx] ? 0 : INF;
+    }
+  }
+
+  for (let ly = 0; ly < bh; ly++) {
+    const rowOff = ly * bw;
+    for (let lx = 0; lx < bw; lx++) {
+      const idx = rowOff + lx;
+      let d = dist[idx];
+      if (d === 0) continue;
+      if (lx > 0) d = Math.min(d, dist[idx - 1] + 3);
+      if (ly > 0) {
+        const up = idx - bw;
+        d = Math.min(d, dist[up] + 3);
+        if (lx > 0) d = Math.min(d, dist[up - 1] + 4);
+        if (lx < bw - 1) d = Math.min(d, dist[up + 1] + 4);
+      }
+      dist[idx] = d;
+    }
+  }
+
+  for (let ly = bh - 1; ly >= 0; ly--) {
+    const rowOff = ly * bw;
+    for (let lx = bw - 1; lx >= 0; lx--) {
+      const idx = rowOff + lx;
+      let d = dist[idx];
+      if (d === 0) continue;
+      if (lx < bw - 1) d = Math.min(d, dist[idx + 1] + 3);
+      if (ly < bh - 1) {
+        const down = idx + bw;
+        d = Math.min(d, dist[down] + 3);
+        if (lx > 0) d = Math.min(d, dist[down - 1] + 4);
+        if (lx < bw - 1) d = Math.min(d, dist[down + 1] + 4);
+      }
+      dist[idx] = d;
+    }
+  }
+
+  const limit = dilate * 3;
+  let outMinX = minX;
+  let outMinY = minY;
+  let outMaxX = maxX;
+  let outMaxY = maxY;
+
+  for (let ly = 0; ly < bh; ly++) {
+    const gy = padMinY + ly;
+    const rowOff = ly * bw;
+    for (let lx = 0; lx < bw; lx++) {
+      const d = dist[rowOff + lx];
+      if (d === 0 || d > limit) continue;
+      const gx = padMinX + lx;
+      const o = (gy * w + gx) * 4;
+      outData[o] = fillR;
+      outData[o + 1] = fillG;
+      outData[o + 2] = fillB;
+      outData[o + 3] = d > limit - 2 ? 205 : 255;
+      if (gx < outMinX) outMinX = gx;
+      if (gx > outMaxX) outMaxX = gx;
+      if (gy < outMinY) outMinY = gy;
+      if (gy > outMaxY) outMaxY = gy;
+    }
+  }
+
+  return { minX: outMinX, minY: outMinY, maxX: outMaxX, maxY: outMaxY };
+}
+
 export function performFloodFill(
   project: Project,
   frameIndex: number,
@@ -6077,7 +6508,9 @@ export function performFloodFill(
   startX: number,
   startY: number,
   fillHex: string,
-  opacity: number
+  opacity: number,
+  tolerance: number = 38,
+  dilation: number = 1
 ): CanvasElement | null {
   const w = project.width;
   const h = project.height;
@@ -6110,13 +6543,13 @@ export function performFloodFill(
 
   const [fillR, fillG, fillB] = hexToRgb(fillHex);
 
-  const tolerance = 38;
+  const tol = Math.max(4, Math.min(125, Math.round(tolerance)));
   const matchesTarget = (idx: number) => {
     const dr = Math.abs(srcData[idx] - targetR);
     const dg = Math.abs(srcData[idx + 1] - targetG);
     const db = Math.abs(srcData[idx + 2] - targetB);
     const da = Math.abs(srcData[idx + 3] - targetA);
-    return dr <= tolerance && dg <= tolerance && db <= tolerance && da <= tolerance;
+    return dr <= tol && dg <= tol && db <= tol && da <= tol;
   };
 
   const outCanvas = document.createElement('canvas');
@@ -6196,6 +6629,25 @@ export function performFloodFill(
   }
 
   if (maxX < minX || maxY < minY) return null;
+
+  const dilatedBounds = applyFloodDilation(
+    visited,
+    outData,
+    w,
+    h,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    fillR,
+    fillG,
+    fillB,
+    dilation
+  );
+  minX = dilatedBounds.minX;
+  minY = dilatedBounds.minY;
+  maxX = dilatedBounds.maxX;
+  maxY = dilatedBounds.maxY;
 
   outCtx.putImageData(outImg, 0, 0);
 

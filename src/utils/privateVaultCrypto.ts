@@ -189,7 +189,7 @@ export async function decryptProjectWithPassword(
     }
     return parsed;
   } catch {
-    throw new Error('Contraseña incorrecta. No se pudo descifrar la carpeta privada.');
+    throw new Error('Contraseña incorrecta. No se pudo descifrar el proyecto remoto cifrado.');
   }
 }
 

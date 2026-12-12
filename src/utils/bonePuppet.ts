@@ -1,5 +1,13 @@
-import { BoneNode, CanvasElement, Project } from '../types/animation';
-import { drawElement } from './canvasRenderer';
+import {
+  BoneNode,
+  CanvasElement,
+  Frame,
+  LayerMeta,
+  MeshCutLine,
+  Point,
+  Project,
+} from '../types/animation';
+import { drawElement, registerBitmapCanvas } from './canvasRenderer';
 
 export interface PuppetMeshData {
   sourceCanvas: HTMLCanvasElement;
@@ -11,6 +19,13 @@ export interface PuppetMeshData {
   rows: number;
   restVertices: { x: number; y: number }[];
   activeCells: boolean[];
+  triangles: [number, number, number][];
+  triangleRegionIds: number[];
+  vertexRegionIds: number[];
+  regionCount: number;
+  contourEdges: [number, number][];
+  cutSeamEdges?: [number, number][];
+  cutLines?: MeshCutLine[];
 }
 
 export function hasMovedBones(bones: BoneNode[]): boolean {
@@ -54,6 +69,21 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
   return Math.hypot(px - projX, py - projY);
 }
 
+function segmentsIntersect2D(
+  a: Point,
+  b: Point,
+  c: Point,
+  d: Point
+): boolean {
+  const ccw = (p1: Point, p2: Point, p3: Point) =>
+    (p3.y - p1.y) * (p2.x - p1.x) - (p2.y - p1.y) * (p3.x - p1.x);
+  const d1 = ccw(a, b, c);
+  const d2 = ccw(a, b, d);
+  const d3 = ccw(c, d, a);
+  const d4 = ccw(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
 export function renderBoundsHiResTexture(
   orderedEls: CanvasElement[],
   bounds: { x: number; y: number; width: number; height: number },
@@ -79,13 +109,208 @@ export function renderBoundsHiResTexture(
   return hr;
 }
 
+function triangleHasInk(
+  imgData: Uint8ClampedArray,
+  w: number,
+  h: number,
+  p0: Point,
+  p1: Point,
+  p2: Point,
+  padPx = 3
+): boolean {
+  const minX = Math.max(0, Math.floor(Math.min(p0.x, p1.x, p2.x) - padPx));
+  const maxX = Math.min(w - 1, Math.ceil(Math.max(p0.x, p1.x, p2.x) + padPx));
+  const minY = Math.max(0, Math.floor(Math.min(p0.y, p1.y, p2.y) - padPx));
+  const maxY = Math.min(h - 1, Math.ceil(Math.max(p0.y, p1.y, p2.y) + padPx));
+
+  const area = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
+  const sign = area < 0 ? -1 : 1;
+  const absArea = Math.abs(area) || 1;
+  // Tolerance margin proportional to triangle edge lengths so pixels right near edge are kept
+  const avgScale = Math.sqrt(absArea);
+  const margin = padPx * avgScale;
+
+  for (let py = minY; py <= maxY; py++) {
+    const rowOff = py * w;
+    for (let px = minX; px <= maxX; px++) {
+      if (imgData[(rowOff + px) * 4 + 3] <= 1) continue;
+      const w0 = ((p2.x - p1.x) * (py - p1.y) - (p2.y - p1.y) * (px - p1.x)) * sign;
+      if (w0 < -margin) continue;
+      const w1 = ((p0.x - p2.x) * (py - p2.y) - (p0.y - p2.y) * (px - p2.x)) * sign;
+      if (w1 < -margin) continue;
+      const w2 = ((p1.x - p0.x) * (py - p0.y) - (p1.y - p0.y) * (px - p0.x)) * sign;
+      if (w2 < -margin) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+function pointNearInk(
+  imgData: Uint8ClampedArray,
+  w: number,
+  h: number,
+  x: number,
+  y: number,
+  radiusPx: number
+): boolean {
+  const cx = Math.round(x);
+  const cy = Math.round(y);
+  const r = Math.ceil(radiusPx);
+  const x0 = Math.max(0, cx - r);
+  const x1 = Math.min(w - 1, cx + r);
+  const y0 = Math.max(0, cy - r);
+  const y1 = Math.min(h - 1, cy + r);
+  const r2 = radiusPx * radiusPx;
+  for (let py = y0; py <= y1; py++) {
+    const dy = py - y;
+    const rowOff = py * w;
+    for (let px = x0; px <= x1; px++) {
+      const dx = px - x;
+      if (dx * dx + dy * dy <= r2 && imgData[(rowOff + px) * 4 + 3] > 2) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+interface MeshTopology {
+  triangleRegionIds: number[];
+  vertexRegionIds: number[];
+  regionCount: number;
+  contourEdges: [number, number][];
+}
+
+function computeMeshTopology(
+  vertexCount: number,
+  triangles: [number, number, number][],
+  restVertices?: Point[]
+): MeshTopology {
+  const triCount = triangles.length;
+  if (triCount === 0) {
+    return {
+      triangleRegionIds: [],
+      vertexRegionIds: new Array(vertexCount).fill(0),
+      regionCount: 1,
+      contourEdges: [],
+    };
+  }
+
+  // Track edge counts & vertex -> triangle adjacency
+  const edgeMap = new Map<string, { a: number; b: number; count: number }>();
+  const vertToTris: number[][] = Array.from({ length: vertexCount }, () => []);
+
+  for (let t = 0; t < triCount; t++) {
+    const [i0, i1, i2] = triangles[t];
+    vertToTris[i0].push(t);
+    vertToTris[i1].push(t);
+    vertToTris[i2].push(t);
+
+    const pairs: [number, number][] = [
+      [i0, i1],
+      [i1, i2],
+      [i2, i0],
+    ];
+    for (const [u, v] of pairs) {
+      const lo = Math.min(u, v);
+      const hi = Math.max(u, v);
+      const key = `${lo}:${hi}`;
+      const existing = edgeMap.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        edgeMap.set(key, { a: u, b: v, count: 1 });
+      }
+    }
+  }
+
+  const contourEdges: [number, number][] = [];
+  for (const e of edgeMap.values()) {
+    if (e.count === 1) {
+      contourEdges.push([e.a, e.b]);
+    }
+  }
+
+  // Connected components BFS across shared vertices
+  const rawTriComp = new Int32Array(triCount).fill(-1);
+  const compSizes: { compId: number; count: number; centroidX: number; centroidY: number }[] = [];
+  let compCounter = 0;
+  const queue: number[] = [];
+
+  for (let t = 0; t < triCount; t++) {
+    if (rawTriComp[t] !== -1) continue;
+    const cid = compCounter++;
+    rawTriComp[t] = cid;
+    queue.length = 0;
+    queue.push(t);
+    let head = 0;
+    let count = 0;
+    let sumX = 0;
+    let sumY = 0;
+
+    while (head < queue.length) {
+      const cur = queue[head++];
+      count += 1;
+      const tri = triangles[cur];
+      if (restVertices) {
+        sumX += (restVertices[tri[0]].x + restVertices[tri[1]].x + restVertices[tri[2]].x) / 3;
+        sumY += (restVertices[tri[0]].y + restVertices[tri[1]].y + restVertices[tri[2]].y) / 3;
+      }
+      for (let k = 0; k < 3; k++) {
+        const vIdx = tri[k];
+        const neighbors = vertToTris[vIdx];
+        for (let n = 0; n < neighbors.length; n++) {
+          const nt = neighbors[n];
+          if (rawTriComp[nt] === -1) {
+            rawTriComp[nt] = cid;
+            queue.push(nt);
+          }
+        }
+      }
+    }
+    compSizes.push({
+      compId: cid,
+      count,
+      centroidX: count > 0 ? sumX / count : 0,
+      centroidY: count > 0 ? sumY / count : 0,
+    });
+  }
+
+  // Order largest component as region 0
+  compSizes.sort((a, b) => b.count - a.count || a.centroidY - b.centroidY || a.centroidX - b.centroidX);
+  const remap = new Int32Array(compCounter);
+  compSizes.forEach((c, sortedIdx) => {
+    remap[c.compId] = sortedIdx;
+  });
+
+  const triangleRegionIds = new Array<number>(triCount);
+  const vertexRegionIds = new Array<number>(vertexCount).fill(0);
+  for (let t = 0; t < triCount; t++) {
+    const reg = remap[rawTriComp[t]];
+    triangleRegionIds[t] = reg;
+    const [i0, i1, i2] = triangles[t];
+    vertexRegionIds[i0] = reg;
+    vertexRegionIds[i1] = reg;
+    vertexRegionIds[i2] = reg;
+  }
+
+  return {
+    triangleRegionIds,
+    vertexRegionIds,
+    regionCount: Math.max(1, compCounter),
+    contourEdges,
+  };
+}
+
 export function buildPuppetMeshFromCanvas(
   sourceCanvas: HTMLCanvasElement,
   layerId: string,
   w: number,
   h: number,
   orderedEls?: CanvasElement[],
-  showInvisibleStrokes = false
+  showInvisibleStrokes = false,
+  existingCutLines?: MeshCutLine[]
 ): PuppetMeshData | null {
   const sCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
   if (!sCtx) return null;
@@ -110,7 +335,7 @@ export function buildPuppetMeshFromCanvas(
 
   if (maxX < minX || maxY < minY) return null;
 
-  const pad = 14;
+  const pad = 10;
   minX = Math.max(0, minX - pad);
   minY = Math.max(0, minY - pad);
   maxX = Math.min(w - 1, maxX + pad);
@@ -119,10 +344,15 @@ export function buildPuppetMeshFromCanvas(
   const bw = Math.max(16, maxX - minX + 1);
   const bh = Math.max(16, maxY - minY + 1);
 
-  const cols = 26;
-  const rows = 26;
-  const restVertices: { x: number; y: number }[] = [];
+  // Aspect-balanced mesh density so triangles adapt cleanly to object proportions
+  const aspect = Math.max(0.25, Math.min(4, bw / bh));
+  const cols = Math.max(18, Math.min(38, Math.round(28 * Math.sqrt(aspect))));
+  const rows = Math.max(18, Math.min(38, Math.round(28 / Math.sqrt(aspect))));
+  const stride = cols + 1;
+  const cellW = bw / cols;
+  const cellH = bh / rows;
 
+  const restVertices: { x: number; y: number }[] = [];
   for (let r = 0; r <= rows; r++) {
     for (let c = 0; c <= cols; c++) {
       restVertices.push({
@@ -132,14 +362,16 @@ export function buildPuppetMeshFromCanvas(
     }
   }
 
-  // Exact 1px scan per grid cell so thin strokes and anti-aliased edges are never clipped
+  // Scan active cells with 2px ink halo margin
   const activeCells: boolean[] = new Array(cols * rows).fill(false);
+  const triangles: [number, number, number][] = [];
+
   for (let r = 0; r < rows; r++) {
-    const y0 = Math.max(0, Math.floor(minY + (r / rows) * bh));
-    const y1 = Math.min(h - 1, Math.ceil(minY + ((r + 1) / rows) * bh));
+    const y0 = Math.max(0, Math.floor(minY + (r / rows) * bh) - 2);
+    const y1 = Math.min(h - 1, Math.ceil(minY + ((r + 1) / rows) * bh) + 2);
     for (let c = 0; c < cols; c++) {
-      const x0 = Math.max(0, Math.floor(minX + (c / cols) * bw));
-      const x1 = Math.min(w - 1, Math.ceil(minX + ((c + 1) / cols) * bw));
+      const x0 = Math.max(0, Math.floor(minX + (c / cols) * bw) - 2);
+      const x1 = Math.min(w - 1, Math.ceil(minX + ((c + 1) / cols) * bw) + 2);
       let hasInk = false;
       for (let py = y0; py <= y1 && !hasInk; py++) {
         const rowOff = py * w;
@@ -151,6 +383,146 @@ export function buildPuppetMeshFromCanvas(
         }
       }
       activeCells[r * cols + c] = hasInk;
+      if (!hasInk) continue;
+
+      const i00 = r * stride + c;
+      const i10 = i00 + 1;
+      const i01 = i00 + stride;
+      const i11 = i01 + 1;
+
+      const candTris: [number, number, number][] =
+        (r + c) % 2 === 0
+          ? [
+              [i00, i10, i11],
+              [i00, i11, i01],
+            ]
+          : [
+              [i00, i10, i01],
+              [i10, i11, i01],
+            ];
+
+      for (const tri of candTris) {
+        if (
+          triangleHasInk(
+            imgData,
+            w,
+            h,
+            restVertices[tri[0]],
+            restVertices[tri[1]],
+            restVertices[tri[2]],
+            3.2
+          )
+        ) {
+          triangles.push(tri);
+        }
+      }
+    }
+  }
+
+  // Fallback: if no triangles survived (ultra faint alpha), keep cell quads
+  if (triangles.length === 0) {
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!activeCells[r * cols + c]) continue;
+        const i00 = r * stride + c;
+        const i10 = i00 + 1;
+        const i01 = i00 + stride;
+        const i11 = i01 + 1;
+        triangles.push([i00, i10, i11], [i00, i11, i01]);
+      }
+    }
+  }
+
+  // Silhouette shrink-wrap: hug boundary vertices closely to the object silhouette while keeping all ink safely covered
+  const initialTopo = computeMeshTopology(restVertices.length, triangles, restVertices);
+  const boundaryVertSet = new Set<number>();
+  for (const [a, b] of initialTopo.contourEdges) {
+    boundaryVertSet.add(a);
+    boundaryVertSet.add(b);
+  }
+
+  const neighborMap = new Map<number, Set<number>>();
+  const vertTris = new Map<number, number[]>();
+  for (let t = 0; t < triangles.length; t++) {
+    const tri = triangles[t];
+    for (let k = 0; k < 3; k++) {
+      const v = tri[k];
+      if (!vertTris.has(v)) vertTris.set(v, []);
+      vertTris.get(v)!.push(t);
+      if (!neighborMap.has(v)) neighborMap.set(v, new Set());
+      neighborMap.get(v)!.add(tri[(k + 1) % 3]);
+      neighborMap.get(v)!.add(tri[(k + 2) % 3]);
+    }
+  }
+
+  const maxSnapStep = Math.min(cellW, cellH) * 0.72;
+  const safeMargin = 3.5;
+
+  for (const vIdx of boundaryVertSet) {
+    const v = restVertices[vIdx];
+    // Never pull vertices that are already directly on or within 3.5px of object ink
+    if (pointNearInk(imgData, w, h, v.x, v.y, safeMargin)) continue;
+
+    const neighbors = Array.from(neighborMap.get(vIdx) || []);
+    if (neighbors.length === 0) continue;
+
+    // Aim inward toward inked neighbors (or neighbor average)
+    let targetX = 0;
+    let targetY = 0;
+    let inkWeight = 0;
+    for (const nbIdx of neighbors) {
+      const nb = restVertices[nbIdx];
+      const wNb = pointNearInk(imgData, w, h, nb.x, nb.y, 4) ? 2.5 : 0.6;
+      targetX += nb.x * wNb;
+      targetY += nb.y * wNb;
+      inkWeight += wNb;
+    }
+    if (inkWeight <= 0) continue;
+    targetX /= inkWeight;
+    targetY /= inkWeight;
+
+    const dx = targetX - v.x;
+    const dy = targetY - v.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1.5) continue;
+    const dirX = dx / dist;
+    const dirY = dy / dist;
+
+    // March inward carefully until right before hitting ink, ensuring zero triangle inversion
+    let bestT = 0;
+    const incTris = vertTris.get(vIdx) || [];
+    const stepLen = 2;
+    const limit = Math.min(maxSnapStep, dist * 0.68);
+    for (let s = stepLen; s <= limit; s += stepLen) {
+      const candX = v.x + dirX * s;
+      const candY = v.y + dirY * s;
+      if (pointNearInk(imgData, w, h, candX, candY, safeMargin)) {
+        break;
+      }
+      // Verify all incident triangles stay positive-area & non-degenerate
+      let validArea = true;
+      for (const tIdx of incTris) {
+        const [a, b, c] = triangles[tIdx];
+        const pa = a === vIdx ? { x: candX, y: candY } : restVertices[a];
+        const pb = b === vIdx ? { x: candX, y: candY } : restVertices[b];
+        const pc = c === vIdx ? { x: candX, y: candY } : restVertices[c];
+        const origArea =
+          (restVertices[b].x - restVertices[a].x) * (restVertices[c].y - restVertices[a].y) -
+          (restVertices[b].y - restVertices[a].y) * (restVertices[c].x - restVertices[a].x);
+        const newArea = (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
+        if (origArea * newArea <= 0 || Math.abs(newArea) < Math.abs(origArea) * 0.25) {
+          validArea = false;
+          break;
+        }
+      }
+      if (!validArea) break;
+      bestT = s;
+    }
+    if (bestT > 0) {
+      restVertices[vIdx] = {
+        x: v.x + dirX * bestT,
+        y: v.y + dirY * bestT,
+      };
     }
   }
 
@@ -159,7 +531,9 @@ export function buildPuppetMeshFromCanvas(
     ? renderBoundsHiResTexture(orderedEls, bounds, showInvisibleStrokes)
     : undefined;
 
-  return {
+  const finalTopo = computeMeshTopology(restVertices.length, triangles, restVertices);
+
+  let mesh: PuppetMeshData = {
     sourceCanvas,
     hiResCanvas,
     hiResRect: hiResCanvas ? bounds : undefined,
@@ -169,7 +543,25 @@ export function buildPuppetMeshFromCanvas(
     rows,
     restVertices,
     activeCells,
+    triangles,
+    triangleRegionIds: finalTopo.triangleRegionIds,
+    vertexRegionIds: finalTopo.vertexRegionIds,
+    regionCount: finalTopo.regionCount,
+    contourEdges: finalTopo.contourEdges,
+    cutSeamEdges: [],
+    cutLines: [],
   };
+
+  if (existingCutLines && existingCutLines.length > 0) {
+    for (const cut of existingCutLines) {
+      const sliced = slicePuppetMeshWithLine(mesh, cut.a, cut.b, undefined, cut.id);
+      if (sliced.didSlice) {
+        mesh = sliced.mesh;
+      }
+    }
+  }
+
+  return mesh;
 }
 
 export function captureExactLayerPuppetMesh(
@@ -213,7 +605,8 @@ export function captureExactLayerPuppetMesh(
     drawElement(sCtx, el);
   }
 
-  return buildPuppetMeshFromCanvas(sourceCanvas, layerId, w, h, orderedEls);
+  const cutLines = frame.rigCutLinesByLayer?.[layerId];
+  return buildPuppetMeshFromCanvas(sourceCanvas, layerId, w, h, orderedEls, false, cutLines);
 }
 
 /**
@@ -228,7 +621,6 @@ export function captureLayerPuppetMesh(
   const frame = project.frames[frameIndex];
   if (!frame) return null;
 
-  // Choose preferred layer if it has elements, otherwise pick first visible layer with elements
   let targetLayerId = preferredLayerId;
   let layerEls = frame.elements.filter((el) => el.layerId === targetLayerId);
   if (layerEls.length === 0) {
@@ -266,6 +658,651 @@ export function captureMultiLayerPuppetMeshes(
   }
   return meshes;
 }
+
+// ============================================================================
+// REGION-ISOLATED SKINNING & SCISSOR LINE-CUTTER
+// ============================================================================
+
+export function findMeshRegionAtRestPoint(mesh: PuppetMeshData, x: number, y: number): number {
+  if ((mesh.regionCount || 1) <= 1 || mesh.restVertices.length === 0) return 0;
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < mesh.restVertices.length; i++) {
+    const rv = mesh.restVertices[i];
+    const dx = rv.x - x;
+    const dy = rv.y - y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      bestIdx = i;
+    }
+  }
+  return mesh.vertexRegionIds[bestIdx] ?? 0;
+}
+
+function getEffectiveMeshTriangles(mesh: PuppetMeshData): [number, number, number][] {
+  if (mesh.triangles && mesh.triangles.length > 0) return mesh.triangles;
+  const tris: [number, number, number][] = [];
+  const stride = mesh.cols + 1;
+  for (let r = 0; r < mesh.rows; r++) {
+    for (let c = 0; c < mesh.cols; c++) {
+      if (!mesh.activeCells[r * mesh.cols + c]) continue;
+      const i00 = r * stride + c;
+      const i10 = i00 + 1;
+      const i01 = i00 + stride;
+      const i11 = i01 + 1;
+      tris.push([i00, i10, i11], [i00, i11, i01]);
+    }
+  }
+  return tris;
+}
+
+export function computeDeformedMeshVertices(
+  mesh: PuppetMeshData,
+  bones: BoneNode[],
+  falloffPad = 22,
+  falloffPower = 2.2
+): { x: number; y: number }[] {
+  const verts = mesh.restVertices;
+  if (bones.length === 0 || !hasMovedBones(bones)) {
+    return verts.map((v) => ({ x: v.x, y: v.y }));
+  }
+
+  const regionCount = Math.max(1, mesh.regionCount || 1);
+  const boneMap = new Map<string, BoneNode>();
+  const boneRegionMap = new Map<string, number>();
+
+  for (const b of bones) {
+    boneMap.set(b.id, b);
+    const reg =
+      typeof b.regionId === 'number' && b.regionId >= 0 && b.regionId < regionCount
+        ? b.regionId
+        : findMeshRegionAtRestPoint(mesh, b.restX, b.restY);
+    boneRegionMap.set(b.id, reg);
+  }
+
+  const hasOwnLayerBones = bones.some((b) => b.layerId === mesh.layerId);
+  const bonesByRegion = new Map<number, BoneNode[]>();
+  for (const b of bones) {
+    const r = boneRegionMap.get(b.id) ?? 0;
+    if (!bonesByRegion.has(r)) bonesByRegion.set(r, []);
+    bonesByRegion.get(r)!.push(b);
+  }
+
+  interface SegTransform {
+    parent: BoneNode;
+    child: BoneNode;
+    rCos: number;
+    rSin: number;
+    cCos: number;
+    cSin: number;
+    stretch: number;
+    perpScale: number;
+    layerWeight: number;
+  }
+
+  const segsByRegion = new Map<number, SegTransform[]>();
+  for (const b of bones) {
+    if (!b.parentId) continue;
+    const p = boneMap.get(b.parentId);
+    if (!p) continue;
+    const pReg = boneRegionMap.get(p.id) ?? 0;
+    const cReg = boneRegionMap.get(b.id) ?? 0;
+    // Never bridge segments across two scissor-separated parts!
+    if (regionCount > 1 && pReg !== cReg) continue;
+
+    const rdx = b.restX - p.restX;
+    const rdy = b.restY - p.restY;
+    const rAngle = Math.atan2(rdy, rdx);
+    const rLen = Math.hypot(rdx, rdy) || 1;
+
+    const cdx = b.x - p.x;
+    const cdy = b.y - p.y;
+    const cLen = Math.hypot(cdx, cdy) || 1;
+    const cAngle = Math.atan2(cdy, cdx);
+
+    const stretch = Math.max(0.84, Math.min(1.2, cLen / rLen));
+    const perpScale = 1 + (stretch - 1) * 0.35;
+
+    let layerWeight = 1;
+    if (hasOwnLayerBones) {
+      const pMatch = p.layerId === mesh.layerId;
+      const cMatch = b.layerId === mesh.layerId;
+      if (pMatch && cMatch) layerWeight = 4.0;
+      else if (pMatch || cMatch) layerWeight = 1.5;
+      else layerWeight = 0.08;
+    }
+
+    const seg: SegTransform = {
+      parent: p,
+      child: b,
+      rCos: Math.cos(-rAngle),
+      rSin: Math.sin(-rAngle),
+      cCos: Math.cos(cAngle),
+      cSin: Math.sin(cAngle),
+      stretch,
+      perpScale,
+      layerWeight,
+    };
+
+    if (!segsByRegion.has(cReg)) segsByRegion.set(cReg, []);
+    segsByRegion.get(cReg)!.push(seg);
+  }
+
+  const deformed = new Array<{ x: number; y: number }>(verts.length);
+
+  for (let i = 0; i < verts.length; i++) {
+    const v = verts[i];
+    const vReg = regionCount > 1 ? (mesh.vertexRegionIds[i] ?? 0) : 0;
+    const regSegs = segsByRegion.get(vReg);
+
+    if (regSegs && regSegs.length > 0) {
+      let sumX = 0;
+      let sumY = 0;
+      let totalW = 0;
+      for (let sIdx = 0; sIdx < regSegs.length; sIdx++) {
+        const s = regSegs[sIdx];
+        const d = distToSegment(
+          v.x,
+          v.y,
+          s.parent.restX,
+          s.parent.restY,
+          s.child.restX,
+          s.child.restY
+        );
+        const w = s.layerWeight / Math.pow(d + falloffPad, falloffPower);
+
+        const vx = v.x - s.parent.restX;
+        const vy = v.y - s.parent.restY;
+        const lx = (vx * s.rCos - vy * s.rSin) * s.stretch;
+        const ly = (vx * s.rSin + vy * s.rCos) * s.perpScale;
+        const tx = s.parent.x + (lx * s.cCos - ly * s.cSin);
+        const ty = s.parent.y + (lx * s.cSin + ly * s.cCos);
+
+        sumX += tx * w;
+        sumY += ty * w;
+        totalW += w;
+      }
+      deformed[i] = { x: sumX / (totalW || 1), y: sumY / (totalW || 1) };
+      continue;
+    }
+
+    // No segments in this region: check point bones in this region (supports split single-pin dragging!)
+    const regBones = bonesByRegion.get(vReg);
+    if (!regBones || regBones.length === 0) {
+      deformed[i] = { x: v.x, y: v.y };
+    } else if (regBones.length === 1) {
+      const b = regBones[0];
+      deformed[i] = {
+        x: v.x + (b.x - b.restX),
+        y: v.y + (b.y - b.restY),
+      };
+    } else {
+      let sumX = 0;
+      let sumY = 0;
+      let totalW = 0;
+      for (const b of regBones) {
+        const d = Math.hypot(v.x - b.restX, v.y - b.restY);
+        const w = 1 / Math.pow(d + falloffPad, falloffPower);
+        sumX += (v.x + (b.x - b.restX)) * w;
+        sumY += (v.y + (b.y - b.restY)) * w;
+        totalW += w;
+      }
+      deformed[i] = { x: sumX / (totalW || 1), y: sumY / (totalW || 1) };
+    }
+  }
+
+  return deformed;
+}
+
+/**
+ * Slices a PuppetMeshData cleanly along segment rawA -> rawB, duplicating vertices along
+ * the cut seam so each half moves & deforms 100% independently with zero topological bridge.
+ */
+export function slicePuppetMeshWithLine(
+  mesh: PuppetMeshData,
+  rawA: Point,
+  rawB: Point,
+  bones?: BoneNode[],
+  cutId?: string
+): {
+  mesh: PuppetMeshData;
+  didSlice: boolean;
+  restCutA: Point;
+  restCutB: Point;
+} {
+  const lenSq = (rawB.x - rawA.x) * (rawB.x - rawA.x) + (rawB.y - rawA.y) * (rawB.y - rawA.y);
+  if (lenSq < 16) {
+    return { mesh, didSlice: false, restCutA: rawA, restCutB: rawB };
+  }
+
+  const baseTris = getEffectiveMeshTriangles(mesh);
+  const visualVerts =
+    bones && bones.length > 0 && hasMovedBones(bones)
+      ? computeDeformedMeshVertices(mesh, bones)
+      : mesh.restVertices;
+
+  const abx = rawB.x - rawA.x;
+  const aby = rawB.y - rawA.y;
+  const abLen = Math.sqrt(lenSq);
+  const nx = -aby / abLen;
+  const ny = abx / abLen;
+
+  const sideOf = (p: Point): number => {
+    const s = (p.x - rawA.x) * nx + (p.y - rawA.y) * ny;
+    return Math.abs(s) < 1e-3 ? 1e-3 : s;
+  };
+
+  const projT = (p: Point): number => ((p.x - rawA.x) * abx + (p.y - rawA.y) * aby) / lenSq;
+
+  const nextRestVerts = mesh.restVertices.map((v) => ({ x: v.x, y: v.y }));
+  const nextTris: [number, number, number][] = [];
+
+  const posEdgeCutVert = new Map<string, number>();
+  const negEdgeCutVert = new Map<string, number>();
+  const cutSeamEdges: [number, number][] = [...(mesh.cutSeamEdges || [])];
+
+  const getOrCreateCutVert = (u: number, v: number, tEdge: number, sidePos: boolean): number => {
+    const lo = Math.min(u, v);
+    const hi = Math.max(u, v);
+    const key = `${lo}:${hi}`;
+    const map = sidePos ? posEdgeCutVert : negEdgeCutVert;
+    const cached = map.get(key);
+    if (cached !== undefined) return cached;
+
+    const rU = mesh.restVertices[u];
+    const rV = mesh.restVertices[v];
+    const newIdx = nextRestVerts.length;
+    nextRestVerts.push({
+      x: rU.x + (rV.x - rU.x) * tEdge,
+      y: rU.y + (rV.y - rU.y) * tEdge,
+    });
+    map.set(key, newIdx);
+    return newIdx;
+  };
+
+  let slicedCount = 0;
+
+  for (let t = 0; t < baseTris.length; t++) {
+    const [i0, i1, i2] = baseTris[t];
+    const p0 = visualVerts[i0];
+    const p1 = visualVerts[i1];
+    const p2 = visualVerts[i2];
+
+    const s0 = sideOf(p0);
+    const s1 = sideOf(p1);
+    const s2 = sideOf(p2);
+
+    const allPos = s0 > 0 && s1 > 0 && s2 > 0;
+    const allNeg = s0 < 0 && s1 < 0 && s2 < 0;
+    if (allPos || allNeg) {
+      nextTris.push([i0, i1, i2]);
+      continue;
+    }
+
+    // Triangle straddles infinite line AB; identify alone vertex vs other two
+    const idxArr = [i0, i1, i2];
+    const ptArr = [p0, p1, p2];
+    const sArr = [s0, s1, s2];
+
+    const posCount = (s0 > 0 ? 1 : 0) + (s1 > 0 ? 1 : 0) + (s2 > 0 ? 1 : 0);
+    const aloneSideIsPos = posCount === 1;
+    let aloneLocal = 0;
+    for (let k = 0; k < 3; k++) {
+      if ((sArr[k] > 0) === aloneSideIsPos) {
+        aloneLocal = k;
+        break;
+      }
+    }
+    const bLocal = (aloneLocal + 1) % 3;
+    const cLocal = (aloneLocal + 2) % 3;
+
+    const idxA = idxArr[aloneLocal];
+    const idxB = idxArr[bLocal];
+    const idxC = idxArr[cLocal];
+
+    const pA = ptArr[aloneLocal];
+    const pB = ptArr[bLocal];
+    const pC = ptArr[cLocal];
+
+    const sA = sArr[aloneLocal];
+    const sB = sArr[bLocal];
+    const sC = sArr[cLocal];
+
+    const tAB = Math.max(0.001, Math.min(0.999, Math.abs(sA) / (Math.abs(sA) + Math.abs(sB))));
+    const tAC = Math.max(0.001, Math.min(0.999, Math.abs(sA) / (Math.abs(sA) + Math.abs(sC))));
+
+    const visAB = { x: pA.x + (pB.x - pA.x) * tAB, y: pA.y + (pB.y - pA.y) * tAB };
+    const visAC = { x: pA.x + (pC.x - pA.x) * tAC, y: pA.y + (pC.y - pA.y) * tAC };
+
+    const segProj1 = projT(visAB);
+    const segProj2 = projT(visAC);
+    const minProj = Math.min(segProj1, segProj2);
+    const maxProj = Math.max(segProj1, segProj2);
+
+    // Only cut triangles touched by segment [rawA, rawB]
+    if (maxProj < -0.02 || minProj > 1.02) {
+      nextTris.push([i0, i1, i2]);
+      continue;
+    }
+
+    slicedCount += 1;
+
+    // Duplicate cut vertices cleanly for each side so there is zero vertex bridge across the cut
+    const cutAB_alone = getOrCreateCutVert(idxA, idxB, tAB, aloneSideIsPos);
+    const cutAC_alone = getOrCreateCutVert(idxA, idxC, tAC, aloneSideIsPos);
+    const cutAB_other = getOrCreateCutVert(idxA, idxB, tAB, !aloneSideIsPos);
+    const cutAC_other = getOrCreateCutVert(idxA, idxC, tAC, !aloneSideIsPos);
+
+    // Alone side: 1 triangle
+    nextTris.push([idxA, cutAB_alone, cutAC_alone]);
+    // Other side: 2 triangles (quad split cleanly along original orientation)
+    nextTris.push([idxB, idxC, cutAC_other]);
+    nextTris.push([idxB, cutAC_other, cutAB_other]);
+
+    cutSeamEdges.push([cutAB_alone, cutAC_alone]);
+    cutSeamEdges.push([cutAB_other, cutAC_other]);
+  }
+
+  // Approximate rest-space coordinates for rawA / rawB so cutLines replay faithfully
+  const mapVisualToRest = (pt: Point): Point => {
+    if (!bones || bones.length === 0 || !hasMovedBones(bones)) return { x: pt.x, y: pt.y };
+    let bestIdx = 0;
+    let bestD2 = Infinity;
+    for (let i = 0; i < visualVerts.length; i++) {
+      const dx = visualVerts[i].x - pt.x;
+      const dy = visualVerts[i].y - pt.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestIdx = i;
+      }
+    }
+    const v = visualVerts[bestIdx];
+    const r = mesh.restVertices[bestIdx];
+    return { x: pt.x + (r.x - v.x), y: pt.y + (r.y - v.y) };
+  };
+
+  const restCutA = mapVisualToRest(rawA);
+  const restCutB = mapVisualToRest(rawB);
+
+  if (slicedCount === 0) {
+    return { mesh, didSlice: false, restCutA, restCutB };
+  }
+
+  const nextTopo = computeMeshTopology(nextRestVerts.length, nextTris, nextRestVerts);
+  const nextCutLines: MeshCutLine[] = [
+    ...(mesh.cutLines || []),
+    { id: cutId || `cut-${Date.now()}`, a: restCutA, b: restCutB },
+  ];
+
+  return {
+    didSlice: true,
+    restCutA,
+    restCutB,
+    mesh: {
+      ...mesh,
+      restVertices: nextRestVerts,
+      triangles: nextTris,
+      triangleRegionIds: nextTopo.triangleRegionIds,
+      vertexRegionIds: nextTopo.vertexRegionIds,
+      regionCount: nextTopo.regionCount,
+      contourEdges: nextTopo.contourEdges,
+      cutSeamEdges,
+      cutLines: nextCutLines,
+    },
+  };
+}
+
+/**
+ * Updates existing bones after a scissor mesh cut:
+ * 1) Reassigns each bone's regionId to its mesh piece.
+ * 2) Severs parent-child bone links crossing the cut line.
+ * 3) If multiple independent mesh parts exist, ensures every separated piece has at least
+ *    one root handle bone so the artist can immediately drag & animate each piece independently!
+ */
+export function splitBonesAcrossCutLine(
+  bones: BoneNode[],
+  meshes: PuppetMeshData[],
+  cutA: Point,
+  cutB: Point
+): BoneNode[] {
+  if (meshes.length === 0) return bones;
+
+  const primary = meshes[0];
+  const findMeshForBone = (b: BoneNode): PuppetMeshData =>
+    meshes.find((m) => m.layerId === b.layerId) || primary;
+
+  // 1. Update regionId for all existing bones
+  const updated = bones.map((b) => {
+    const m = findMeshForBone(b);
+    return {
+      ...b,
+      regionId: findMeshRegionAtRestPoint(m, b.restX, b.restY),
+    };
+  });
+
+  const byId = new Map<string, BoneNode>(updated.map((b) => [b.id, b]));
+
+  // 2. Sever any parent->child bone link across different regions or intersecting cutA->cutB
+  for (let i = 0; i < updated.length; i++) {
+    const b = updated[i];
+    if (!b.parentId) continue;
+    const p = byId.get(b.parentId);
+    if (!p) continue;
+    const sameLayer = (b.layerId || primary.layerId) === (p.layerId || primary.layerId);
+    const diffRegion = sameLayer && b.regionId !== p.regionId;
+    const crossesCut =
+      segmentsIntersect2D(cutA, cutB, { x: p.x, y: p.y }, { x: b.x, y: b.y }) ||
+      segmentsIntersect2D(cutA, cutB, { x: p.restX, y: p.restY }, { x: b.restX, y: b.restY });
+    if (diffRegion || crossesCut) {
+      updated[i] = { ...b, parentId: null };
+    }
+  }
+
+  // 3. Ensure every separated region in any multi-part mesh has at least 1 control handle bone
+  const now = Date.now();
+  let extraCounter = 0;
+
+  for (const m of meshes) {
+    if ((m.regionCount || 1) <= 1) continue;
+    for (let r = 0; r < m.regionCount; r++) {
+      const hasBoneHere = updated.some(
+        (b) => (b.layerId || m.layerId) === m.layerId && (b.regionId ?? 0) === r
+      );
+      if (hasBoneHere) continue;
+
+      // Compute centroid of vertices in region r (and current deformed offset if any)
+      let sumX = 0;
+      let sumY = 0;
+      let cnt = 0;
+      for (let vIdx = 0; vIdx < m.restVertices.length; vIdx++) {
+        if ((m.vertexRegionIds[vIdx] ?? 0) === r) {
+          sumX += m.restVertices[vIdx].x;
+          sumY += m.restVertices[vIdx].y;
+          cnt += 1;
+        }
+      }
+      if (cnt === 0) continue;
+      const cx = sumX / cnt;
+      const cy = sumY / cnt;
+      extraCounter += 1;
+      updated.push({
+        id: `bone-part-${now}-${r}-${extraCounter}`,
+        parentId: null,
+        restX: cx,
+        restY: cy,
+        x: cx,
+        y: cy,
+        layerId: m.layerId,
+        label: `Parte ${r + 1}`,
+        regionId: r,
+      });
+    }
+  }
+
+  return updated;
+}
+
+/**
+ * Bakes each independent cut region of a mesh onto its own separate Layer
+ * so the user can also manipulate/toggle/animate each cut part independently in the Layers panel.
+ */
+export function bakeMeshRegionsToSeparateLayers(
+  project: Project,
+  frameIndex: number,
+  mesh: PuppetMeshData,
+  bones: BoneNode[]
+): {
+  nextLayers: LayerMeta[];
+  nextFrame: Frame;
+  createdLayerIds: string[];
+  updatedBones: BoneNode[];
+} | null {
+  const regionCount = Math.max(1, mesh.regionCount || 1);
+  if (regionCount <= 1) return null;
+  const currFrame = project.frames[frameIndex];
+  if (!currFrame) return null;
+
+  const origLayerIdx = project.layers.findIndex((l) => l.id === mesh.layerId);
+  const origLayer = origLayerIdx >= 0 ? project.layers[origLayerIdx] : null;
+  const baseName = origLayer?.name || 'Objeto';
+  const deformed = computeDeformedMeshVertices(mesh, bones);
+  const tris = getEffectiveMeshTriangles(mesh);
+
+  const now = Date.now();
+  const createdLayerIds: string[] = [];
+  const createdLayers: LayerMeta[] = [];
+  const createdElements: CanvasElement[] = [];
+
+  for (let reg = 0; reg < regionCount; reg++) {
+    const regTris = tris.filter((_, tIdx) => (mesh.triangleRegionIds[tIdx] ?? 0) === reg);
+    if (regTris.length === 0) continue;
+
+    // Render only triangles belonging to this region at full project resolution
+    const partCanvas = document.createElement('canvas');
+    partCanvas.width = project.width;
+    partCanvas.height = project.height;
+    const pCtx = partCanvas.getContext('2d');
+    if (pCtx) {
+      pCtx.imageSmoothingEnabled = true;
+      pCtx.imageSmoothingQuality = 'high';
+      const partMesh: PuppetMeshData = {
+        ...mesh,
+        triangles: regTris,
+        triangleRegionIds: regTris.map(() => 0),
+        regionCount: 1,
+      };
+      const texImg = mesh.hiResCanvas || mesh.sourceCanvas;
+      const uvRect =
+        mesh.hiResCanvas && mesh.hiResRect
+          ? mesh.hiResRect
+          : { x: 0, y: 0, width: mesh.sourceCanvas.width, height: mesh.sourceCanvas.height };
+
+      if (!renderMeshWebGL(pCtx, partMesh, deformed, texImg, uvRect, 0, 0, project.width, project.height)) {
+        renderMeshSoftwareFallback(
+          pCtx,
+          partMesh,
+          deformed,
+          texImg,
+          uvRect,
+          0,
+          0,
+          project.width,
+          project.height
+        );
+      }
+    }
+
+    const newLayerId = reg === 0 ? mesh.layerId : `layer-split-${now}-${reg}`;
+    const dataUrl = partCanvas.toDataURL('image/png');
+    registerBitmapCanvas(dataUrl, partCanvas);
+
+    createdLayerIds.push(newLayerId);
+    if (reg > 0) {
+      createdLayers.push({
+        id: newLayerId,
+        name: `${baseName} (Parte ${reg + 1})`,
+        visible: true,
+        opacity: origLayer?.opacity ?? 1,
+        blendMode: origLayer?.blendMode,
+      });
+    }
+
+    createdElements.push({
+      id: `split-part-${now}-${reg}`,
+      layerId: newLayerId,
+      type: 'bitmap',
+      x: 0,
+      y: 0,
+      width: project.width,
+      height: project.height,
+      dataUrl,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      opacity: 1,
+    });
+  }
+
+  // Remap layerId on bones belonging to each region and bake rest=current positions
+  const updatedBones: BoneNode[] = bones.map((b) => {
+    const isTarget = !b.layerId || b.layerId === mesh.layerId;
+    if (!isTarget) return { ...b };
+    const reg =
+      typeof b.regionId === 'number' && b.regionId >= 0 && b.regionId < regionCount
+        ? b.regionId
+        : findMeshRegionAtRestPoint(mesh, b.restX, b.restY);
+    const targetLid = createdLayerIds[reg] || mesh.layerId;
+    return {
+      ...b,
+      layerId: targetLid,
+      regionId: 0,
+      restX: b.x,
+      restY: b.y,
+    };
+  });
+
+  // Sever any remaining cross-layer parent chains
+  const boneById = new Map(updatedBones.map((b) => [b.id, b]));
+  for (let i = 0; i < updatedBones.length; i++) {
+    const b = updatedBones[i];
+    if (!b.parentId) continue;
+    const p = boneById.get(b.parentId);
+    if (p && p.layerId !== b.layerId) {
+      updatedBones[i] = { ...b, parentId: null };
+    }
+  }
+
+  const nextLayers = [...project.layers];
+  if (origLayerIdx >= 0) {
+    nextLayers[origLayerIdx] = {
+      ...nextLayers[origLayerIdx],
+      name: `${baseName} (Parte 1)`,
+    };
+    nextLayers.splice(origLayerIdx + 1, 0, ...createdLayers);
+  } else {
+    nextLayers.push(...createdLayers);
+  }
+
+  const remainingElements = currFrame.elements.filter((el) => el.layerId !== mesh.layerId);
+  const nextCutMap = { ...(currFrame.rigCutLinesByLayer || {}) };
+  delete nextCutMap[mesh.layerId];
+
+  const nextFrame: Frame = {
+    ...currFrame,
+    elements: [...remainingElements, ...createdElements],
+    rigBones: updatedBones.length > 0 ? updatedBones : undefined,
+    rigLayerIds: Array.from(new Set([...(currFrame.rigLayerIds || []), ...createdLayerIds])),
+    rigCutLinesByLayer: Object.keys(nextCutMap).length > 0 ? nextCutMap : undefined,
+  };
+
+  return { nextLayers, nextFrame, createdLayerIds, updatedBones };
+}
+
+// ============================================================================
+// WEBGL + SOFTWARE TRIANGLE MESH RASTERIZER
+// ============================================================================
 
 interface WebGLPuppetRenderer {
   canvas: HTMLCanvasElement;
@@ -395,7 +1432,6 @@ function getOrUploadGlTexture(
 ): WebGLTexture | null {
   const existing = renderer.textures.get(img);
   if (existing) {
-    // Refresh LRU order
     renderer.textures.delete(img);
     renderer.textures.set(img, existing);
     return existing;
@@ -444,11 +1480,7 @@ function renderMeshWebGL(
   const tex = getOrUploadGlTexture(renderer, texImg);
   if (!tex) return false;
 
-  const cols = mesh.cols;
-  const rows = mesh.rows;
-  const stride = cols + 1;
   const vertsCount = mesh.restVertices.length;
-
   const positions = new Float32Array(vertsCount * 2);
   const uvs = new Float32Array(vertsCount * 2);
   for (let i = 0; i < vertsCount; i++) {
@@ -459,18 +1491,14 @@ function renderMeshWebGL(
     uvs[i * 2 + 1] = (rv.y - uvRect.y) / uvRect.height;
   }
 
-  const triIndices: number[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (!mesh.activeCells[r * cols + c]) continue;
-      const i00 = r * stride + c;
-      const i10 = i00 + 1;
-      const i01 = i00 + stride;
-      const i11 = i01 + 1;
-      triIndices.push(i00, i10, i11, i00, i11, i01);
-    }
+  const tris = getEffectiveMeshTriangles(mesh);
+  if (tris.length === 0) return true;
+  const triIndices = new Uint16Array(tris.length * 3);
+  for (let t = 0; t < tris.length; t++) {
+    triIndices[t * 3] = tris[t][0];
+    triIndices[t * 3 + 1] = tris[t][1];
+    triIndices[t * 3 + 2] = tris[t][2];
   }
-  if (triIndices.length === 0) return true;
 
   const outScale = Math.min(2, Math.max(1, 2048 / Math.max(rw, rh)));
   const gw = Math.max(2, Math.round(rw * outScale));
@@ -507,7 +1535,7 @@ function renderMeshWebGL(
   gl.vertexAttribPointer(renderer.aUvLoc, 2, gl.FLOAT, false, 0, 0);
 
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, renderer.idxBuf);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(triIndices), gl.DYNAMIC_DRAW);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triIndices, gl.DYNAMIC_DRAW);
 
   gl.drawElements(gl.TRIANGLES, triIndices.length, gl.UNSIGNED_SHORT, 0);
 
@@ -543,9 +1571,6 @@ function renderMeshSoftwareFallback(
   if (!oCtx) return;
   const outImg = oCtx.createImageData(rw, rh);
   const outData = outImg.data;
-  const cols = mesh.cols;
-  const rows = mesh.rows;
-  const stride = cols + 1;
 
   const rasterTri = (i0: number, i1: number, i2: number) => {
     const d0 = deformed[i0];
@@ -628,16 +1653,9 @@ function renderMeshSoftwareFallback(
     }
   };
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (!mesh.activeCells[r * cols + c]) continue;
-      const i00 = r * stride + c;
-      const i10 = i00 + 1;
-      const i01 = i00 + stride;
-      const i11 = i01 + 1;
-      rasterTri(i00, i10, i11);
-      rasterTri(i00, i11, i01);
-    }
+  const tris = getEffectiveMeshTriangles(mesh);
+  for (let t = 0; t < tris.length; t++) {
+    rasterTri(tris[t][0], tris[t][1], tris[t][2]);
   }
 
   oCtx.putImageData(outImg, 0, 0);
@@ -656,23 +1674,10 @@ export function renderDeformedPuppet(
     return;
   }
 
-  const boneMap = new Map<string, BoneNode>();
-  for (const b of bones) boneMap.set(b.id, b);
-
-  // Build segments (parent -> child)
-  const segments: { parent: BoneNode; child: BoneNode }[] = [];
-  for (const b of bones) {
-    if (b.parentId) {
-      const p = boneMap.get(b.parentId);
-      if (p) segments.push({ parent: p, child: b });
-    }
-  }
-
-  // Compute deformed positions for every vertex
-  const deformed: { x: number; y: number }[] = new Array(mesh.restVertices.length);
-
-  if (segments.length === 0) {
-    // Only 1 root bone: simple translation (draw directly with zero mesh resampling!)
+  // Only take raw un-cut fast drawImage when there is 1 unbroken mesh and 1 single root bone
+  const isUncutSingleMesh = (mesh.regionCount || 1) <= 1 && (!mesh.cutLines || mesh.cutLines.length === 0);
+  const hasAnySegment = bones.some((b) => Boolean(b.parentId));
+  if (isUncutSingleMesh && !hasAnySegment && bones.length === 1) {
     const root = bones[0];
     const dx = root.x - root.restX;
     const dy = root.y - root.restY;
@@ -682,86 +1687,10 @@ export function renderDeformedPuppet(
     ctx.drawImage(mesh.sourceCanvas, dx, dy);
     ctx.restore();
     return;
-  } else {
-    const hasOwnLayerBones = bones.some((b) => b.layerId === mesh.layerId);
-
-    // Precompute segment transforms
-    const segTransforms = segments.map(({ parent, child }) => {
-      const rdx = child.restX - parent.restX;
-      const rdy = child.restY - parent.restY;
-      const rLen = Math.hypot(rdx, rdy) || 1;
-      const rAngle = Math.atan2(rdy, rdx);
-
-      const cdx = child.x - parent.x;
-      const cdy = child.y - parent.y;
-      const cLen = Math.hypot(cdx, cdy) || 1;
-      const cAngle = Math.atan2(cdy, cdx);
-
-      const stretch = Math.max(0.84, Math.min(1.2, cLen / rLen));
-      const perpScale = 1 + (stretch - 1) * 0.35;
-
-      let layerWeight = 1;
-      if (hasOwnLayerBones) {
-        const pMatch = parent.layerId === mesh.layerId;
-        const cMatch = child.layerId === mesh.layerId;
-        if (pMatch && cMatch) layerWeight = 4.0;
-        else if (pMatch || cMatch) layerWeight = 1.5;
-        else layerWeight = 0.08;
-      }
-
-      return {
-        parent,
-        child,
-        rCos: Math.cos(-rAngle),
-        rSin: Math.sin(-rAngle),
-        cCos: Math.cos(cAngle),
-        cSin: Math.sin(cAngle),
-        stretch,
-        perpScale,
-        layerWeight,
-      };
-    });
-
-    for (let i = 0; i < mesh.restVertices.length; i++) {
-      const v = mesh.restVertices[i];
-      let sumX = 0;
-      let sumY = 0;
-      let totalW = 0;
-
-      for (const s of segTransforms) {
-        const d = distToSegment(
-          v.x,
-          v.y,
-          s.parent.restX,
-          s.parent.restY,
-          s.child.restX,
-          s.child.restY
-        );
-        const w = s.layerWeight / Math.pow(d + falloffPad, falloffPower);
-
-        // Local coords in bone rest frame
-        const vx = v.x - s.parent.restX;
-        const vy = v.y - s.parent.restY;
-        const lx = (vx * s.rCos - vy * s.rSin) * s.stretch;
-        const ly = (vx * s.rSin + vy * s.rCos) * s.perpScale;
-
-        // World coords in bone deformed frame
-        const tx = s.parent.x + (lx * s.cCos - ly * s.cSin);
-        const ty = s.parent.y + (lx * s.cSin + ly * s.cCos);
-
-        sumX += tx * w;
-        sumY += ty * w;
-        totalW += w;
-      }
-
-      deformed[i] = {
-        x: sumX / (totalW || 1),
-        y: sumY / (totalW || 1),
-      };
-    }
   }
 
-  // Tight bounding box around deformed vertices so WebGL/software renders minimal pixels at high density
+  const deformed = computeDeformedMeshVertices(mesh, bones, falloffPad, falloffPower);
+
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -812,8 +1741,6 @@ export function bakePuppetToCanvas(
 
 /**
  * Real FABRIK (Forward And Backward Reaching Inverse Kinematics) solver.
- * Dragging an end-effector (e.g. hand, foot, head) automatically bends parent joints
- * (e.g. elbow/shoulder, knee/hip) while preserving rest bone lengths.
  */
 export function solveBoneIK(
   bones: BoneNode[],
@@ -830,7 +1757,6 @@ export function solveBoneIK(
   const target = boneMap.get(targetBoneId);
   if (!target) return bones;
 
-  // Build ancestor chain from root (or max 5 links) down to targetBoneId
   const chainReversed: BoneNode[] = [target];
   let curr: BoneNode = target;
   const visited = new Set<string>([target.id]);
@@ -842,9 +1768,8 @@ export function solveBoneIK(
     chainReversed.push(p);
     curr = p;
   }
-  const chain = chainReversed.reverse(); // [rootAnchor, ..., parent, target]
+  const chain = chainReversed.reverse();
 
-  // Helper to translate all descendants of a bone (that are not part of the chain) by (dx, dy)
   const chainIds = new Set(chain.map((b) => b.id));
   const translateSubtree = (parentId: string, dx: number, dy: number) => {
     if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return;
@@ -858,7 +1783,6 @@ export function solveBoneIK(
   };
 
   if (chain.length === 1) {
-    // Dragging root node translates the whole skeleton subtree cleanly
     const dx = targetX - target.x;
     const dy = targetY - target.y;
     target.x = targetX;
@@ -867,10 +1791,7 @@ export function solveBoneIK(
     return bones.map((b) => boneMap.get(b.id) || b);
   }
 
-  // Record old positions so downstream sub-branches follow smoothly
   const oldPos = chain.map((b) => ({ x: b.x, y: b.y }));
-
-  // Rest lengths between consecutive joints in chain
   const lengths: number[] = [];
   let totalLength = 0;
   for (let i = 0; i < chain.length - 1; i++) {
@@ -886,7 +1807,6 @@ export function solveBoneIK(
   const distToRoot = Math.hypot(targetX - rootAnchor.x, targetY - rootAnchor.y);
 
   if (pinRoot && distToRoot >= totalLength) {
-    // Target is beyond reach: stretch straight along the vector from rootAnchor to target
     const dirX = distToRoot > 1e-4 ? (targetX - rootAnchor.x) / distToRoot : 1;
     const dirY = distToRoot > 1e-4 ? (targetY - rootAnchor.y) / distToRoot : 0;
     pos[0] = { x: rootAnchor.x, y: rootAnchor.y };
@@ -897,10 +1817,8 @@ export function solveBoneIK(
       };
     }
   } else {
-    // Run FABRIK iterations (fast & stable)
     const iterations = 14;
     for (let it = 0; it < iterations; it++) {
-      // Forward reaching: pull end-effector to target
       pos[pos.length - 1] = { x: targetX, y: targetY };
       for (let i = pos.length - 2; i >= 0; i--) {
         const dx = pos[i].x - pos[i + 1].x;
@@ -913,7 +1831,6 @@ export function solveBoneIK(
       }
 
       if (pinRoot) {
-        // Backward reaching: anchor root and push outward
         pos[0] = { x: rootAnchor.x, y: rootAnchor.y };
         for (let i = 0; i < pos.length - 1; i++) {
           const dx = pos[i + 1].x - pos[i].x;
@@ -932,7 +1849,6 @@ export function solveBoneIK(
     }
   }
 
-  // Write solved positions back and translate attached non-chain subtrees
   for (let i = 0; i < chain.length; i++) {
     const b = chain[i];
     const dx = pos[i].x - oldPos[i].x;
@@ -945,19 +1861,199 @@ export function solveBoneIK(
   return bones.map((b) => boneMap.get(b.id) || b);
 }
 
+// ============================================================================
+// OBJECT-ADAPTED VISUAL MESH & SCISSOR LINE OVERLAYS
+// ============================================================================
+
+const REGION_MESH_PALETTE = [
+  { fill: 'rgba(34, 211, 238, 0.055)', wire: 'rgba(56, 189, 248, 0.30)', edge: 'rgba(34, 211, 238, 0.90)' },
+  { fill: 'rgba(251, 146, 60, 0.07)', wire: 'rgba(251, 146, 60, 0.34)', edge: 'rgba(251, 146, 60, 0.92)' },
+  { fill: 'rgba(167, 139, 250, 0.07)', wire: 'rgba(167, 139, 250, 0.34)', edge: 'rgba(167, 139, 250, 0.92)' },
+  { fill: 'rgba(52, 211, 153, 0.07)', wire: 'rgba(52, 211, 153, 0.34)', edge: 'rgba(52, 211, 153, 0.92)' },
+];
+
+export function drawBoneMeshOverlay(
+  ctx: CanvasRenderingContext2D,
+  meshes: PuppetMeshData[],
+  bones: BoneNode[],
+  canvasWidth: number,
+  falloffPad = 22,
+  falloffPower = 2.2
+) {
+  if (meshes.length === 0) return;
+  const scaleFactor = Math.max(1, canvasWidth / 850);
+
+  for (const mesh of meshes) {
+    const tris = getEffectiveMeshTriangles(mesh);
+    if (tris.length === 0) continue;
+
+    const verts =
+      bones.length > 0 && hasMovedBones(bones)
+        ? computeDeformedMeshVertices(mesh, bones, falloffPad, falloffPower)
+        : mesh.restVertices;
+
+    const regCount = Math.max(1, mesh.regionCount || 1);
+
+    ctx.save();
+
+    // 1. Subtle region tint + interior wireframe per region
+    for (let r = 0; r < regCount; r++) {
+      const style = REGION_MESH_PALETTE[r % REGION_MESH_PALETTE.length];
+
+      ctx.beginPath();
+      for (let t = 0; t < tris.length; t++) {
+        if (regCount > 1 && (mesh.triangleRegionIds[t] ?? 0) !== r) continue;
+        const [i0, i1, i2] = tris[t];
+        const p0 = verts[i0];
+        const p1 = verts[i1];
+        const p2 = verts[i2];
+        ctx.moveTo(p0.x, p0.y);
+        ctx.lineTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.closePath();
+      }
+      ctx.fillStyle = style.fill;
+      ctx.fill();
+      ctx.lineWidth = 0.95 * scaleFactor;
+      ctx.strokeStyle = style.wire;
+      ctx.stroke();
+    }
+
+    // 2. Crisp silhouette contour edges around adapted object shape
+    if (mesh.contourEdges.length > 0) {
+      for (let r = 0; r < regCount; r++) {
+        const style = REGION_MESH_PALETTE[r % REGION_MESH_PALETTE.length];
+        ctx.beginPath();
+        for (let eIdx = 0; eIdx < mesh.contourEdges.length; eIdx++) {
+          const [a, b] = mesh.contourEdges[eIdx];
+          if (regCount > 1 && (mesh.vertexRegionIds[a] ?? 0) !== r) continue;
+          const pa = verts[a];
+          const pb = verts[b];
+          ctx.moveTo(pa.x, pa.y);
+          ctx.lineTo(pb.x, pb.y);
+        }
+        ctx.lineWidth = 1.9 * scaleFactor;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = style.edge;
+        ctx.stroke();
+      }
+    }
+
+    // 3. Highlight scissor cut seams if object was divided
+    if (mesh.cutSeamEdges && mesh.cutSeamEdges.length > 0) {
+      ctx.beginPath();
+      for (const [a, b] of mesh.cutSeamEdges) {
+        const pa = verts[a];
+        const pb = verts[b];
+        if (!pa || !pb) continue;
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+      }
+      ctx.lineWidth = 2.6 * scaleFactor;
+      ctx.strokeStyle = 'rgba(251, 113, 133, 0.94)';
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
+export function drawScissorCutOverlay(
+  ctx: CanvasRenderingContext2D,
+  start: Point,
+  end: Point,
+  canvasWidth: number,
+  meshes?: PuppetMeshData[],
+  bones?: BoneNode[]
+) {
+  const scaleFactor = Math.max(1, canvasWidth / 850);
+
+  ctx.save();
+
+  // Highlight triangles intersected by the current scissor cut preview line
+  if (meshes && meshes.length > 0) {
+    const abx = end.x - start.x;
+    const aby = end.y - start.y;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq > 16) {
+      const len = Math.sqrt(lenSq);
+      const nx = -aby / len;
+      const ny = abx / len;
+      ctx.beginPath();
+      for (const mesh of meshes) {
+        const verts =
+          bones && bones.length > 0 && hasMovedBones(bones)
+            ? computeDeformedMeshVertices(mesh, bones)
+            : mesh.restVertices;
+        for (const [i0, i1, i2] of getEffectiveMeshTriangles(mesh)) {
+          const p0 = verts[i0];
+          const p1 = verts[i1];
+          const p2 = verts[i2];
+          const s0 = (p0.x - start.x) * nx + (p0.y - start.y) * ny;
+          const s1 = (p1.x - start.x) * nx + (p1.y - start.y) * ny;
+          const s2 = (p2.x - start.x) * nx + (p2.y - start.y) * ny;
+          if ((s0 > 0 && s1 > 0 && s2 > 0) || (s0 < 0 && s1 < 0 && s2 < 0)) continue;
+          const cx = (p0.x + p1.x + p2.x) / 3;
+          const cy = (p0.y + p1.y + p2.y) / 3;
+          const proj = ((cx - start.x) * abx + (cy - start.y) * aby) / lenSq;
+          if (proj < -0.05 || proj > 1.05) continue;
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.closePath();
+        }
+      }
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.28)';
+      ctx.fill();
+    }
+  }
+
+  // Outer shadow line
+  ctx.beginPath();
+  ctx.moveTo(start.x, start.y);
+  ctx.lineTo(end.x, end.y);
+  ctx.lineWidth = 4.2 * scaleFactor;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)';
+  ctx.stroke();
+
+  // Crisp dashed cut line
+  ctx.beginPath();
+  ctx.setLineDash([8 * scaleFactor, 5 * scaleFactor]);
+  ctx.moveTo(start.x, start.y);
+  ctx.lineTo(end.x, end.y);
+  ctx.lineWidth = 2.4 * scaleFactor;
+  ctx.strokeStyle = '#fb7185';
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Endpoints
+  for (const pt of [start, end]) {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 6.5 * scaleFactor, 0, Math.PI * 2);
+    ctx.fillStyle = '#fb7185';
+    ctx.fill();
+    ctx.lineWidth = 2 * scaleFactor;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 export function drawBoneOverlay(
   ctx: CanvasRenderingContext2D,
   bones: BoneNode[],
   selectedBoneId: string | null,
   canvasWidth: number,
-  ikMode = false
+  ikMode = false,
+  chainMode = false
 ) {
   if (bones.length === 0) return;
 
   const boneMap = new Map<string, BoneNode>();
   for (const b of bones) boneMap.set(b.id, b);
 
-  // Identify leaf / end-effector bones for IK badge highlight
   const hasChildren = new Set<string>();
   for (const b of bones) {
     if (b.parentId) hasChildren.add(b.parentId);
@@ -967,15 +2063,13 @@ export function drawBoneOverlay(
   const lineW = 3.5 * scaleFactor;
   const jointR = 11 * scaleFactor;
 
-  // Draw bone lines connecting child -> parent
   for (const b of bones) {
     if (!b.parentId) continue;
     const p = boneMap.get(b.parentId);
     if (!p) continue;
 
-    // Outer white halo
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.strokeStyle = chainMode ? 'rgba(253, 224, 71, 0.92)' : 'rgba(255,255,255,0.92)';
     ctx.lineWidth = lineW + 3 * scaleFactor;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -983,8 +2077,7 @@ export function drawBoneOverlay(
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
 
-    // Inner bone segment
-    ctx.strokeStyle = ikMode ? '#0ea5e9' : '#2563eb';
+    ctx.strokeStyle = chainMode ? '#f59e0b' : ikMode ? '#0ea5e9' : '#2563eb';
     ctx.lineWidth = lineW;
     ctx.beginPath();
     ctx.moveTo(p.x, p.y);
@@ -993,18 +2086,16 @@ export function drawBoneOverlay(
     ctx.restore();
   }
 
-  // Draw joint nodes
   for (const b of bones) {
     const isRoot = b.parentId === null;
     const isSel = b.id === selectedBoneId;
     const isLeaf = !hasChildren.has(b.id);
 
     ctx.save();
-    if (ikMode && isLeaf && !isRoot) {
-      // Subtle IK end-effector target ring
+    if ((ikMode || chainMode) && (isLeaf || isSel) && !isRoot) {
       ctx.beginPath();
-      ctx.arc(b.x, b.y, jointR * 1.48, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      ctx.arc(b.x, b.y, jointR * (isSel ? 1.65 : 1.45), 0, Math.PI * 2);
+      ctx.strokeStyle = chainMode ? 'rgba(245, 158, 11, 0.88)' : 'rgba(56, 189, 248, 0.85)';
       ctx.lineWidth = 2 * scaleFactor;
       ctx.setLineDash([4 * scaleFactor, 3 * scaleFactor]);
       ctx.stroke();
@@ -1013,17 +2104,46 @@ export function drawBoneOverlay(
 
     ctx.beginPath();
     ctx.arc(b.x, b.y, jointR, 0, Math.PI * 2);
-    ctx.fillStyle = isSel ? '#f59e0b' : isRoot ? '#10b981' : ikMode && isLeaf ? '#06b6d4' : '#3b82f6';
+    ctx.fillStyle = isSel
+      ? '#f59e0b'
+      : isRoot
+      ? '#10b981'
+      : chainMode && isLeaf
+      ? '#fb923c'
+      : ikMode && isLeaf
+      ? '#06b6d4'
+      : '#3b82f6';
     ctx.fill();
     ctx.lineWidth = 2.5 * scaleFactor;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
-    // Center dot
     ctx.beginPath();
     ctx.arc(b.x, b.y, jointR * 0.32, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
+
+    if (isSel && b.label) {
+      const fontSize = Math.round(11 * scaleFactor);
+      ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      const tw = ctx.measureText(b.label).width;
+      const padX = 7 * scaleFactor;
+      const boxW = tw + padX * 2;
+      const boxH = fontSize + 8 * scaleFactor;
+      const bx = b.x - boxW / 2;
+      const by = b.y - jointR * 1.9 - boxH;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = chainMode ? 'rgba(245, 158, 11, 0.85)' : 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1.2 * scaleFactor;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 6 * scaleFactor);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(b.label, b.x, by + boxH / 2);
+    }
     ctx.restore();
   }
 }

@@ -152,7 +152,28 @@ export type ToolType =
   | 'tool-propagate-layer-all'
   | 'tool-micro-jitter-frame'
   | 'ellipse-guide'
-  | 'trajectory-tracer';
+  | 'trajectory-tracer'
+  | 'smart-shape'
+  | 'kaleidoscope-draw'
+  | 'parallel-hatch-ruler'
+  | 'radial-focus-ruler'
+  | 'mirror-lasso-fill'
+  | 'magic-eraser-color'
+  | 'gradient-stroke-pen'
+  | 'ribbon-parallel-3'
+  | 'pixel-mosaic-brush'
+  | 'spatter-mask-sprayer'
+  | 'shape-triangle-tool'
+  | 'shape-arrow-tool'
+  | 'shape-speech-cloud'
+  | 'tool-cel-highlight-band'
+  | 'tool-chromatic-outline'
+  | 'tool-sketch-clean-merge'
+  | 'tool-halftone-shadow-auto'
+  | 'tool-perspective-extrude-2d'
+  | 'tool-auto-color-harmonize'
+  | 'tool-sketch-symmetry-bake'
+  | 'mesh-scissor';
 
 export type PerspectiveMode = '1pt' | '2pt' | '3pt';
 export type LiquifyMode = 'push' | 'bloat' | 'pinch' | 'twirl';
@@ -562,6 +583,17 @@ export type BrushStyle =
   | 'foliage-cluster'
   | 'fractal-crack-bolt'
   | 'chrome-highlight'
+  | 'airbrush-soft-pro'
+  | 'airbrush-hard-edge'
+  | 'airbrush-stipple-noise'
+  | 'airbrush-spatter-mist'
+  | 'airbrush-neon-bloom'
+  | 'airbrush-dual-gradient'
+  | 'airbrush-velvet-shader'
+  | 'airbrush-stencil-crisp'
+  | 'airbrush-starlight-dust'
+  | 'airbrush-graffiti-cap'
+  | 'airbrush-directional-fan'
   | (string & {});
 
 export interface CustomBrush {
@@ -589,6 +621,7 @@ export type BrushCategory =
   | 'Lápices y Carboncillo'
   | 'Pintura y Acuarela'
   | 'Marcadores y Caligrafía'
+  | 'Aerógrafos'
   | 'Texturas y Efectos';
 
 export interface BrushPresetInfo {
@@ -604,6 +637,12 @@ export interface Point {
   y: number;
 }
 
+export interface MeshCutLine {
+  id: string;
+  a: Point;
+  b: Point;
+}
+
 export interface BoneNode {
   id: string;
   parentId: string | null;
@@ -612,6 +651,8 @@ export interface BoneNode {
   x: number;
   y: number;
   layerId?: string;
+  label?: string;
+  regionId?: number;
 }
 
 export type ArtSubLayer = 'line-art' | 'color-art';
@@ -783,6 +824,7 @@ export interface Frame {
   pegPoses?: Record<string, FramePegPose>;
   rigBones?: BoneNode[];
   rigLayerIds?: string[];
+  rigCutLinesByLayer?: Record<string, MeshCutLine[]>;
   liveEffectsByLayer?: Record<string, LayerEffectsConfig | null>;
 }
 

@@ -6,6 +6,7 @@ import {
   SelectionState,
 } from '../types/animation';
 import {
+  applyFloodDilation,
   copyFromActiveLayer,
   createEraseMaskElement,
   hexToRgb,
@@ -484,7 +485,9 @@ export interface LiveFillSession {
   startClientX: number;
   fillHex: string;
   opacity: number;
+  baseTolerance: number;
   tolerance: number;
+  dilation: number;
   srcData: Uint8ClampedArray;
   previewElement: CanvasElement | null;
 }
@@ -498,7 +501,8 @@ export function runFloodFillFromBuffer(
   sy: number,
   fillHex: string,
   opacity: number,
-  tolerance: number
+  tolerance: number,
+  dilation: number = 1
 ): CanvasElement | null {
   if (sx < 0 || sx >= w || sy < 0 || sy >= h) return null;
   const startOffset = (sy * w + sx) * 4;
@@ -587,31 +591,24 @@ export function runFloodFillFromBuffer(
 
   if (maxX < minX || maxY < minY) return null;
 
-  // 1px fringe dilation so anti-aliased outlines have zero white halos
-  const dilatePad = 1;
-  const padMinX = Math.max(0, minX - dilatePad);
-  const padMinY = Math.max(0, minY - dilatePad);
-  const padMaxX = Math.min(w - 1, maxX + dilatePad);
-  const padMaxY = Math.min(h - 1, maxY + dilatePad);
-
-  for (let y = padMinY; y <= padMaxY; y++) {
-    for (let x = padMinX; x <= padMaxX; x++) {
-      const p = y * w + x;
-      if (visited[p]) continue;
-      if (
-        (x > 0 && visited[p - 1]) ||
-        (x < w - 1 && visited[p + 1]) ||
-        (y > 0 && visited[p - w]) ||
-        (y < h - 1 && visited[p + w])
-      ) {
-        const o = p * 4;
-        outData[o] = fillR;
-        outData[o + 1] = fillG;
-        outData[o + 2] = fillB;
-        outData[o + 3] = 200;
-      }
-    }
-  }
+  const dilatedBounds = applyFloodDilation(
+    visited,
+    outData,
+    w,
+    h,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    fillR,
+    fillG,
+    fillB,
+    dilation
+  );
+  const padMinX = dilatedBounds.minX;
+  const padMinY = dilatedBounds.minY;
+  const padMaxX = dilatedBounds.maxX;
+  const padMaxY = dilatedBounds.maxY;
 
   outCtx.putImageData(outImg, 0, 0);
   const bw = padMaxX - padMinX + 1;
@@ -650,7 +647,8 @@ export function createLiveFillSession(
   clientX: number,
   fillHex: string,
   opacity: number,
-  initialTolerance: number = 38
+  initialTolerance: number = 38,
+  dilation: number = 1
 ): LiveFillSession | null {
   const w = project.width;
   const h = project.height;
@@ -684,7 +682,8 @@ export function createLiveFillSession(
     sy,
     fillHex,
     opacity,
-    initialTolerance
+    initialTolerance,
+    dilation
   );
 
   return {
@@ -695,7 +694,9 @@ export function createLiveFillSession(
     startClientX: clientX,
     fillHex,
     opacity,
+    baseTolerance: initialTolerance,
     tolerance: initialTolerance,
+    dilation,
     srcData,
     previewElement,
   };

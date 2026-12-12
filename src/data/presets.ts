@@ -90,7 +90,20 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'neon-marker', name: 'Rotulador Fluorescente', category: 'Marcadores y Caligrafía', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },
   { id: 'ribbon-fold-brush', name: 'Cinta / Tela 3D', category: 'Marcadores y Caligrafía', defaultTaperStart: 0.8, defaultTaperEnd: 0.7 },
 
-  // Texturas y Efectos (13)
+  // Aerógrafos (11)
+  { id: 'airbrush-soft-pro', name: 'Aerógrafo Suave HD', category: 'Aerógrafos', defaultTaperStart: 0.6, defaultTaperEnd: 0.6 },
+  { id: 'airbrush-hard-edge', name: 'Aerógrafo Borde Duro', category: 'Aerógrafos', defaultTaperStart: 0.8, defaultTaperEnd: 0.8 },
+  { id: 'airbrush-stipple-noise', name: 'Aerógrafo Grano Fino', category: 'Aerógrafos', defaultTaperStart: 0.7, defaultTaperEnd: 0.7 },
+  { id: 'airbrush-spatter-mist', name: 'Aerógrafo Rocío Micro', category: 'Aerógrafos', defaultTaperStart: 0.65, defaultTaperEnd: 0.65 },
+  { id: 'airbrush-neon-bloom', name: 'Aerógrafo Neón Glow', category: 'Aerógrafos', defaultTaperStart: 0.5, defaultTaperEnd: 0.5 },
+  { id: 'airbrush-dual-gradient', name: 'Aerógrafo Bicolor Dual', category: 'Aerógrafos', defaultTaperStart: 0.7, defaultTaperEnd: 0.7 },
+  { id: 'airbrush-velvet-shader', name: 'Aerógrafo Sombra Terciopelo', category: 'Aerógrafos', defaultTaperStart: 0.45, defaultTaperEnd: 0.45 },
+  { id: 'airbrush-stencil-crisp', name: 'Aerógrafo Esténcil', category: 'Aerógrafos', defaultTaperStart: 0.9, defaultTaperEnd: 0.9 },
+  { id: 'airbrush-starlight-dust', name: 'Aerógrafo Polvo Estelar', category: 'Aerógrafos', defaultTaperStart: 0.55, defaultTaperEnd: 0.55 },
+  { id: 'airbrush-graffiti-cap', name: 'Aerógrafo Boquilla Graffiti', category: 'Aerógrafos', defaultTaperStart: 0.85, defaultTaperEnd: 0.75 },
+  { id: 'airbrush-directional-fan', name: 'Aerógrafo Abanico Plano', category: 'Aerógrafos', defaultTaperStart: 0.75, defaultTaperEnd: 0.75 },
+
+  // Texturas y Efectos (14)
   { id: 'airbrush', name: 'Aerógrafo', category: 'Texturas y Efectos', defaultTaperStart: 0.8, defaultTaperEnd: 0.8 },
   { id: 'spray', name: 'Pincel Textura', category: 'Texturas y Efectos', defaultTaperStart: 0.75, defaultTaperEnd: 0.75 },
   { id: 'halftone-dots', name: 'Trama Semitono', category: 'Texturas y Efectos', defaultTaperStart: 0.85, defaultTaperEnd: 0.85 },

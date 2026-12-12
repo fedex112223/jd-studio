@@ -13,7 +13,8 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Activity, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon, CircleDot,
-  Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route, Loader2
+  Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route, Loader2,
+  Triangle, ArrowUpRight, Cloud
 } from 'lucide-react';
 import {
   ANIMATION_STYLE_PRESETS,
@@ -602,6 +603,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'advanced-onion', label: 'Papel Cebolla Pro', icon: Ghost, highlight: true },
     { id: 'morphing', label: 'Morphing', icon: ArrowLeftRight, highlight: true },
     { id: 'bone-deformer', label: 'Bone Deformer', icon: Bone, highlight: true },
+    { id: 'mesh-scissor', label: 'Tijera de Malla', icon: Scissors, highlight: true },
     { id: 'curve-deformer', label: 'Curve Deformer', icon: Spline, highlight: true },
     { id: 'envelope-deformer', label: 'Envelope Deformer', icon: BoxSelect, highlight: true },
     { id: 'master-controllers', label: 'Master Controllers', icon: Sliders, highlight: true },
@@ -650,6 +652,26 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'tool-clone-to-next-frame', label: 'Clonar Sig. Fot.', icon: CopyPlus, highlight: true },
     { id: 'tool-propagate-layer-all', label: 'Propagar Todos', icon: Repeat, highlight: true },
     { id: 'tool-micro-jitter-frame', label: 'Vibración Trazo', icon: Activity, highlight: true },
+    { id: 'smart-shape', label: 'Forma Inteligente', icon: Sparkles, highlight: true },
+    { id: 'kaleidoscope-draw', label: 'Caleidoscopio Live', icon: Orbit, highlight: true },
+    { id: 'parallel-hatch-ruler', label: 'Regla Paralelas', icon: Ruler, highlight: true },
+    { id: 'radial-focus-ruler', label: 'Regla Fuga Radial', icon: CircleDot, highlight: true },
+    { id: 'mirror-lasso-fill', label: 'Lazo Espejo', icon: FlipHorizontal2, highlight: true },
+    { id: 'magic-eraser-color', label: 'Borrador Color', icon: Eraser, highlight: true },
+    { id: 'gradient-stroke-pen', label: 'Trazo Degradado', icon: Contrast, highlight: true },
+    { id: 'ribbon-parallel-3', label: 'Triple Trazo', icon: Layers, highlight: true },
+    { id: 'pixel-mosaic-brush', label: 'Mosaico Pixel', icon: Grid2x2, highlight: true },
+    { id: 'spatter-mask-sprayer', label: 'Spray Partículas', icon: SprayCan, highlight: true },
+    { id: 'shape-triangle-tool', label: 'Triángulo Drag', icon: Triangle, highlight: true },
+    { id: 'shape-arrow-tool', label: 'Flecha Vectorial', icon: ArrowUpRight, highlight: true },
+    { id: 'shape-speech-cloud', label: 'Nube / Globo Cómic', icon: Cloud, highlight: true },
+    { id: 'tool-cel-highlight-band', label: 'Banda Brillo Cel', icon: SunMedium, highlight: true },
+    { id: 'tool-chromatic-outline', label: 'Borde Cromático', icon: Palette, highlight: true },
+    { id: 'tool-sketch-clean-merge', label: 'Unificar Boceto', icon: Pencil, highlight: true },
+    { id: 'tool-halftone-shadow-auto', label: 'Sombra Trama Auto', icon: Disc, highlight: true },
+    { id: 'tool-perspective-extrude-2d', label: 'Extrusión 3D', icon: Box, highlight: true },
+    { id: 'tool-auto-color-harmonize', label: 'Armonizar Capa', icon: SwatchBook, highlight: true },
+    { id: 'tool-sketch-symmetry-bake', label: 'Simetrizar Capa', icon: FlipHorizontal, highlight: true },
     { id: 'gyx-ai', label: 'Gyx Ai (Directora)', icon: GyxAiIcon, highlight: true },
   ];
 
@@ -862,7 +884,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </label>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {[
-                    { id: 'bone-puppet', label: 'Bone Puppet', desc: 'Huesos y marioneta', icon: Bone },
+                    { id: 'bone-puppet', label: 'Bone Puppet', desc: 'Huesos y malla adaptada', icon: Bone },
+                    { id: 'mesh-scissor', label: 'Tijera de Malla', desc: 'Divide la malla en 2 partes', icon: Scissors },
                     { id: 'inverse-kinematics', label: 'Cinemática IK', desc: 'Cadenas articulares', icon: Sliders },
                     { id: 'bone-deformer', label: 'Deformador Huesos', desc: 'Flexión de extremidades', icon: SlidersHorizontal },
                     { id: 'rotate-3d-2d', label: 'Rotación 3D→2D', desc: 'Perspectiva y giro 3D', icon: Rotate3d },
@@ -1314,6 +1337,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         'Lápices y Carboncillo',
                         'Pintura y Acuarela',
                         'Marcadores y Caligrafía',
+                        'Aerógrafos',
                         'Texturas y Efectos',
                       ] as const
                     ).map((cat) => (

@@ -23,7 +23,7 @@ import {
 } from '../types/animation';
 import {
   createPrivateVault,
-  deletePrivateVaultWithPassword,
+  deletePrivateVault,
   unlockPrivateVault,
 } from '../utils/privateVaultApi';
 
@@ -134,7 +134,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
 
     const cleanName = publicName.trim();
     if (!cleanName) {
-      setError('Ingresa un nombre público para poder buscar esta carpeta.');
+      setError('Ingresa un nombre público para poder buscar este proyecto.');
       return;
     }
     if (password.length < 4) {
@@ -217,7 +217,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
       onCreated(session, { openImmediately, removeSourceProjectId });
       onClose();
     } catch (err: any) {
-      setError(err?.message || 'No se pudo cifrar y crear el proyecto privado.');
+      setError(err?.message || 'No se pudo cifrar y crear el proyecto remoto cifrado.');
     } finally {
       setSubmitting(false);
     }
@@ -242,7 +242,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-bold text-white truncate">
-                Crear Carpeta de Proyecto Privado
+                Crear Proyecto Remoto Cifrado
               </h2>
               <p className="text-[11px] text-neutral-300/80 truncate">
                 Cifrado AES-256 con contraseña del dueño · Buscable por nombre público
@@ -350,7 +350,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
           {/* Content Source Tabs */}
           <div className="space-y-3">
             <label className="block text-xs font-semibold text-neutral-200">
-              ¿Qué habrá guardado dentro de esta carpeta privada?
+              ¿Qué habrá guardado dentro de este proyecto remoto cifrado?
             </label>
             <div className="grid grid-cols-3 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
               <button
@@ -552,7 +552,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
                           onChange={(e) => setMoveInsteadOfCopy(e.target.checked)}
                           className="rounded border-neutral-600 bg-neutral-900"
                         />
-                        <span>Quitar copia pública de "Tus Proyectos" al moverlo a carpeta privada</span>
+                        <span>Quitar copia pública de "Tus Proyectos" al moverlo a proyecto remoto cifrado</span>
                       </label>
                     )}
                   </>
@@ -594,7 +594,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
               onChange={(e) => setOpenImmediately(e.target.checked)}
               className="rounded border-neutral-600 bg-neutral-900"
             />
-            <span>Abrir estudio automáticamente después de crear la carpeta privada</span>
+            <span>Abrir estudio automáticamente después de crear el proyecto remoto cifrado</span>
           </label>
         </div>
 
@@ -606,7 +606,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
             className="w-full py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-neutral-950 text-sm font-bold rounded-2xl transition-all flex items-center justify-center gap-2 min-h-[46px] shadow-lg"
           >
             <ShieldCheck className="w-4 h-4" />
-            {submitting ? 'Cifrando proyecto...' : 'Crear y Cifrar Proyecto Privado'}
+            {submitting ? 'Cifrando proyecto...' : 'Crear y Cifrar Proyecto Remoto'}
           </button>
         </div>
       </form>
@@ -650,6 +650,22 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+
+    if (isDelete) {
+      setLoading(true);
+      try {
+        await deletePrivateVault(vault);
+        setPassword('');
+        onDeleted(vault.id);
+        onClose();
+      } catch (err: any) {
+        setError(err?.message || 'No se pudo eliminar el proyecto remoto cifrado.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     if (!password) {
       setError('Ingresa la contraseña del creador.');
       return;
@@ -657,17 +673,10 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
 
     setLoading(true);
     try {
-      if (isDelete) {
-        await deletePrivateVaultWithPassword(vault, password);
-        setPassword('');
-        onDeleted(vault.id);
-        onClose();
-      } else {
-        const session = await unlockPrivateVault(vault, password);
-        setPassword('');
-        onUnlocked(session);
-        onClose();
-      }
+      const session = await unlockPrivateVault(vault, password);
+      setPassword('');
+      onUnlocked(session);
+      onClose();
     } catch (err: any) {
       setError(err?.message || 'Contraseña incorrecta.');
     } finally {
@@ -699,7 +708,7 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-white truncate">
-                {isDelete ? 'Eliminar Carpeta Privada' : 'Acceso a Proyecto Privado'}
+                {isDelete ? 'Eliminar Proyecto Remoto Cifrado' : 'Acceso a Proyecto Remoto Cifrado'}
               </h3>
               <p className="text-[11px] text-neutral-300/80 truncate">
                 {vault.publicName}
@@ -743,33 +752,37 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
-              {isDelete
-                ? 'Confirma la contraseña del creador para eliminar permanentemente:'
-                : 'Ingresa la contraseña creada por el dueño para descifrar y abrir:'}
-            </label>
-            <div className="relative">
-              <input
-                type={showPassword ? 'text' : 'password'}
-                autoFocus
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Contraseña del proyecto..."
-                autoComplete="current-password"
-                className="w-full bg-neutral-950 border border-neutral-700 rounded-xl pl-3.5 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
-                tabIndex={-1}
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+          {isDelete ? (
+            <div className="bg-rose-950/35 border border-rose-500/35 rounded-2xl p-3.5 text-xs text-neutral-200 leading-relaxed">
+              ¿Seguro que deseas eliminar permanentemente este proyecto remoto cifrado? No requiere contraseña para borrarlo, pero esta acción no se puede deshacer.
             </div>
-          </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
+                Ingresa la contraseña creada por el dueño para descifrar y abrir:
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  autoFocus
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Contraseña del proyecto..."
+                  autoComplete="current-password"
+                  className="w-full bg-neutral-950 border border-neutral-700 rounded-xl pl-3.5 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
+                  tabIndex={-1}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
@@ -783,10 +796,10 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
             {isDelete ? <Trash2 className="w-4 h-4" /> : <Check className="w-4 h-4" />}
             {loading
               ? isDelete
-                ? 'Verificando y eliminando...'
-                : 'Descifrando carpeta...'
+                ? 'Eliminando proyecto...'
+                : 'Descifrando proyecto...'
               : isDelete
-              ? 'Eliminar Proyecto Privado'
+              ? 'Eliminar Proyecto Remoto Cifrado'
               : 'Descifrar y Abrir Proyecto'}
           </button>
         </div>

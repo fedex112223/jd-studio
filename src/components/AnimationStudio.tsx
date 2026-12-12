@@ -15,7 +15,8 @@ import {
   SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon,
-  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair, Route, Loader2
+  Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair, Route, Loader2,
+  Triangle, ArrowUpRight, Cloud, CircleDot, Link2
 } from 'lucide-react';
 import {
   AnimationStyleId,
@@ -53,6 +54,7 @@ import {
   MasterControllerPreset,
   MaterialCategory,
   MaterialItem,
+  MeshCutLine,
   MotionPathMode,
   MotionPathShape,
   MultiplaneCameraConfig,
@@ -277,13 +279,16 @@ import {
   Rotate3D2DSession,
 } from '../utils/rotate3dTo2d';
 import {
+  bakeMeshRegionsToSeparateLayers,
   bakePuppetToCanvas,
   captureExactLayerPuppetMesh,
   captureLayerPuppetMesh,
   captureMultiLayerPuppetMeshes,
   findNearestBone,
   PuppetMeshData,
+  slicePuppetMeshWithLine,
   solveBoneIK,
+  splitBonesAcrossCutLine,
 } from '../utils/bonePuppet';
 import {
   applyAffine2DPoint,
@@ -340,11 +345,26 @@ import {
   renderAutoFillPreview,
 } from '../utils/autoFill';
 import {
+  BODY_JOINT_LABELS,
   BODY_MOTION_PRESETS,
   detectDrawnBody,
   DetectedBodyRig,
   evaluateBodyPresetPose,
 } from '../utils/bodyDetector';
+import {
+  AnchorPinMode,
+  assembleAutoRigForLayer,
+  AutoRigStyle,
+  BonePhysicsMemory,
+  ChainInertiaConfig,
+  createBonePhysicsMemory,
+  generateBodyActionFramesForRig,
+  generateChainInertiaKeyframes,
+  interpretRigCommand,
+  resolveTargetBoneByQuery,
+  solveChainInertiaDrag,
+  stepBoneInertiaSettle,
+} from '../utils/boneChainPhysics';
 import {
   applyMeshPushDrag,
   applyMeshVertexDrag,
@@ -460,6 +480,33 @@ import {
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
+import { detectSmartShape } from '../utils/smartShapeDetector';
+import {
+  applyCelHighlightBandToLayer,
+  applyChromaticOutlineToLayer,
+  applyHalftoneShadowToLayer,
+  applyPerspectiveExtrude2DToLayer,
+  bakeGradientStrokeElement,
+  bakePixelMosaicElement,
+  bakeSpatterSpray,
+  bakeVerticalSymmetryOnLayer,
+  buildSpeechCloudElement,
+  buildTriangleShapeElement,
+  buildTripleParallelPaths,
+  buildVectorArrowElements,
+  cleanAndMergeSketchStrokes,
+  computeKaleidoscopeStrokes,
+  computeMirrorLassoPolygons,
+  createSpatterSpraySession,
+  harmonizeLayerColorsToAnchor,
+  MosaicCell,
+  performMagicColorErase,
+  pickMosaicCellColor,
+  snapPointToParallelAngle,
+  snapPointToRadialFocus,
+  SpatterSpraySession,
+  stepSpatterSpray,
+} from '../utils/novelCanvasTools20';
 
 interface HistorySnapshot {
   frames: Frame[];
@@ -606,6 +653,36 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const boneModeRef = useRef<'place' | 'animate'>(boneMode);
   boneModeRef.current = boneMode;
   const [ikPinRoot, setIkPinRoot] = useState<boolean>(true);
+  const [boneChainMode, setBoneChainMode] = useState<boolean>(true);
+  const [boneInertiaStrength, setBoneInertiaStrength] = useState<number>(0.78);
+  const [boneStiffness, setBoneStiffness] = useState<number>(0.38);
+  const [boneAnchorMode, setBoneAnchorMode] = useState<AnchorPinMode>('free');
+  const [showBoneMesh, setShowBoneMesh] = useState<boolean>(true);
+  const [boneScissorMode, setBoneScissorMode] = useState<boolean>(false);
+  const [scissorCutPreview, setScissorCutPreview] = useState<{ start: Point; end: Point } | null>(
+    null
+  );
+  const scissorCutRef = useRef<{ start: Point; end: Point } | null>(null);
+  const [rigInterpreterOpen, setRigInterpreterOpen] = useState<boolean>(false);
+  const [rigInterpreterPrompt, setRigInterpreterPrompt] = useState<string>(
+    'Arrastra por el brazo derecho con inercia alta'
+  );
+  const bonePhysicsMemRef = useRef<BonePhysicsMemory>(createBonePhysicsMemory());
+  const boneInertiaRafRef = useRef<number | null>(null);
+  const chainConfigRef = useRef<ChainInertiaConfig>({
+    enabled: boneChainMode,
+    inertia: boneInertiaStrength,
+    stiffness: boneStiffness,
+    damping: 0.82,
+    anchorMode: boneAnchorMode,
+  });
+  chainConfigRef.current = {
+    enabled: boneChainMode,
+    inertia: boneInertiaStrength,
+    stiffness: boneStiffness,
+    damping: 0.82,
+    anchorMode: boneAnchorMode,
+  };
 
   // Hierarchical Layer Pegs State
   const [pegMode, setPegMode] = useState<'transform' | 'pivot'>('transform');
@@ -853,6 +930,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const liveFillSessionRef = useRef<LiveFillSession | null>(null);
   const [liveFillTolerance, setLiveFillTolerance] = useState<number | null>(null);
+  const [fillTolerance, setFillTolerance] = useState<number>(38);
+  const [fillDilation, setFillDilation] = useState<number>(1);
 
   const [ellipseGuide, setEllipseGuide] = useState<EllipseGuideSession | null>(null);
   const ellipseDragLastRef = useRef<Point | null>(null);
@@ -1136,6 +1215,53 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [renderPassesOpen, setRenderPassesOpen] = useState<boolean>(false);
   const [gyxAiOpen, setGyxAiOpen] = useState<boolean>(false);
   const multiplaneDragLastRef = useRef<Point | null>(null);
+
+  // Smart Shape ("Forma Inteligente") + 20 Novel Canvas Tools + Procreate ColorDrop
+  const [smartShapeEnabled, setSmartShapeEnabled] = useState<boolean>(false);
+  const [smartShapeSphereMode, setSmartShapeSphereMode] = useState<boolean>(true);
+  const [kaleidoscopeSectors, setKaleidoscopeSectors] = useState<number>(8);
+  const [kaleidoscopeMirror, setKaleidoscopeMirror] = useState<boolean>(true);
+  const [kaleidoscopeCenter, setKaleidoscopeCenter] = useState<Point>({
+    x: Math.round((project.width || 1080) / 2),
+    y: Math.round((project.height || 1080) / 2),
+  });
+  const draggingKaleidoCenterRef = useRef<boolean>(false);
+  const [parallelHatchAngle, setParallelHatchAngle] = useState<number>(45);
+  const parallelOriginRef = useRef<Point | null>(null);
+  const [radialFocusPoint, setRadialFocusPoint] = useState<Point>({
+    x: Math.round((project.width || 1080) / 2),
+    y: Math.round((project.height || 1080) / 2),
+  });
+  const radialOriginRef = useRef<Point | null>(null);
+  const draggingRadialFocusRef = useRef<boolean>(false);
+  const [mirrorLassoMode, setMirrorLassoMode] = useState<'horizontal' | 'vertical' | 'quad'>('horizontal');
+  const [gradientStrokeEndColor, setGradientStrokeEndColor] = useState<string>('#f43f5e');
+  const [ribbonSpacing, setRibbonSpacing] = useState<number>(14);
+  const [mosaicCellSize, setMosaicCellSize] = useState<number>(16);
+  const [mosaicPreviewCells, setMosaicPreviewCells] = useState<MosaicCell[]>([]);
+  const mosaicCellsRef = useRef<MosaicCell[]>([]);
+  const mosaicCellsSetRef = useRef<Set<string>>(new Set());
+  const spatterSessionRef = useRef<SpatterSpraySession | null>(null);
+  const spatterLastUrlRef = useRef<number>(0);
+  const [spatterPreviewUrl, setSpatterPreviewUrl] = useState<string | null>(null);
+  const [shapeDragPreview, setShapeDragPreview] = useState<{
+    kind: 'triangle' | 'arrow' | 'cloud';
+    start: Point;
+    end: Point;
+  } | null>(null);
+  const [colorDropDrag, setColorDropDrag] = useState<{
+    clientX: number;
+    clientY: number;
+    overCanvas: boolean;
+    color: string;
+  } | null>(null);
+  const [colorDropSplash, setColorDropSplash] = useState<{
+    key: number;
+    x: number;
+    y: number;
+    color: string;
+  } | null>(null);
+  const [colorBtnBounceKey, setColorBtnBounceKey] = useState<number>(0);
 
   // Materials Library
   const [materials, setMaterials] = useState<MaterialItem[]>(() => {
@@ -1755,6 +1881,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   // Restore saved multi-layer bones whenever switching/copying/undoing frames or re-entering Bone/IK tools
   useEffect(() => {
+    if (boneInertiaRafRef.current !== null) {
+      window.cancelAnimationFrame(boneInertiaRafRef.current);
+      boneInertiaRafRef.current = null;
+    }
+    bonePhysicsMemRef.current = createBonePhysicsMemory();
     if (skipNextRigSyncRef.current) {
       skipNextRigSyncRef.current = false;
       return;
@@ -1774,7 +1905,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const isBoneTool =
         selectedTool === 'bone-puppet' ||
         selectedTool === 'bone-deformer' ||
-        selectedTool === 'inverse-kinematics';
+        selectedTool === 'inverse-kinematics' ||
+        selectedTool === 'mesh-scissor';
       if (isBoneTool) {
         let meshes = captureMultiLayerPuppetMeshes(
           project,
@@ -1799,17 +1931,34 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     } else {
       setBones([]);
       setAnchoredRigLayerIds([]);
-      setPuppetMeshes([]);
-      setPuppetMesh(null);
       setSelectedBoneId(null);
       setBoneMode('place');
+      const isBoneOrScissorTool =
+        selectedTool === 'bone-puppet' ||
+        selectedTool === 'bone-deformer' ||
+        selectedTool === 'inverse-kinematics' ||
+        selectedTool === 'mesh-scissor';
+      if (isBoneOrScissorTool) {
+        const single = captureLayerPuppetMesh(
+          project,
+          currentFrameIndex,
+          activeLayerIdRef.current
+        );
+        setPuppetMeshes(single ? [single] : []);
+        setPuppetMesh(single || null);
+      } else {
+        setPuppetMeshes([]);
+        setPuppetMesh(null);
+      }
     }
   }, [
     currentFrameIndex,
     project.id,
     project.frames[currentFrameIndex]?.rigBones,
     project.frames[currentFrameIndex]?.rigLayerIds,
+    project.frames[currentFrameIndex]?.rigCutLinesByLayer,
     selectedTool,
+    activeLayerId,
   ]);
 
   useEffect(() => {
@@ -2082,7 +2231,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const showPuppet =
         (selectedTool === 'bone-puppet' ||
           selectedTool === 'bone-deformer' ||
-          selectedTool === 'inverse-kinematics') &&
+          selectedTool === 'inverse-kinematics' ||
+          selectedTool === 'mesh-scissor') &&
         !isPlaying;
       const showBodyMotion = selectedTool === 'body-motion' && !isPlaying && bodyRig !== null;
       const showMeshWarp = selectedTool === 'mesh-warp' && !isPlaying && meshWarpSession !== null;
@@ -2146,6 +2296,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             points: pts,
             pointWidths: activeStroke.pointWidths,
           }))
+        : selectedTool === 'kaleidoscope-draw' && activeStroke && activeStroke.points.length > 0
+        ? computeKaleidoscopeStrokes(
+            activeStroke.points,
+            kaleidoscopeCenter,
+            kaleidoscopeSectors,
+            kaleidoscopeMirror
+          ).map((pts) => ({
+            ...activeStroke,
+            points: pts,
+            pointWidths: activeStroke.pointWidths,
+          }))
+        : selectedTool === 'ribbon-parallel-3' && activeStroke && activeStroke.points.length > 1
+        ? buildTripleParallelPaths(activeStroke.points, ribbonSpacing)
+            .slice(1)
+            .map((pts) => ({
+              ...activeStroke,
+              points: pts,
+              pointWidths: activeStroke.pointWidths,
+            }))
         : undefined;
 
     const hasCameraKeyframes = Boolean(
@@ -2187,8 +2356,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         ? puppetMesh
         : null,
       puppetMeshes:
-        !showBodyMotion && showPuppet && boneMode === 'animate' && puppetMeshes.length > 0
-          ? puppetMeshes
+        !showBodyMotion && showPuppet
+          ? puppetMeshes.length > 0
+            ? puppetMeshes
+            : puppetMesh
+            ? [puppetMesh]
+            : null
           : null,
       puppetBones: showBodyMotion
         ? bodyPosedBones
@@ -2198,6 +2371,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       puppetFalloff: showBodyMotion ? { pad: 14, power: 2.5 } : undefined,
       selectedBoneId: showBodyMotion ? selectedBodyJointId : selectedBoneId,
       showBonesOverlay: showBodyMotion ? bodyShowBones : showPuppet,
+      showBoneMesh: showPuppet && showBoneMesh,
+      scissorCutPreview: showPuppet ? scissorCutPreview : null,
       meshWarpSession: showMeshWarp ? meshWarpSession : null,
       activeMeshVertex: showMeshWarp ? activeMeshVertex : null,
       meshPushCursor: showMeshWarp ? meshPushCursor : null,
@@ -2413,6 +2588,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       isInvisibleStrokeActive: selectedTool === 'invisible-stroke',
       activeSwatchId,
       ikMode: selectedTool === 'inverse-kinematics',
+      chainMode: boneChainMode,
       pegOverlay:
         selectedTool === 'pegs' && !isPlaying
           ? {
@@ -2463,6 +2639,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     anchoredRigLayerIds,
     bones,
     selectedBoneId,
+    showBoneMesh,
+    scissorCutPreview,
     meshWarpSession,
     activeMeshVertex,
     meshPushCursor,
@@ -2588,10 +2766,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     activeSwatchId,
     guideComboMode,
     ikPinRoot,
+    boneChainMode,
     pegMode,
     pegActiveHandle,
     trajectorySession,
     trajectoryActiveStroke,
+    kaleidoscopeSectors,
+    kaleidoscopeMirror,
+    kaleidoscopeCenter,
+    ribbonSpacing,
   ]);
 
   const pushHistorySnapshot = (
@@ -3082,7 +3265,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const persistCurrentFrameRig = (
     nextBones: BoneNode[],
     nextLayerIds: string[],
-    opts?: { bakePose?: boolean; meshesToBake?: PuppetMeshData[]; keepStateUncaptured?: boolean }
+    opts?: {
+      bakePose?: boolean;
+      meshesToBake?: PuppetMeshData[];
+      keepStateUncaptured?: boolean;
+      cutLinesByLayerOverride?: Record<string, MeshCutLine[]> | null;
+    }
   ) => {
     const latest = projectRef.current;
     const fIdx = currentFrameIndexRef.current;
@@ -3129,6 +3317,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           ]
         : currFrame.elements;
 
+    const nextCutLines =
+      opts?.cutLinesByLayerOverride !== undefined
+        ? opts.cutLinesByLayerOverride && Object.keys(opts.cutLinesByLayerOverride).length > 0
+          ? opts.cutLinesByLayerOverride
+          : undefined
+        : currFrame.rigCutLinesByLayer;
+
     const nextFrames = latest.frames.map((f, idx) =>
       idx === fIdx
         ? {
@@ -3137,6 +3332,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             rigBones: savedBones.length > 0 ? savedBones : undefined,
             rigLayerIds:
               savedBones.length > 0 || uniqueLayerIds.length > 0 ? uniqueLayerIds : undefined,
+            rigCutLinesByLayer: nextCutLines,
           }
         : f
     );
@@ -3149,14 +3345,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const clearCurrentFrameRig = () => {
     setBones([]);
-    setPuppetMesh(null);
-    setPuppetMeshes([]);
     setAnchoredRigLayerIds([]);
     setSelectedBoneId(null);
     setBoneMode('place');
     const latest = projectRef.current;
     const fIdx = currentFrameIndexRef.current;
     const currFrame = latest.frames[fIdx];
+    const isBoneTool =
+      selectedTool === 'bone-puppet' ||
+      selectedTool === 'bone-deformer' ||
+      selectedTool === 'inverse-kinematics' ||
+      selectedTool === 'mesh-scissor';
+    const previewMesh = isBoneTool
+      ? captureLayerPuppetMesh(latest, fIdx, activeLayerIdRef.current)
+      : null;
+    setPuppetMesh(previewMesh);
+    setPuppetMeshes(previewMesh ? [previewMesh] : []);
     if (currFrame && (currFrame.rigBones || currFrame.rigLayerIds)) {
       skipNextRigSyncRef.current = true;
       const nextFrames = latest.frames.map((f, idx) =>
@@ -3170,6 +3374,169 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       );
       commitFrames(nextFrames);
     }
+  };
+
+  const handleApplyScissorCut = (start: Point, end: Point): boolean => {
+    if (Math.hypot(end.x - start.x, end.y - start.y) < 10) return false;
+    stopBoneInertiaSettle();
+    bonePhysicsMemRef.current = createBonePhysicsMemory();
+
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const currFrame = latest.frames[fIdx];
+    if (!currFrame) return false;
+
+    let workingMeshes = puppetMeshesRef.current;
+    if (workingMeshes.length === 0) {
+      const effIds = getEffectiveAnchoredLayerIds(bonesRef.current, anchoredRigLayerIdsRef.current);
+      workingMeshes = captureMultiLayerPuppetMeshes(latest, fIdx, effIds);
+      if (workingMeshes.length === 0) {
+        const single = captureLayerPuppetMesh(latest, fIdx, activeLayerIdRef.current);
+        if (single) workingMeshes = [single];
+      }
+    }
+    if (workingMeshes.length === 0) {
+      showToastMsg('Dibuja o selecciona un objeto para cortar su malla');
+      return false;
+    }
+
+    const cutId = `cut-${Date.now()}`;
+    let didAnySlice = false;
+    let firstCutA = start;
+    let firstCutB = end;
+    const nextMeshes: PuppetMeshData[] = [];
+    const nextCutMap: Record<string, MeshCutLine[]> = {
+      ...(currFrame.rigCutLinesByLayer || {}),
+    };
+
+    for (const m of workingMeshes) {
+      const sliced = slicePuppetMeshWithLine(m, start, end, bonesRef.current, cutId);
+      nextMeshes.push(sliced.mesh);
+      if (sliced.didSlice) {
+        if (!didAnySlice) {
+          firstCutA = sliced.restCutA;
+          firstCutB = sliced.restCutB;
+        }
+        didAnySlice = true;
+        if (sliced.mesh.cutLines && sliced.mesh.cutLines.length > 0) {
+          nextCutMap[sliced.mesh.layerId] = sliced.mesh.cutLines;
+        }
+      }
+    }
+
+    if (!didAnySlice) {
+      showToastMsg('Traza la línea de tijera cruzando la malla del objeto');
+      return false;
+    }
+
+    const prevBones = bonesRef.current;
+    const nextBones = splitBonesAcrossCutLine(prevBones, nextMeshes, firstCutA, firstCutB);
+    const nextLayerIds = getEffectiveAnchoredLayerIds(
+      nextBones,
+      nextMeshes.map((m) => m.layerId)
+    );
+
+    bonesRef.current = nextBones;
+    setBones(nextBones);
+    setPuppetMeshes(nextMeshes);
+    setPuppetMesh(nextMeshes[0] || null);
+    setAnchoredRigLayerIds(nextLayerIds);
+    setBoneMode('animate');
+    setShowBoneMesh(true);
+    if (nextBones.length > prevBones.length) {
+      setSelectedBoneId(nextBones[nextBones.length - 1].id);
+    }
+
+    persistCurrentFrameRig(nextBones, nextLayerIds, {
+      bakePose: false,
+      cutLinesByLayerOverride: nextCutMap,
+    });
+
+    const totalParts = nextMeshes.reduce((acc, m) => Math.max(acc, m.regionCount || 1), 1);
+    showToastMsg(
+      totalParts > 1
+        ? `Malla dividida en ${totalParts} partes independientes · Arrastra cada parte`
+        : 'Corte parcial aplicado a la malla'
+    );
+    return true;
+  };
+
+  const handleClearMeshCuts = () => {
+    stopBoneInertiaSettle();
+    bonePhysicsMemRef.current = createBonePhysicsMemory();
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const currFrame = latest.frames[fIdx];
+    if (!currFrame) return;
+
+    const cleanedBones = bonesRef.current.map((b) => {
+      const rest = { ...b };
+      delete rest.regionId;
+      return rest;
+    });
+    const effIds = getEffectiveAnchoredLayerIds(cleanedBones, anchoredRigLayerIdsRef.current);
+
+    skipNextRigSyncRef.current = true;
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === fIdx
+        ? {
+            ...f,
+            rigBones: cleanedBones.length > 0 ? cleanedBones : undefined,
+            rigLayerIds: cleanedBones.length > 0 || effIds.length > 0 ? effIds : undefined,
+            rigCutLinesByLayer: undefined,
+          }
+        : f
+    );
+    const nextProject: Project = { ...latest, frames: nextFrames, updatedAt: Date.now() };
+    commitProjectChange(nextProject);
+
+    let refreshed = captureMultiLayerPuppetMeshes(nextProject, fIdx, effIds);
+    if (refreshed.length === 0) {
+      const single = captureLayerPuppetMesh(nextProject, fIdx, activeLayerIdRef.current);
+      if (single) refreshed = [single];
+    }
+    bonesRef.current = cleanedBones;
+    setBones(cleanedBones);
+    setPuppetMeshes(refreshed);
+    setPuppetMesh(refreshed[0] || null);
+    showToastMsg('Cortes de malla eliminados');
+  };
+
+  const handleSeparateCutLayers = () => {
+    const splitMesh = puppetMeshesRef.current.find((m) => (m.regionCount || 1) > 1);
+    if (!splitMesh) {
+      showToastMsg('Primero divide la malla con la tijera en al menos 2 partes');
+      return;
+    }
+    stopBoneInertiaSettle();
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const res = bakeMeshRegionsToSeparateLayers(latest, fIdx, splitMesh, bonesRef.current);
+    if (!res) return;
+
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === fIdx ? res.nextFrame : f
+    );
+    const nextProj: Project = {
+      ...latest,
+      layers: res.nextLayers,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    };
+    const allLayerIds = Array.from(
+      new Set([...anchoredRigLayerIdsRef.current, ...res.createdLayerIds])
+    );
+    skipNextRigSyncRef.current = true;
+    commitProjectChange(nextProj);
+
+    bonesRef.current = res.updatedBones;
+    setBones(res.updatedBones);
+    setAnchoredRigLayerIds(allLayerIds);
+    const nextMeshes = captureMultiLayerPuppetMeshes(nextProj, fIdx, allLayerIds);
+    setPuppetMeshes(nextMeshes);
+    setPuppetMesh(nextMeshes[0] || null);
+    setBoneMode('animate');
+    showToastMsg(`${res.createdLayerIds.length} partes convertidas en capas independientes`);
   };
 
   const handleToggleAnchorCurrentLayer = () => {
@@ -3292,10 +3659,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const preservedBones = bones.map((b) => ({ ...b }));
     const currFrame = project.frames[currentFrameIndex];
 
+    const copiedCutLines = currFrame?.rigCutLinesByLayer
+      ? (JSON.parse(JSON.stringify(currFrame.rigCutLinesByLayer)) as Record<string, MeshCutLine[]>)
+      : undefined;
+
     const updatedCurrent: Frame = {
       ...currFrame,
       rigBones: preservedBones.map((b) => ({ ...b })),
       rigLayerIds: [...savedLayerIds],
+      rigCutLinesByLayer: copiedCutLines,
     };
     const nextFrame: Frame = {
       id: `f-${now}`,
@@ -3303,6 +3675,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       pegPoses: currFrame?.pegPoses ? JSON.parse(JSON.stringify(currFrame.pegPoses)) : undefined,
       rigBones: preservedBones.map((b) => ({ ...b })),
       rigLayerIds: [...savedLayerIds],
+      rigCutLinesByLayer: copiedCutLines
+        ? (JSON.parse(JSON.stringify(copiedCutLines)) as Record<string, MeshCutLine[]>)
+        : undefined,
     };
 
     const nextFrames = [...project.frames];
@@ -3325,6 +3700,45 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg(`Fotograma ${nextIdx + 1} creado · Misma calidad y huesos activos`);
   };
 
+  const stopBoneInertiaSettle = () => {
+    if (boneInertiaRafRef.current !== null) {
+      window.cancelAnimationFrame(boneInertiaRafRef.current);
+      boneInertiaRafRef.current = null;
+    }
+  };
+
+  const startBoneInertiaSettle = (heldBoneId: string | null) => {
+    if (boneInertiaRafRef.current !== null) return;
+    const tick = () => {
+      if (!chainConfigRef.current.enabled || bonesRef.current.length < 2) {
+        boneInertiaRafRef.current = null;
+        return;
+      }
+      const activeHeld = draggingBoneIdRef.current ?? heldBoneId;
+      const { bones: nextBones, settled } = stepBoneInertiaSettle(
+        bonesRef.current,
+        activeHeld,
+        chainConfigRef.current,
+        bonePhysicsMemRef.current
+      );
+      bonesRef.current = nextBones;
+      setBones(nextBones);
+      if (settled) {
+        boneInertiaRafRef.current = null;
+        if (!draggingBoneIdRef.current && nextBones.length > 0) {
+          const effLayerIds = getEffectiveAnchoredLayerIds(
+            nextBones,
+            anchoredRigLayerIdsRef.current
+          );
+          persistCurrentFrameRig(nextBones, effLayerIds, { bakePose: false });
+        }
+        return;
+      }
+      boneInertiaRafRef.current = window.requestAnimationFrame(tick);
+    };
+    boneInertiaRafRef.current = window.requestAnimationFrame(tick);
+  };
+
   const handleAutoDetectIkBones = () => {
     const detected = detectDrawnBody(project, currentFrameIndex, activeLayerId);
     if (!detected) {
@@ -3334,6 +3748,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const stampedBones = detected.restBones.map((b) => ({
       ...b,
       layerId: detected.mesh.layerId,
+      label: BODY_JOINT_LABELS[b.id] || b.id,
     }));
     setBones(stampedBones);
     setPuppetMesh(detected.mesh);
@@ -3342,17 +3757,318 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setSelectedBoneId(stampedBones[0]?.id || null);
     setBoneMode('animate');
     persistCurrentFrameRig(stampedBones, [detected.mesh.layerId], { bakePose: false });
-    showToastMsg('Esqueleto de 13 articulaciones detectado · Arrastra manos o pies para IK');
+    showToastMsg(
+      boneChainMode
+        ? 'Esqueleto de 13 juntas detectado · Arrastra cualquier extremidad con inercia en cadena'
+        : 'Esqueleto de 13 articulaciones detectado · Arrastra manos o pies para IK'
+    );
   };
 
   const handleResetIkPose = () => {
     if (bones.length === 0) return;
+    stopBoneInertiaSettle();
+    bonePhysicsMemRef.current = createBonePhysicsMemory();
     const resetBones = bones.map((b) => ({ ...b, x: b.restX, y: b.restY }));
     setBones(resetBones);
     persistCurrentFrameRig(resetBones, getEffectiveAnchoredLayerIds(resetBones), {
       bakePose: false,
     });
-    showToastMsg('Pose IK restablecida');
+    showToastMsg('Pose IK / Cadena restablecida');
+  };
+
+  const handleAutoAssembleRig = (
+    style: AutoRigStyle = 'auto',
+    chainLinks?: number,
+    anchorAllVisible?: boolean
+  ) => {
+    stopBoneInertiaSettle();
+    const res = assembleAutoRigForLayer(
+      projectRef.current,
+      currentFrameIndexRef.current,
+      activeLayerIdRef.current,
+      style,
+      { chainLinks, anchorAllVisibleLayers: anchorAllVisible }
+    );
+    if (!res) {
+      showToastMsg('Dibuja o selecciona una capa con arte para ensamblar huesos automáticamente');
+      return;
+    }
+    bonePhysicsMemRef.current = createBonePhysicsMemory();
+    let finalBones = res.bones;
+    for (const m of res.meshes) {
+      if (m.cutLines && m.cutLines.length > 0) {
+        for (const cl of m.cutLines) {
+          finalBones = splitBonesAcrossCutLine(finalBones, res.meshes, cl.a, cl.b);
+        }
+      }
+    }
+    bonesRef.current = finalBones;
+    setBones(finalBones);
+    setPuppetMeshes(res.meshes);
+    setPuppetMesh(res.meshes[0] || null);
+    setAnchoredRigLayerIds(res.layerIds);
+    setSelectedBoneId(finalBones[finalBones.length - 1]?.id || finalBones[0]?.id || null);
+    setBoneMode('animate');
+    setBoneChainMode(true);
+    setBoneScissorMode(false);
+    if (
+      selectedTool !== 'bone-puppet' &&
+      selectedTool !== 'bone-deformer' &&
+      selectedTool !== 'inverse-kinematics'
+    ) {
+      setSelectedTool('bone-puppet');
+    }
+    persistCurrentFrameRig(finalBones, res.layerIds, { bakePose: false });
+    showToastMsg(`${res.summary} · Arrastra cualquier hueso en cadena`);
+  };
+
+  const appendRigKeyframesSequence = (
+    framesBoneList: BoneNode[][],
+    layerIds: string[],
+    toastLabel: string
+  ) => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const currFrame = latest.frames[fIdx];
+    if (!currFrame || framesBoneList.length === 0) return;
+
+    const firstPose = framesBoneList[0].map((b) => ({ ...b }));
+    if (latest.mode === 'drawing' || framesBoneList.length === 1) {
+      bonesRef.current = firstPose;
+      setBones(firstPose);
+      persistCurrentFrameRig(firstPose, layerIds, { bakePose: false });
+      showToastMsg(toastLabel);
+      return;
+    }
+
+    const now = Date.now();
+    const copiedCutLines = currFrame.rigCutLinesByLayer
+      ? (JSON.parse(JSON.stringify(currFrame.rigCutLinesByLayer)) as Record<string, MeshCutLine[]>)
+      : undefined;
+    const updatedCurrent: Frame = {
+      ...currFrame,
+      rigBones: firstPose,
+      rigLayerIds: [...layerIds],
+      rigCutLinesByLayer: copiedCutLines,
+    };
+
+    const generatedFrames: Frame[] = framesBoneList.slice(1).map((pose, idx) => ({
+      id: `f-rig-${now}-${idx}`,
+      elements: JSON.parse(JSON.stringify(currFrame.elements || [])),
+      pegPoses: currFrame.pegPoses ? JSON.parse(JSON.stringify(currFrame.pegPoses)) : undefined,
+      rigBones: pose.map((b) => ({ ...b })),
+      rigLayerIds: [...layerIds],
+      rigCutLinesByLayer: copiedCutLines
+        ? (JSON.parse(JSON.stringify(copiedCutLines)) as Record<string, MeshCutLine[]>)
+        : undefined,
+    }));
+
+    const nextFrames = [...latest.frames];
+    nextFrames[fIdx] = updatedCurrent;
+    nextFrames.splice(fIdx + 1, 0, ...generatedFrames);
+
+    const endPose = framesBoneList[framesBoneList.length - 1].map((b) => ({ ...b }));
+    const targetIdx = fIdx + generatedFrames.length;
+    skipNextRigSyncRef.current = true;
+    commitProjectChange(
+      { ...latest, frames: nextFrames, updatedAt: now },
+      { frameIndex: targetIdx }
+    );
+    bonesRef.current = endPose;
+    setBones(endPose);
+    setBoneMode('animate');
+    showToastMsg(toastLabel);
+  };
+
+  const handleGenerateInertiaSequenceFromRig = (frameCount = 5) => {
+    let workingBones = bonesRef.current;
+    let workingLayerIds = getEffectiveAnchoredLayerIds(workingBones, anchoredRigLayerIdsRef.current);
+    if (workingBones.length < 2) {
+      const assembled = assembleAutoRigForLayer(
+        projectRef.current,
+        currentFrameIndexRef.current,
+        activeLayerIdRef.current,
+        'auto'
+      );
+      if (!assembled) {
+        showToastMsg('Coloca al menos 2 huesos o dibuja un personaje primero');
+        return;
+      }
+      workingBones = assembled.bones;
+      workingLayerIds = assembled.layerIds;
+      setPuppetMeshes(assembled.meshes);
+      setPuppetMesh(assembled.meshes[0] || null);
+      setAnchoredRigLayerIds(workingLayerIds);
+    }
+
+    const mem = bonePhysicsMemRef.current;
+    const target =
+      (mem.lastTargetId && workingBones.find((b) => b.id === mem.lastTargetId)) ||
+      (selectedBoneId && workingBones.find((b) => b.id === selectedBoneId)) ||
+      resolveTargetBoneByQuery(workingBones, 'brazo derecho') ||
+      workingBones[workingBones.length - 1];
+
+    const hasLastDelta =
+      Math.hypot(mem.lastDragDelta.dx, mem.lastDragDelta.dy) > 4;
+    const dx = hasLastDelta ? mem.lastDragDelta.dx * 3.5 : 85;
+    const dy = hasLastDelta ? mem.lastDragDelta.dy * 3.5 : -55;
+
+    const seq = generateChainInertiaKeyframes(
+      workingBones,
+      target.id,
+      dx,
+      dy,
+      frameCount,
+      { ...chainConfigRef.current, enabled: true }
+    );
+    appendRigKeyframesSequence(
+      seq,
+      workingLayerIds,
+      `${seq.length} fotogramas de arrastre en cadena e inercia creados`
+    );
+  };
+
+  const handleExecuteRigInterpreter = (rawPrompt: string): boolean => {
+    const plan = interpretRigCommand(rawPrompt, bonesRef.current);
+    if (!plan.understood) {
+      showToastMsg(plan.detail);
+      return false;
+    }
+
+    const act = plan.actions;
+    if (act.clearRig) {
+      clearCurrentFrameRig();
+      showToastMsg('Esqueleto limpiado del fotograma');
+      return true;
+    }
+    if (act.resetPose) {
+      handleResetIkPose();
+      return true;
+    }
+
+    const nextChainEnabled = act.enableChainDrag ?? boneChainMode;
+    const nextInertia = act.inertiaStrength ?? boneInertiaStrength;
+    const nextStiffness = act.stiffness ?? boneStiffness;
+    const nextAnchor = act.anchorPinMode ?? boneAnchorMode;
+
+    setBoneChainMode(nextChainEnabled);
+    if (act.inertiaStrength !== undefined) setBoneInertiaStrength(nextInertia);
+    if (act.stiffness !== undefined) setBoneStiffness(nextStiffness);
+    if (act.anchorPinMode !== undefined) setBoneAnchorMode(nextAnchor);
+
+    const activeCfg: ChainInertiaConfig = {
+      enabled: nextChainEnabled,
+      inertia: nextInertia,
+      stiffness: nextStiffness,
+      damping: 0.82,
+      anchorMode: nextAnchor,
+    };
+    chainConfigRef.current = activeCfg;
+
+    let workingBones = bonesRef.current;
+    let workingLayerIds = getEffectiveAnchoredLayerIds(workingBones, anchoredRigLayerIdsRef.current);
+
+    if (act.assembleStyle || act.anchorAllVisibleLayers || workingBones.length === 0) {
+      const assembled = assembleAutoRigForLayer(
+        projectRef.current,
+        currentFrameIndexRef.current,
+        activeLayerIdRef.current,
+        act.assembleStyle || 'auto',
+        {
+          chainLinks: act.chainLinkCount,
+          anchorAllVisibleLayers: act.anchorAllVisibleLayers,
+        }
+      );
+      if (!assembled) {
+        showToastMsg('No hay dibujo visible para ensamblar el rig automáticamente');
+        return false;
+      }
+      workingBones = assembled.bones;
+      workingLayerIds = assembled.layerIds;
+      setPuppetMeshes(assembled.meshes);
+      setPuppetMesh(assembled.meshes[0] || null);
+      setAnchoredRigLayerIds(workingLayerIds);
+      bonesRef.current = workingBones;
+      setBones(workingBones);
+      setBoneMode('animate');
+    } else if (puppetMeshesRef.current.length === 0) {
+      const meshes = captureMultiLayerPuppetMeshes(
+        projectRef.current,
+        currentFrameIndexRef.current,
+        workingLayerIds
+      );
+      if (meshes.length > 0) {
+        setPuppetMeshes(meshes);
+        setPuppetMesh(meshes[0]);
+      }
+      setBoneMode('animate');
+    }
+
+    if (
+      selectedTool !== 'bone-puppet' &&
+      selectedTool !== 'bone-deformer' &&
+      selectedTool !== 'inverse-kinematics'
+    ) {
+      setSelectedTool('bone-puppet');
+    }
+
+    if (act.bodyPreset) {
+      const count = act.generateFramesCount ?? 6;
+      const seq = generateBodyActionFramesForRig(workingBones, act.bodyPreset, count);
+      appendRigKeyframesSequence(seq, workingLayerIds, `Intérprete: ${plan.title}`);
+      return true;
+    }
+
+    if (act.dragBoneQuery && act.dragDelta) {
+      const target = resolveTargetBoneByQuery(workingBones, act.dragBoneQuery);
+      if (target) {
+        setSelectedBoneId(target.id);
+        if (act.generateFramesCount && projectRef.current.mode !== 'drawing') {
+          const seq = generateChainInertiaKeyframes(
+            workingBones,
+            target.id,
+            act.dragDelta.dx,
+            act.dragDelta.dy,
+            act.generateFramesCount,
+            activeCfg
+          );
+          appendRigKeyframesSequence(seq, workingLayerIds, `Intérprete: ${plan.title}`);
+          return true;
+        }
+        // Single-pose real-time chain drag + settle
+        const steps = 6;
+        const sx = target.x;
+        const sy = target.y;
+        let cur = workingBones.map((b) => ({ ...b }));
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          cur = solveChainInertiaDrag(
+            cur,
+            target.id,
+            sx + act.dragDelta.dx * t,
+            sy + act.dragDelta.dy * t,
+            activeCfg,
+            bonePhysicsMemRef.current
+          );
+        }
+        bonesRef.current = cur;
+        setBones(cur);
+        setBoneMode('animate');
+        persistCurrentFrameRig(cur, workingLayerIds, { bakePose: false });
+        startBoneInertiaSettle(null);
+        showToastMsg(`Intérprete: ${plan.title}`);
+        return true;
+      }
+    }
+
+    if (act.generateFramesCount && projectRef.current.mode !== 'drawing') {
+      handleGenerateInertiaSequenceFromRig(act.generateFramesCount);
+      return true;
+    }
+
+    persistCurrentFrameRig(workingBones, workingLayerIds, { bakePose: false });
+    showToastMsg(`Intérprete: ${plan.title}`);
+    return true;
   };
 
   const wouldCreatePegCycle = (
@@ -7639,6 +8355,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (t !== 'curve-deformer') setCurveDeformerSession(null);
     if (t !== 'envelope-deformer') setEnvelopeDeformerSession(null);
     if (t !== 'pencil-editor') setPencilEditorTarget(null);
+    if (t !== 'mesh-scissor') {
+      setBoneScissorMode(false);
+      scissorCutRef.current = null;
+      setScissorCutPreview(null);
+    }
 
     if (t === 'transform') {
       activateTransformTool('uniform');
@@ -8110,6 +8831,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     if (t === 'inverse-kinematics') {
       setSelectedTool('inverse-kinematics');
+      setBoneScissorMode(false);
+      setShowBoneMesh(true);
       if (bones.length > 0) {
         if (puppetMeshes.length === 0) {
           const captured = captureMultiLayerPuppetMeshes(
@@ -8153,6 +8876,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setGyxAiOpen(true);
       return;
     }
+    if (t === 'smart-shape') {
+      setSmartShapeEnabled((prev) => {
+        const next = !prev;
+        showToastMsg(
+          next
+            ? smartShapeSphereMode
+              ? 'Forma Inteligente ON (Esfera 3D / Formas)'
+              : 'Forma Inteligente ON (Figuras Geométricas)'
+            : 'Forma Inteligente desactivada'
+        );
+        return next;
+      });
+      if (
+        selectedTool !== 'pencil' &&
+        selectedTool !== 'vector-pencil' &&
+        selectedTool !== 'sublayer-art'
+      ) {
+        setSelectedTool('pencil');
+      }
+      return;
+    }
     if (
       t === 'tool-mirror-draw-flip' ||
       t === 'tool-vertical-flip-layer' ||
@@ -8178,7 +8922,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       t === 'tool-rasterize-layer' ||
       t === 'tool-clone-to-next-frame' ||
       t === 'tool-propagate-layer-all' ||
-      t === 'tool-micro-jitter-frame'
+      t === 'tool-micro-jitter-frame' ||
+      t === 'tool-cel-highlight-band' ||
+      t === 'tool-chromatic-outline' ||
+      t === 'tool-sketch-clean-merge' ||
+      t === 'tool-halftone-shadow-auto' ||
+      t === 'tool-perspective-extrude-2d' ||
+      t === 'tool-auto-color-harmonize' ||
+      t === 'tool-sketch-symmetry-bake'
     ) {
       const latest = projectRef.current;
       const curIdx = currentFrameIndexRef.current;
@@ -8367,6 +9118,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       } else if (t === 'tool-micro-jitter-frame') {
         updatedElements = applyMicroJitterToLayer(activeLayerId, curFrame.elements);
         toastMessage = 'Vibración orgánica añadida al trazado';
+      } else if (t === 'tool-cel-highlight-band') {
+        updatedElements = applyCelHighlightBandToLayer(latest.width, latest.height, activeLayerId, curFrame.elements, brushColor);
+        toastMessage = 'Banda de brillo Cel Shading aplicada';
+      } else if (t === 'tool-chromatic-outline') {
+        updatedElements = applyChromaticOutlineToLayer(latest.width, latest.height, activeLayerId, curFrame.elements);
+        toastMessage = 'Aura cromática RGB aplicada';
+      } else if (t === 'tool-sketch-clean-merge') {
+        updatedElements = cleanAndMergeSketchStrokes(activeLayerId, curFrame.elements);
+        toastMessage = 'Bocetos limpiados a tinta nítida';
+      } else if (t === 'tool-halftone-shadow-auto') {
+        updatedElements = applyHalftoneShadowToLayer(latest.width, latest.height, activeLayerId, curFrame.elements, brushColor);
+        toastMessage = 'Sombra de semitonos manga generada';
+      } else if (t === 'tool-perspective-extrude-2d') {
+        updatedElements = applyPerspectiveExtrude2DToLayer(latest.width, latest.height, activeLayerId, curFrame.elements, brushColor);
+        toastMessage = 'Extrusión sólida 2.5D generada';
+      } else if (t === 'tool-auto-color-harmonize') {
+        updatedElements = harmonizeLayerColorsToAnchor(activeLayerId, curFrame.elements, brushColor);
+        toastMessage = 'Paleta de la capa armonizada';
+      } else if (t === 'tool-sketch-symmetry-bake') {
+        updatedElements = bakeVerticalSymmetryOnLayer(latest.width, latest.height, activeLayerId, curFrame.elements);
+        toastMessage = 'Simetría horizontal completada en la capa';
       }
 
       const nextFrames = latest.frames.map((f, idx) =>
@@ -8388,6 +9160,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (t === 'bone-puppet' || t === 'bone-deformer') {
       const savedRig = projectRef.current.frames[currentFrameIndexRef.current]?.rigBones;
       setBoneMode(savedRig && savedRig.length > 0 ? 'animate' : 'place');
+      setBoneScissorMode(false);
+      setShowBoneMesh(true);
+    } else if (t === 'mesh-scissor') {
+      setBoneScissorMode(true);
+      setShowBoneMesh(true);
     }
     if (t === 'camera' && !project.cameraEnabled) {
       commitProjectChange({
@@ -8995,12 +9772,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    // Bone Puppet / Bone Deformer / Inverse Kinematics interaction
+    // Bone Puppet / Bone Deformer / Inverse Kinematics / Mesh Scissor interaction
     if (
       selectedTool === 'bone-puppet' ||
       selectedTool === 'bone-deformer' ||
-      selectedTool === 'inverse-kinematics'
+      selectedTool === 'inverse-kinematics' ||
+      selectedTool === 'mesh-scissor'
     ) {
+      if (selectedTool === 'mesh-scissor' || boneScissorMode) {
+        const line = { start: { x: pt.x, y: pt.y }, end: { x: pt.x, y: pt.y } };
+        scissorCutRef.current = line;
+        setScissorCutPreview(line);
+        return;
+      }
+
       const hitRadius = Math.max(24, 34 / (baseScale * zoom));
       const hit = bones.find((b) => Math.hypot(b.x - pt.x, b.y - pt.y) <= hitRadius);
 
@@ -9171,11 +9956,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         e.clientX,
         brushColor,
         brushOpacity,
-        38
+        fillTolerance,
+        fillDilation
       );
       if (sess) {
         liveFillSessionRef.current = sess;
-        setLiveFillTolerance(38);
+        setLiveFillTolerance(fillTolerance);
         setPreviewShape(sess.previewElement);
         return;
       }
@@ -9186,7 +9972,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         pt.x,
         pt.y,
         brushColor,
-        brushOpacity
+        brushOpacity,
+        fillTolerance,
+        fillDilation
       );
       if (fillEl) {
         appendElementsToActiveLayer([{ ...fillEl, subLayer: activeSubLayer }]);
@@ -9253,7 +10041,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'lasso-fill') {
+    if (selectedTool === 'lasso-fill' || selectedTool === 'mirror-lasso-fill') {
       drawPointsRef.current = [pt];
       setLassoFillPreview({
         points: [pt],
@@ -9261,6 +10049,73 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         opacity: brushOpacity,
         layerId: activeLayerId,
       });
+      return;
+    }
+
+    if (selectedTool === 'magic-eraser-color') {
+      isDrawingRef.current = false;
+      const maskEl = performMagicColorErase(
+        project,
+        currentFrameIndex,
+        activeLayerId,
+        pt.x,
+        pt.y,
+        42
+      );
+      if (maskEl) {
+        appendElementsToActiveLayer([maskEl]);
+        showToastMsg('Color contiguo borrado');
+      } else {
+        showToastMsg('No hay color pintado bajo ese punto');
+      }
+      return;
+    }
+
+    if (selectedTool === 'pixel-mosaic-brush') {
+      const gx = Math.floor(pt.x / mosaicCellSize);
+      const gy = Math.floor(pt.y / mosaicCellSize);
+      const key = `${gx},${gy}`;
+      mosaicCellsSetRef.current = new Set([key]);
+      const initCell: MosaicCell = {
+        gx,
+        gy,
+        color: pickMosaicCellColor(brushColor, gx, gy),
+      };
+      mosaicCellsRef.current = [initCell];
+      setMosaicPreviewCells([initCell]);
+      return;
+    }
+
+    if (selectedTool === 'spatter-mask-sprayer') {
+      const sess = createSpatterSpraySession(
+        project.width,
+        project.height,
+        activeLayerId,
+        activeSubLayer
+      );
+      if (sess) {
+        spatterSessionRef.current = sess;
+        stepSpatterSpray(sess, pt, brushSize, brushColor, brushOpacity);
+        spatterLastUrlRef.current = performance.now();
+        setSpatterPreviewUrl(sess.canvas.toDataURL('image/png'));
+      }
+      return;
+    }
+
+    if (
+      selectedTool === 'shape-triangle-tool' ||
+      selectedTool === 'shape-arrow-tool' ||
+      selectedTool === 'shape-speech-cloud'
+    ) {
+      const sPt = snapPtIfGrid(pt);
+      shapeStartRef.current = sPt;
+      const kind =
+        selectedTool === 'shape-triangle-tool'
+          ? 'triangle'
+          : selectedTool === 'shape-arrow-tool'
+          ? 'arrow'
+          : 'cloud';
+      setShapeDragPreview({ kind, start: sPt, end: sPt });
       return;
     }
 
@@ -9744,18 +10599,44 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'kaleidoscope-draw') {
+      const hitDist = Math.hypot(pt.x - kaleidoscopeCenter.x, pt.y - kaleidoscopeCenter.y);
+      if (hitDist <= 28 / Math.max(0.25, zoom)) {
+        draggingKaleidoCenterRef.current = true;
+        return;
+      }
+    }
+
+    if (selectedTool === 'radial-focus-ruler') {
+      const hitDist = Math.hypot(pt.x - radialFocusPoint.x, pt.y - radialFocusPoint.y);
+      if (hitDist <= 28 / Math.max(0.25, zoom)) {
+        draggingRadialFocusRef.current = true;
+        return;
+      }
+    }
+
     if (
       selectedTool === 'pencil' ||
       selectedTool === 'vector-pencil' ||
       selectedTool === 'invisible-stroke' ||
       selectedTool === 'sublayer-art' ||
-      selectedTool === 'eraser'
+      selectedTool === 'eraser' ||
+      selectedTool === 'kaleidoscope-draw' ||
+      selectedTool === 'parallel-hatch-ruler' ||
+      selectedTool === 'radial-focus-ruler' ||
+      selectedTool === 'gradient-stroke-pen' ||
+      selectedTool === 'ribbon-parallel-3'
     ) {
       const isEr = selectedTool === 'eraser';
       const isInv = selectedTool === 'invisible-stroke';
       let startPt = !isEr ? snapPtIfGrid(pt) : pt;
       if (ellipseGuide?.enabled && ellipseGuide.snapEnabled) {
         startPt = snapPointToEllipseGuide(startPt, ellipseGuide);
+      }
+      if (selectedTool === 'parallel-hatch-ruler') {
+        parallelOriginRef.current = startPt;
+      } else if (selectedTool === 'radial-focus-ruler') {
+        radialOriginRef.current = startPt;
       }
 
       if (
@@ -9800,7 +10681,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           !isEr && !isInv && brushStyle === 'filled-outline-tube' ? tubeInnerColor : undefined,
         width: initW,
         opacity: isInv ? 0.9 : brushOpacity,
-        brushStyle: selectedTool === 'vector-pencil' ? 'gpen' : brushStyle,
+        brushStyle:
+          selectedTool === 'vector-pencil'
+            ? 'gpen'
+            : selectedTool === 'gradient-stroke-pen' || selectedTool === 'ribbon-parallel-3'
+            ? 'anime-lineart'
+            : brushStyle,
         taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
         taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
         isEraser: isEr,
@@ -9971,8 +10857,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (selectedTool === 'fill' && liveFillSessionRef.current) {
       const sess = liveFillSessionRef.current;
       const deltaX = e.clientX - sess.startClientX;
-      const nextTol = Math.max(4, Math.min(125, Math.round(38 + deltaX * 0.45)));
-      if (Math.abs(nextTol - sess.tolerance) >= 3) {
+      const nextTol = Math.max(4, Math.min(125, Math.round(sess.baseTolerance + deltaX * 0.45)));
+      if (Math.abs(nextTol - sess.tolerance) >= 2) {
         sess.tolerance = nextTol;
         setLiveFillTolerance(nextTol);
         const previewEl = runFloodFillFromBuffer(
@@ -9984,7 +10870,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           sess.startY,
           sess.fillHex,
           sess.opacity,
-          nextTol
+          nextTol,
+          sess.dilation
         );
         sess.previewElement = previewEl;
         setPreviewShape(previewEl);
@@ -10256,11 +11143,36 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (
       (selectedTool === 'bone-puppet' ||
         selectedTool === 'bone-deformer' ||
+        selectedTool === 'inverse-kinematics' ||
+        selectedTool === 'mesh-scissor') &&
+      scissorCutRef.current
+    ) {
+      const nextLine = { start: scissorCutRef.current.start, end: { x: pt.x, y: pt.y } };
+      scissorCutRef.current = nextLine;
+      setScissorCutPreview(nextLine);
+      return;
+    }
+
+    if (
+      (selectedTool === 'bone-puppet' ||
+        selectedTool === 'bone-deformer' ||
         selectedTool === 'inverse-kinematics') &&
       draggingBoneIdRef.current
     ) {
       const targetId = draggingBoneIdRef.current;
-      if (selectedTool === 'inverse-kinematics' && boneMode === 'animate') {
+      if (boneMode === 'animate' && boneChainMode) {
+        const solved = solveChainInertiaDrag(
+          bonesRef.current,
+          targetId,
+          pt.x,
+          pt.y,
+          chainConfigRef.current,
+          bonePhysicsMemRef.current
+        );
+        bonesRef.current = solved;
+        setBones(solved);
+        startBoneInertiaSettle(targetId);
+      } else if (selectedTool === 'inverse-kinematics' && boneMode === 'animate') {
         setBones((prev) => solveBoneIK(prev, targetId, pt.x, pt.y, ikPinRoot));
       } else {
         setBones((prev) =>
@@ -10736,7 +11648,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'lasso-fill') {
+    if (selectedTool === 'lasso-fill' || selectedTool === 'mirror-lasso-fill') {
       const pts = drawPointsRef.current;
       const last = pts[pts.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 2.5) {
@@ -10749,6 +11661,70 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           layerId: activeLayerId,
         });
       }
+      return;
+    }
+
+    if (selectedTool === 'pixel-mosaic-brush') {
+      const gx = Math.floor(pt.x / mosaicCellSize);
+      const gy = Math.floor(pt.y / mosaicCellSize);
+      const key = `${gx},${gy}`;
+      if (!mosaicCellsSetRef.current.has(key)) {
+        mosaicCellsSetRef.current.add(key);
+        const cell: MosaicCell = {
+          gx,
+          gy,
+          color: pickMosaicCellColor(brushColor, gx, gy),
+        };
+        const next = [...mosaicCellsRef.current, cell];
+        mosaicCellsRef.current = next;
+        setMosaicPreviewCells(next);
+      }
+      return;
+    }
+
+    if (selectedTool === 'spatter-mask-sprayer' && spatterSessionRef.current) {
+      stepSpatterSpray(spatterSessionRef.current, pt, brushSize, brushColor, brushOpacity);
+      const now = performance.now();
+      if (now - spatterLastUrlRef.current > 36) {
+        spatterLastUrlRef.current = now;
+        setSpatterPreviewUrl(spatterSessionRef.current.canvas.toDataURL('image/png'));
+      }
+      return;
+    }
+
+    if (
+      (selectedTool === 'shape-triangle-tool' ||
+        selectedTool === 'shape-arrow-tool' ||
+        selectedTool === 'shape-speech-cloud') &&
+      shapeStartRef.current
+    ) {
+      const sPt = snapPtIfGrid(pt);
+      setShapeDragPreview({
+        kind:
+          selectedTool === 'shape-triangle-tool'
+            ? 'triangle'
+            : selectedTool === 'shape-arrow-tool'
+            ? 'arrow'
+            : 'cloud',
+        start: shapeStartRef.current,
+        end: sPt,
+      });
+      return;
+    }
+
+    if (selectedTool === 'kaleidoscope-draw' && draggingKaleidoCenterRef.current) {
+      setKaleidoscopeCenter({
+        x: Math.max(0, Math.min(project.width, pt.x)),
+        y: Math.max(0, Math.min(project.height, pt.y)),
+      });
+      return;
+    }
+
+    if (selectedTool === 'radial-focus-ruler' && draggingRadialFocusRef.current) {
+      setRadialFocusPoint({
+        x: Math.max(0, Math.min(project.width, pt.x)),
+        y: Math.max(0, Math.min(project.height, pt.y)),
+      });
       return;
     }
 
@@ -10790,7 +11766,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'eraser' ||
       selectedTool === 'symmetry' ||
       selectedTool === 'perspective-grid' ||
-      selectedTool === 'symmetry-perspective-guides'
+      selectedTool === 'symmetry-perspective-guides' ||
+      selectedTool === 'kaleidoscope-draw' ||
+      selectedTool === 'parallel-hatch-ruler' ||
+      selectedTool === 'radial-focus-ruler' ||
+      selectedTool === 'gradient-stroke-pen' ||
+      selectedTool === 'ribbon-parallel-3'
     ) {
       const isEr = selectedTool === 'eraser';
       const basePt = !isEr ? snapPtIfGrid(pt) : pt;
@@ -10809,6 +11790,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           perspectiveSnapOriginRef.current,
           pt,
           perspectiveSession
+        );
+      } else if (
+        selectedTool === 'parallel-hatch-ruler' &&
+        parallelOriginRef.current
+      ) {
+        nextPt = snapPointToParallelAngle(
+          parallelOriginRef.current,
+          pt,
+          parallelHatchAngle
+        );
+      } else if (
+        selectedTool === 'radial-focus-ruler' &&
+        radialOriginRef.current
+      ) {
+        nextPt = snapPointToRadialFocus(
+          radialOriginRef.current,
+          pt,
+          radialFocusPoint
         );
       } else if (stabilizer > 0 && smoothPointRef.current) {
         const distStep = Math.hypot(basePt.x - smoothPointRef.current.x, basePt.y - smoothPointRef.current.y);
@@ -11091,8 +12090,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (
       selectedTool === 'bone-puppet' ||
       selectedTool === 'bone-deformer' ||
-      selectedTool === 'inverse-kinematics'
+      selectedTool === 'inverse-kinematics' ||
+      selectedTool === 'mesh-scissor'
     ) {
+      if (scissorCutRef.current) {
+        const cut = scissorCutRef.current;
+        scissorCutRef.current = null;
+        setScissorCutPreview(null);
+        const didSplit = handleApplyScissorCut(cut.start, cut.end);
+        if (didSplit && selectedTool !== 'mesh-scissor') {
+          setBoneScissorMode(false);
+        }
+        return;
+      }
+
       const draggedId = draggingBoneIdRef.current;
       draggingBoneIdRef.current = null;
       if (draggedId && bonesRef.current.length > 0) {
@@ -11101,6 +12112,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           anchoredRigLayerIdsRef.current
         );
         persistCurrentFrameRig(bonesRef.current, effLayerIds, { bakePose: false });
+        if (boneModeRef.current === 'animate' && boneChainMode && bonesRef.current.length > 1) {
+          startBoneInertiaSettle(null);
+        }
       }
       return;
     }
@@ -11348,25 +12362,145 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'lasso-fill') {
+    if (selectedTool === 'lasso-fill' || selectedTool === 'mirror-lasso-fill') {
       const poly = drawPointsRef.current;
       drawPointsRef.current = [];
       setLassoFillPreview(null);
       if (poly.length > 2) {
-        const fillEl: CanvasElement = {
-          id: `lfill-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          layerId: activeLayerId,
-          type: 'lasso-fill',
-          x: 0,
-          y: 0,
-          points: poly,
-          fill: brushColor,
-          stroke: 'transparent',
-          strokeWidth: 0,
-          opacity: brushOpacity,
-        };
-        appendElementsToActiveLayer([fillEl]);
+        const baseId = `lfill-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const outEls: CanvasElement[] = [
+          {
+            id: baseId,
+            layerId: activeLayerId,
+            type: 'lasso-fill',
+            x: 0,
+            y: 0,
+            points: poly,
+            fill: brushColor,
+            stroke: 'transparent',
+            strokeWidth: 0,
+            opacity: brushOpacity,
+            subLayer: activeSubLayer,
+          },
+        ];
+        if (selectedTool === 'mirror-lasso-fill') {
+          const mirrors = computeMirrorLassoPolygons(
+            poly,
+            project.width / 2,
+            project.height / 2,
+            mirrorLassoMode
+          );
+          mirrors.forEach((mPoly, idx) => {
+            outEls.push({
+              id: `${baseId}-m-${idx}`,
+              layerId: activeLayerId,
+              type: 'lasso-fill',
+              x: 0,
+              y: 0,
+              points: mPoly,
+              fill: brushColor,
+              stroke: 'transparent',
+              strokeWidth: 0,
+              opacity: brushOpacity,
+              subLayer: activeSubLayer,
+            });
+          });
+        }
+        appendElementsToActiveLayer(outEls);
       }
+      return;
+    }
+
+    if (selectedTool === 'pixel-mosaic-brush') {
+      const cells = mosaicCellsRef.current;
+      mosaicCellsRef.current = [];
+      mosaicCellsSetRef.current.clear();
+      setMosaicPreviewCells([]);
+      const mosaicEl = bakePixelMosaicElement(
+        cells,
+        mosaicCellSize,
+        project.width,
+        project.height,
+        activeLayerId,
+        activeSubLayer,
+        brushOpacity
+      );
+      if (mosaicEl) appendElementsToActiveLayer([mosaicEl]);
+      return;
+    }
+
+    if (selectedTool === 'spatter-mask-sprayer') {
+      const sess = spatterSessionRef.current;
+      spatterSessionRef.current = null;
+      setSpatterPreviewUrl(null);
+      if (sess) {
+        const spatterEl = bakeSpatterSpray(sess);
+        if (spatterEl) appendElementsToActiveLayer([spatterEl]);
+      }
+      return;
+    }
+
+    if (
+      selectedTool === 'shape-triangle-tool' ||
+      selectedTool === 'shape-arrow-tool' ||
+      selectedTool === 'shape-speech-cloud'
+    ) {
+      const start = shapeStartRef.current;
+      const preview = shapeDragPreview;
+      shapeStartRef.current = null;
+      setShapeDragPreview(null);
+      if (start && preview && Math.hypot(preview.end.x - start.x, preview.end.y - start.y) > 8) {
+        if (preview.kind === 'triangle') {
+          appendElementsToActiveLayer([
+            buildTriangleShapeElement(
+              start,
+              preview.end,
+              activeLayerId,
+              activeSubLayer,
+              brushColor,
+              brushSize,
+              brushOpacity,
+              brushStyle
+            ),
+          ]);
+        } else if (preview.kind === 'arrow') {
+          appendElementsToActiveLayer(
+            buildVectorArrowElements(
+              start,
+              preview.end,
+              activeLayerId,
+              activeSubLayer,
+              brushColor,
+              brushSize,
+              brushOpacity,
+              brushStyle
+            )
+          );
+        } else {
+          appendElementsToActiveLayer([
+            buildSpeechCloudElement(
+              start,
+              preview.end,
+              activeLayerId,
+              activeSubLayer,
+              brushColor,
+              brushSize,
+              brushOpacity,
+              brushStyle
+            ),
+          ]);
+        }
+      }
+      return;
+    }
+
+    if (selectedTool === 'kaleidoscope-draw' && draggingKaleidoCenterRef.current) {
+      draggingKaleidoCenterRef.current = false;
+      return;
+    }
+
+    if (selectedTool === 'radial-focus-ruler' && draggingRadialFocusRef.current) {
+      draggingRadialFocusRef.current = false;
       return;
     }
 
@@ -11460,6 +12594,111 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       drawPointWidthsRef.current = [];
       smoothPointRef.current = null;
       setActiveStroke(null);
+    } else if (selectedTool === 'kaleidoscope-draw') {
+      const pts = drawPointsRef.current;
+      const widths =
+        drawPointWidthsRef.current.length >= 2 ? [...drawPointWidthsRef.current] : undefined;
+      if (pts.length > 0) {
+        newEl = {
+          id,
+          layerId: activeLayerId,
+          type: 'path',
+          x: 0,
+          y: 0,
+          points: pts,
+          pointWidths: widths,
+          fill: 'transparent',
+          stroke: brushColor,
+          strokeWidth: brushSize,
+          opacity: brushOpacity,
+          brushStyle,
+          taperStart,
+          taperEnd,
+          subLayer: activeSubLayer,
+        };
+        const rotated = computeKaleidoscopeStrokes(
+          pts,
+          kaleidoscopeCenter,
+          kaleidoscopeSectors,
+          kaleidoscopeMirror
+        );
+        rotated.forEach((rPts, idx) => {
+          extraElements.push({
+            id: `${id}-kal-${idx}`,
+            layerId: activeLayerId,
+            type: 'path',
+            x: 0,
+            y: 0,
+            points: rPts,
+            pointWidths: widths,
+            fill: 'transparent',
+            stroke: brushColor,
+            strokeWidth: brushSize,
+            opacity: brushOpacity,
+            brushStyle,
+            taperStart,
+            taperEnd,
+            subLayer: activeSubLayer,
+          });
+        });
+      }
+      drawPointsRef.current = [];
+      drawPointWidthsRef.current = [];
+      smoothPointRef.current = null;
+      setActiveStroke(null);
+    } else if (selectedTool === 'gradient-stroke-pen') {
+      const pts = drawPointsRef.current;
+      drawPointsRef.current = [];
+      drawPointWidthsRef.current = [];
+      smoothPointRef.current = null;
+      setActiveStroke(null);
+      if (pts.length > 0) {
+        const gradEl = bakeGradientStrokeElement(
+          project.width,
+          project.height,
+          activeLayerId,
+          activeSubLayer,
+          pts,
+          brushColor,
+          gradientStrokeEndColor,
+          brushSize,
+          brushOpacity
+        );
+        if (gradEl) appendElementsToActiveLayer([gradEl]);
+      }
+      return;
+    } else if (selectedTool === 'ribbon-parallel-3') {
+      const pts = drawPointsRef.current;
+      const widths =
+        drawPointWidthsRef.current.length >= 2 ? [...drawPointWidthsRef.current] : undefined;
+      drawPointsRef.current = [];
+      drawPointWidthsRef.current = [];
+      smoothPointRef.current = null;
+      setActiveStroke(null);
+      if (pts.length > 1) {
+        const paths = buildTripleParallelPaths(pts, ribbonSpacing);
+        const ribEls: CanvasElement[] = paths
+          .filter((p) => p.length > 1)
+          .map((rPts, idx) => ({
+            id: `${id}-rib-${idx}`,
+            layerId: activeLayerId,
+            type: 'path',
+            x: 0,
+            y: 0,
+            points: rPts,
+            pointWidths: widths,
+            fill: 'transparent',
+            stroke: brushColor,
+            strokeWidth: idx === 0 ? brushSize : Math.max(1.5, brushSize * 0.72),
+            opacity: idx === 0 ? brushOpacity : Math.max(0.3, brushOpacity * 0.85),
+            brushStyle: 'anime-lineart',
+            taperStart,
+            taperEnd,
+            subLayer: activeSubLayer,
+          }));
+        if (ribEls.length > 0) appendElementsToActiveLayer(ribEls);
+      }
+      return;
     } else if (
       selectedTool === 'pencil' ||
       selectedTool === 'vector-pencil' ||
@@ -11467,26 +12706,64 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'sublayer-art' ||
       selectedTool === 'eraser' ||
       selectedTool === 'perspective-grid' ||
+      selectedTool === 'parallel-hatch-ruler' ||
+      selectedTool === 'radial-focus-ruler' ||
       (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective')
     ) {
       const isInv = selectedTool === 'invisible-stroke';
       const isEr = selectedTool === 'eraser';
+      const pts = drawPointsRef.current;
       const widths =
         drawPointWidthsRef.current.length >= 2 ? [...drawPointWidthsRef.current] : undefined;
-      if (drawPointsRef.current.length > 0) {
+      const effectiveStyle = selectedTool === 'vector-pencil' ? 'gpen' : brushStyle;
+
+      if (
+        smartShapeEnabled &&
+        !isInv &&
+        !isEr &&
+        selectedTool !== 'parallel-hatch-ruler' &&
+        selectedTool !== 'radial-focus-ruler' &&
+        pts.length >= 6
+      ) {
+        const detected = detectSmartShape(pts, {
+          layerId: activeLayerId,
+          subLayer: activeSubLayer,
+          strokeColor: brushColor,
+          strokeWidth: brushSize,
+          opacity: brushOpacity,
+          brushStyle: effectiveStyle,
+          taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
+          taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
+          circleAsSphere: smartShapeSphereMode,
+        });
+        if (detected && detected.elements.length > 0) {
+          drawPointsRef.current = [];
+          drawPointWidthsRef.current = [];
+          smoothPointRef.current = null;
+          perspectiveSnapOriginRef.current = null;
+          parallelOriginRef.current = null;
+          radialOriginRef.current = null;
+          setActiveStroke(null);
+          appendElementsToActiveLayer(detected.elements);
+          showToastMsg(`Forma inteligente: ${detected.label}`);
+          return;
+        }
+      }
+
+      if (pts.length > 0) {
         newEl = {
           id,
           layerId: activeLayerId,
           type: 'path',
           x: 0,
           y: 0,
-          points: drawPointsRef.current,
+          points: pts,
           pointWidths: widths,
           fill: !isEr && !isInv && brushStyle === 'filled-outline-tube' ? tubeInnerColor : 'transparent',
           stroke: isInv ? '#94a3b8' : brushColor,
           strokeWidth: isEr ? eraserSize : isInv ? 2 : brushSize,
           opacity: isInv ? 1 : brushOpacity,
-          brushStyle: selectedTool === 'vector-pencil' ? 'gpen' : brushStyle,
+          brushStyle: effectiveStyle,
           taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
           taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
           isEraser: isEr,
@@ -11498,6 +12775,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       drawPointWidthsRef.current = [];
       smoothPointRef.current = null;
       perspectiveSnapOriginRef.current = null;
+      parallelOriginRef.current = null;
+      radialOriginRef.current = null;
       setActiveStroke(null);
     } else if (previewShape) {
       newEl = { ...previewShape, id };
@@ -11849,6 +13128,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'smart-light': <Lightbulb className="w-5 h-5" />,
       effects: <Sparkles className="w-5 h-5" />,
       'bone-puppet': <Bone className="w-5 h-5" />,
+      'mesh-scissor': <Scissors className="w-5 h-5" />,
       lasso: <Lasso className="w-5 h-5" />,
       wand: <Wand2 className="w-5 h-5" />,
       hand: <Hand className="w-5 h-5" />,
@@ -11987,6 +13267,26 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'tool-clone-to-next-frame': <CopyPlus className="w-5 h-5" />,
       'tool-propagate-layer-all': <Repeat className="w-5 h-5" />,
       'tool-micro-jitter-frame': <Activity className="w-5 h-5" />,
+      'smart-shape': <CircleDot className="w-5 h-5" />,
+      'kaleidoscope-draw': <Sparkles className="w-5 h-5" />,
+      'parallel-hatch-ruler': <Ruler className="w-5 h-5" />,
+      'radial-focus-ruler': <SunMedium className="w-5 h-5" />,
+      'mirror-lasso-fill': <FlipHorizontal2 className="w-5 h-5" />,
+      'magic-eraser-color': <Eraser className="w-5 h-5" />,
+      'gradient-stroke-pen': <Contrast className="w-5 h-5" />,
+      'ribbon-parallel-3': <Waves className="w-5 h-5" />,
+      'pixel-mosaic-brush': <Grid3x3 className="w-5 h-5" />,
+      'spatter-mask-sprayer': <SprayCan className="w-5 h-5" />,
+      'shape-triangle-tool': <Triangle className="w-5 h-5" />,
+      'shape-arrow-tool': <ArrowUpRight className="w-5 h-5" />,
+      'shape-speech-cloud': <Cloud className="w-5 h-5" />,
+      'tool-cel-highlight-band': <SunMedium className="w-5 h-5" />,
+      'tool-chromatic-outline': <Sparkles className="w-5 h-5" />,
+      'tool-sketch-clean-merge': <Spline className="w-5 h-5" />,
+      'tool-halftone-shadow-auto': <Disc className="w-5 h-5" />,
+      'tool-perspective-extrude-2d': <Box className="w-5 h-5" />,
+      'tool-auto-color-harmonize': <Palette className="w-5 h-5" />,
+      'tool-sketch-symmetry-bake': <FlipHorizontal2 className="w-5 h-5" />,
       'gyx-ai': (
         <img
           src={GYX_AI_ICON_SRC}
@@ -12030,6 +13330,106 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       id !== 'tool:batch-frame-edit' &&
       id !== 'tool:loop-seam-helper');
 
+  const handleColorCirclePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const dragColor = brushColor;
+    let dragging = false;
+
+    const hitCanvasAtClient = (cx: number, cy: number): { over: boolean; canvasPt: Point | null } => {
+      const vpRect = viewportRef.current?.getBoundingClientRect();
+      if (!vpRect) return { over: false, canvasPt: null };
+      if (cx < vpRect.left || cx > vpRect.right || cy < vpRect.top || cy > vpRect.bottom) {
+        return { over: false, canvasPt: null };
+      }
+      const projNow = projectRef.current;
+      const pt = screenToCanvas(cx, cy, vpRect, projNow.width, projNow.height, viewportTransform);
+      const inside = pt.x >= 0 && pt.x < projNow.width && pt.y >= 0 && pt.y < projNow.height;
+      return { over: inside, canvasPt: inside ? pt : null };
+    };
+
+    const onMove = (me: PointerEvent) => {
+      const dist = Math.hypot(me.clientX - startX, me.clientY - startY);
+      if (!dragging && dist >= 8) {
+        dragging = true;
+        setOpenPopover('none');
+      }
+      if (dragging) {
+        const hit = hitCanvasAtClient(me.clientX, me.clientY);
+        setColorDropDrag({
+          clientX: me.clientX,
+          clientY: me.clientY,
+          overCanvas: hit.over,
+          color: dragColor,
+        });
+      }
+    };
+
+    const onUp = (ue: PointerEvent) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setColorDropDrag(null);
+
+      if (!dragging) {
+        setColorBtnBounceKey((k) => k + 1);
+        setOpenPopover((p) => (p === 'color' ? 'none' : 'color'));
+        return;
+      }
+
+      const hit = hitCanvasAtClient(ue.clientX, ue.clientY);
+      if (!hit.over || !hit.canvasPt) return;
+
+      const projNow = projectRef.current;
+      const frameIdx = currentFrameIndexRef.current;
+      const layerIdNow = activeLayerIdRef.current;
+      const layerObj = projNow.layers.find((l) => l.id === layerIdNow);
+      if (layerObj && !layerObj.visible) {
+        showToastMsg('La capa actual está oculta');
+        return;
+      }
+      if (layerObj && layerObj.locked) {
+        showToastMsg('La capa actual está bloqueada');
+        return;
+      }
+
+      const fillEl = performFloodFill(
+        projNow,
+        frameIdx,
+        layerIdNow,
+        hit.canvasPt.x,
+        hit.canvasPt.y,
+        dragColor,
+        brushOpacity,
+        fillTolerance,
+        fillDilation
+      );
+      if (fillEl) {
+        appendElementsToActiveLayer([{ ...fillEl, subLayer: activeSubLayer }]);
+        const splashKey = Date.now();
+        setColorDropSplash({
+          key: splashKey,
+          x: hit.canvasPt.x,
+          y: hit.canvasPt.y,
+          color: dragColor,
+        });
+        setColorBtnBounceKey((k) => k + 1);
+        window.setTimeout(() => {
+          setColorDropSplash((prev) => (prev && prev.key === splashKey ? null : prev));
+        }, 620);
+        showToastMsg('ColorDrop rellenado');
+      } else {
+        showToastMsg('No se pudo rellenar en ese punto');
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   const extraToolIcon = () => {
     switch (selectedTool) {
       case 'fill':
@@ -12054,6 +13454,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <Sparkles className="w-4 h-4" />;
       case 'bone-puppet':
         return <Bone className="w-4 h-4" />;
+      case 'mesh-scissor':
+        return <Scissors className="w-4 h-4" />;
       case 'lasso':
         return <Lasso className="w-4 h-4" />;
       case 'wand':
@@ -12212,6 +13614,32 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <Sparkles className="w-4 h-4" />;
       case 'multiplane-3d':
         return <Box className="w-4 h-4" />;
+      case 'smart-shape':
+        return <CircleDot className="w-4 h-4" />;
+      case 'kaleidoscope-draw':
+        return <Sparkles className="w-4 h-4" />;
+      case 'parallel-hatch-ruler':
+        return <Ruler className="w-4 h-4" />;
+      case 'radial-focus-ruler':
+        return <SunMedium className="w-4 h-4" />;
+      case 'mirror-lasso-fill':
+        return <FlipHorizontal2 className="w-4 h-4" />;
+      case 'magic-eraser-color':
+        return <Eraser className="w-4 h-4" />;
+      case 'gradient-stroke-pen':
+        return <Contrast className="w-4 h-4" />;
+      case 'ribbon-parallel-3':
+        return <Waves className="w-4 h-4" />;
+      case 'pixel-mosaic-brush':
+        return <Grid3x3 className="w-4 h-4" />;
+      case 'spatter-mask-sprayer':
+        return <SprayCan className="w-4 h-4" />;
+      case 'shape-triangle-tool':
+        return <Triangle className="w-4 h-4" />;
+      case 'shape-arrow-tool':
+        return <ArrowUpRight className="w-4 h-4" />;
+      case 'shape-speech-cloud':
+        return <Cloud className="w-4 h-4" />;
       default:
         return null;
     }
@@ -12271,11 +13699,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             {privateVaultInfo && (
               <span
                 className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold shrink-0"
-                title={`Proyecto privado cifrado (${privateVaultInfo.publicName}). Al volver a Inicio se bloquea con contraseña.`}
+                title={`Proyecto remoto cifrado (${privateVaultInfo.publicName}). Al volver a Inicio requiere contraseña para acceder.`}
               >
                 <Lock className="w-3 h-3 shrink-0" />
-                <span className="hidden sm:inline max-w-[110px] truncate">
-                  {privateVaultInfo.isSaving ? 'Cifrando...' : 'Privado'}
+                <span className="hidden sm:inline max-w-[115px] truncate">
+                  {privateVaultInfo.isSaving ? 'Cifrando...' : 'Remoto Cifrado'}
                 </span>
               </span>
             )}
@@ -12437,7 +13865,276 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             height={project.height}
             className="w-full h-full block"
           />
+
+          {spatterPreviewUrl && (
+            <img
+              src={spatterPreviewUrl}
+              alt=""
+              className="absolute inset-0 w-full h-full pointer-events-none"
+            />
+          )}
+
+          {!isPlaying &&
+            (selectedTool === 'kaleidoscope-draw' ||
+              selectedTool === 'radial-focus-ruler' ||
+              selectedTool === 'parallel-hatch-ruler' ||
+              selectedTool === 'mirror-lasso-fill' ||
+              mosaicPreviewCells.length > 0 ||
+              shapeDragPreview !== null ||
+              colorDropSplash !== null) && (
+              <svg
+                viewBox={`0 0 ${project.width} ${project.height}`}
+                className="absolute inset-0 w-full h-full pointer-events-none overflow-visible"
+              >
+                {selectedTool === 'kaleidoscope-draw' && (
+                  <g>
+                    {Array.from({ length: kaleidoscopeSectors }).map((_, i) => {
+                      const a = (i * Math.PI * 2) / kaleidoscopeSectors;
+                      const rad = Math.max(project.width, project.height);
+                      return (
+                        <line
+                          key={i}
+                          x1={kaleidoscopeCenter.x}
+                          y1={kaleidoscopeCenter.y}
+                          x2={kaleidoscopeCenter.x + Math.cos(a) * rad}
+                          y2={kaleidoscopeCenter.y + Math.sin(a) * rad}
+                          stroke="rgba(56, 189, 248, 0.45)"
+                          strokeWidth={1.6 / Math.max(0.25, zoom)}
+                          strokeDasharray={`${6 / Math.max(0.25, zoom)} ${6 / Math.max(0.25, zoom)}`}
+                        />
+                      );
+                    })}
+                    <circle
+                      cx={kaleidoscopeCenter.x}
+                      cy={kaleidoscopeCenter.y}
+                      r={14 / Math.max(0.3, zoom)}
+                      fill="rgba(56, 189, 248, 0.25)"
+                      stroke="#38bdf8"
+                      strokeWidth={2.5 / Math.max(0.3, zoom)}
+                    />
+                  </g>
+                )}
+
+                {selectedTool === 'radial-focus-ruler' && (
+                  <g>
+                    {Array.from({ length: 16 }).map((_, i) => {
+                      const a = (i * Math.PI * 2) / 16;
+                      const rad = Math.max(project.width, project.height);
+                      return (
+                        <line
+                          key={i}
+                          x1={radialFocusPoint.x}
+                          y1={radialFocusPoint.y}
+                          x2={radialFocusPoint.x + Math.cos(a) * rad}
+                          y2={radialFocusPoint.y + Math.sin(a) * rad}
+                          stroke="rgba(251, 191, 36, 0.35)"
+                          strokeWidth={1.4 / Math.max(0.25, zoom)}
+                          strokeDasharray={`${5 / Math.max(0.25, zoom)} ${7 / Math.max(0.25, zoom)}`}
+                        />
+                      );
+                    })}
+                    <circle
+                      cx={radialFocusPoint.x}
+                      cy={radialFocusPoint.y}
+                      r={14 / Math.max(0.3, zoom)}
+                      fill="rgba(251, 191, 36, 0.25)"
+                      stroke="#fbbf24"
+                      strokeWidth={2.5 / Math.max(0.3, zoom)}
+                    />
+                  </g>
+                )}
+
+                {selectedTool === 'parallel-hatch-ruler' && (
+                  <g opacity={0.45}>
+                    {[-2, -1, 0, 1, 2].map((offset) => {
+                      const rad = (parallelHatchAngle * Math.PI) / 180;
+                      const nx = -Math.sin(rad) * offset * 90;
+                      const ny = Math.cos(rad) * offset * 90;
+                      const cx = project.width / 2 + nx;
+                      const cy = project.height / 2 + ny;
+                      const len = Math.max(project.width, project.height);
+                      return (
+                        <line
+                          key={offset}
+                          x1={cx - Math.cos(rad) * len}
+                          y1={cy - Math.sin(rad) * len}
+                          x2={cx + Math.cos(rad) * len}
+                          y2={cy + Math.sin(rad) * len}
+                          stroke="#38bdf8"
+                          strokeWidth={1.4 / Math.max(0.25, zoom)}
+                          strokeDasharray={`${8 / Math.max(0.25, zoom)} ${6 / Math.max(0.25, zoom)}`}
+                        />
+                      );
+                    })}
+                  </g>
+                )}
+
+                {selectedTool === 'mirror-lasso-fill' && (
+                  <g>
+                    {(mirrorLassoMode === 'horizontal' || mirrorLassoMode === 'quad') && (
+                      <line
+                        x1={project.width / 2}
+                        y1={0}
+                        x2={project.width / 2}
+                        y2={project.height}
+                        stroke="rgba(167, 139, 250, 0.65)"
+                        strokeWidth={2 / Math.max(0.25, zoom)}
+                        strokeDasharray={`${8 / Math.max(0.25, zoom)} ${6 / Math.max(0.25, zoom)}`}
+                      />
+                    )}
+                    {(mirrorLassoMode === 'vertical' || mirrorLassoMode === 'quad') && (
+                      <line
+                        x1={0}
+                        y1={project.height / 2}
+                        x2={project.width}
+                        y2={project.height / 2}
+                        stroke="rgba(167, 139, 250, 0.65)"
+                        strokeWidth={2 / Math.max(0.25, zoom)}
+                        strokeDasharray={`${8 / Math.max(0.25, zoom)} ${6 / Math.max(0.25, zoom)}`}
+                      />
+                    )}
+                  </g>
+                )}
+
+                {mosaicPreviewCells.map((c, idx) => (
+                  <rect
+                    key={`${c.gx}-${c.gy}-${idx}`}
+                    x={c.gx * mosaicCellSize}
+                    y={c.gy * mosaicCellSize}
+                    width={mosaicCellSize}
+                    height={mosaicCellSize}
+                    fill={c.color}
+                    fillOpacity={brushOpacity}
+                  />
+                ))}
+
+                {shapeDragPreview && shapeDragPreview.kind === 'triangle' && (() => {
+                  const { start, end } = shapeDragPreview;
+                  const minX = Math.min(start.x, end.x);
+                  const maxX = Math.max(start.x, end.x);
+                  const minY = Math.min(start.y, end.y);
+                  const maxY = Math.max(start.y, end.y);
+                  const pts = `${(minX + maxX) / 2},${minY} ${maxX},${maxY} ${minX},${maxY}`;
+                  return (
+                    <polygon
+                      points={pts}
+                      fill="none"
+                      stroke={brushColor}
+                      strokeWidth={Math.max(2, brushSize)}
+                      strokeLinejoin="round"
+                      opacity={brushOpacity}
+                    />
+                  );
+                })()}
+
+                {shapeDragPreview && shapeDragPreview.kind === 'arrow' && (() => {
+                  const { start, end } = shapeDragPreview;
+                  const dx = end.x - start.x;
+                  const dy = end.y - start.y;
+                  const len = Math.hypot(dx, dy);
+                  const ang = Math.atan2(dy, dx);
+                  const hLen = Math.max(14, Math.min(54, len * 0.28));
+                  const w1x = end.x - Math.cos(ang - 0.5) * hLen;
+                  const w1y = end.y - Math.sin(ang - 0.5) * hLen;
+                  const w2x = end.x - Math.cos(ang + 0.5) * hLen;
+                  const w2y = end.y - Math.sin(ang + 0.5) * hLen;
+                  return (
+                    <g stroke={brushColor} strokeWidth={Math.max(2, brushSize)} strokeLinecap="round" fill="none" opacity={brushOpacity}>
+                      <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
+                      <polyline points={`${w1x},${w1y} ${end.x},${end.y} ${w2x},${w2y}`} strokeLinejoin="round" />
+                    </g>
+                  );
+                })()}
+
+                {shapeDragPreview && shapeDragPreview.kind === 'cloud' && (() => {
+                  const { start, end } = shapeDragPreview;
+                  const cx = (start.x + end.x) / 2;
+                  const cy = (start.y + end.y) / 2;
+                  const rx = Math.max(24, Math.abs(end.x - start.x) / 2);
+                  const ry = Math.max(18, Math.abs(end.y - start.y) / 2);
+                  return (
+                    <ellipse
+                      cx={cx}
+                      cy={cy}
+                      rx={rx}
+                      ry={ry}
+                      fill="none"
+                      stroke={brushColor}
+                      strokeWidth={Math.max(2, brushSize)}
+                      strokeDasharray="10 6"
+                      opacity={brushOpacity}
+                    />
+                  );
+                })()}
+              </svg>
+            )}
+
+          {colorDropSplash && (
+            <div
+              key={colorDropSplash.key}
+              style={{
+                left: `${(colorDropSplash.x / project.width) * 100}%`,
+                top: `${(colorDropSplash.y / project.height) * 100}%`,
+              }}
+              className="absolute pointer-events-none z-20"
+            >
+              <div
+                style={{ backgroundColor: colorDropSplash.color }}
+                className="w-24 h-24 rounded-full opacity-80 color-drop-splash"
+              />
+              <div
+                style={{ borderColor: colorDropSplash.color }}
+                className="w-28 h-28 rounded-full border-4 color-drop-ripple"
+              />
+            </div>
+          )}
         </div>
+
+        {/* FLOATING QUICK TOGGLE CHIP FOR "FORMA INTELIGENTE" */}
+        {!isPlaying && !isFullscreen && selectedTool !== 'effects' && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            className="absolute bottom-3 left-3 z-30 flex items-center gap-1"
+          >
+            <button
+              type="button"
+              onClick={() => handleSelectToolUnified('smart-shape')}
+              className={`px-2.5 py-1.5 min-h-[36px] rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 backdrop-blur-md shadow-xl studio-interactive ${
+                smartShapeEnabled
+                  ? 'bg-sky-500/85 border-sky-300 text-white'
+                  : 'frosted-matte border-white/15 text-neutral-300 hover:text-white'
+              }`}
+              title="Activar/Desactivar Detector de Formas Geométricas (Forma Inteligente)"
+            >
+              <CircleDot className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xs:inline">Forma inteligente</span>
+              <span className="font-mono text-[10px] opacity-90">
+                {smartShapeEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+            {smartShapeEnabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSmartShapeSphereMode((s) => {
+                    const next = !s;
+                    showToastMsg(next ? 'Círculo → Esfera 3D sombreada' : 'Círculo → Círculo geométrico');
+                    return next;
+                  });
+                }}
+                className={`px-2 py-1.5 min-h-[36px] rounded-xl border text-[10px] font-semibold backdrop-blur-md shadow-xl studio-interactive ${
+                  smartShapeSphereMode
+                    ? 'bg-indigo-500/85 border-indigo-300 text-white'
+                    : 'frosted-matte border-white/15 text-neutral-300 hover:text-white'
+                }`}
+                title="Cambiar entre Esfera 3D o Círculo 2D al detectar círculos"
+              >
+                {smartShapeSphereMode ? 'Esfera 3D' : 'Círculo 2D'}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* LIVE SIZE REFERENCE CIRCLE WHILE ADJUSTING SLIDER */}
         {isAdjustingSize && (
@@ -12533,7 +14230,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {liveFillTolerance !== null && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-40 pointer-events-none bg-neutral-950/95 border border-sky-400/70 text-white rounded-2xl px-3.5 py-1.5 shadow-2xl flex items-center gap-2.5">
             <PaintBucket className="w-4 h-4 text-sky-400" />
-            <span className="text-xs font-semibold">Tolerancia: {liveFillTolerance}</span>
+            <span className="text-xs font-semibold tabular-nums">
+              Tolerancia: {liveFillTolerance} · Dilatación: {fillDilation}px
+            </span>
             <span className="text-[11px] text-neutral-400">Desliza izq / der y suelta</span>
           </div>
         )}
@@ -12723,6 +14422,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {(selectedTool === 'bone-puppet' || selectedTool === 'bone-deformer') && !isPlaying && (() => {
           const anchoredIds = getEffectiveAnchoredLayerIds();
           const isCurrentAnchored = anchoredIds.includes(activeLayerId);
+          const nextAnchorMode: AnchorPinMode =
+            boneAnchorMode === 'free' ? 'hip' : boneAnchorMode === 'hip' ? 'feet' : 'free';
+          const anchorLabel =
+            boneAnchorMode === 'free' ? 'Libre' : boneAnchorMode === 'hip' ? 'Cadera' : 'Pies';
+          const splitPartsCount = puppetMeshes.reduce(
+            (acc, m) => Math.max(acc, m.regionCount || 1),
+            1
+          );
+          const hasAnyCuts =
+            splitPartsCount > 1 ||
+            puppetMeshes.some((m) => (m.cutLines?.length || 0) > 0);
           return (
             <div
               onPointerDown={(e) => e.stopPropagation()}
@@ -12735,7 +14445,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   setActiveLayerId(nextId);
                   activeLayerIdRef.current = nextId;
                 }}
-                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] max-w-[130px]"
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] max-w-[120px]"
                 title="Cambiar capa activa para colocar el siguiente hueso"
               >
                 {[...project.layers].reverse().map((l) => (
@@ -12746,19 +14456,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </select>
               <button
                 onClick={handleToggleAnchorCurrentLayer}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                className={`px-2 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
                   isCurrentAnchored
                     ? 'bg-emerald-600/80 text-white'
                     : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-300'
                 }`}
                 title="Anclar la capa seleccionada al mismo esqueleto para mover varias capas juntas"
               >
-                {isCurrentAnchored ? `Anclada (${anchoredIds.length})` : '+ Anclar Capa'}
+                {isCurrentAnchored ? `Capas (${anchoredIds.length})` : '+ Capa'}
               </button>
               <button
-                onClick={() => setBoneMode('place')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
-                  boneMode === 'place'
+                onClick={() => handleAutoAssembleRig('auto')}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-amber-200 whitespace-nowrap min-h-[36px]"
+                title="Detectar y ensamblar automáticamente huesos en el personaje"
+              >
+                Auto-Rig
+              </button>
+              <button
+                onClick={() => {
+                  setBoneScissorMode(false);
+                  setBoneMode('place');
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  boneMode === 'place' && !boneScissorMode
                     ? 'bg-neutral-700 text-white'
                     : 'bg-neutral-800 text-neutral-300'
                 }`}
@@ -12766,21 +14486,138 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 + Huesos ({bones.length})
               </button>
               <button
-                onClick={handleEnterBoneAnimateMode}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
-                  boneMode === 'animate'
+                onClick={() => {
+                  setBoneScissorMode(false);
+                  handleEnterBoneAnimateMode();
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  boneMode === 'animate' && !boneScissorMode
                     ? 'bg-neutral-700 text-white'
                     : 'bg-neutral-800 text-neutral-300'
                 }`}
               >
-                Mover Marioneta
+                Mover
+              </button>
+              <button
+                onClick={() => setShowBoneMesh((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  showBoneMesh
+                    ? 'bg-sky-600/85 text-white'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                }`}
+                title="Mostrar u ocultar la malla visual adaptada al objeto"
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+                <span>Malla</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowBoneMesh(true);
+                  setBoneScissorMode((v) => !v);
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  boneScissorMode
+                    ? 'bg-rose-600 text-white shadow'
+                    : 'bg-neutral-800 text-rose-200 hover:bg-neutral-700'
+                }`}
+                title="Traza una línea de tijera para dividir la malla en partes independientes"
+              >
+                <Scissors className="w-3.5 h-3.5" />
+                <span>Tijera</span>
+              </button>
+              {splitPartsCount > 1 && (
+                <>
+                  <span className="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200 text-[11px] font-semibold whitespace-nowrap">
+                    Partes: {splitPartsCount}
+                  </span>
+                  <button
+                    onClick={handleSeparateCutLayers}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600/85 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px]"
+                    title="Convertir cada parte cortada en su propia capa independiente"
+                  >
+                    Separar Capas
+                  </button>
+                </>
+              )}
+              {hasAnyCuts && (
+                <button
+                  onClick={handleClearMeshCuts}
+                  className="px-2 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-rose-300 whitespace-nowrap min-h-[36px]"
+                  title="Eliminar líneas de corte y unir la malla"
+                >
+                  Unir
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  setBoneChainMode((v) => !v);
+                  if (boneMode === 'place' && bones.length > 1) {
+                    handleEnterBoneAnimateMode();
+                  }
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  boneChainMode
+                    ? 'bg-amber-600 text-white shadow'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                }`}
+                title="Movimiento en cadena y arrastre por inercia (el cuerpo sigue al miembro arrastrado)"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Cadena</span>
+              </button>
+              {boneChainMode && (
+                <>
+                  <button
+                    onClick={() => setBoneAnchorMode(nextAnchorMode)}
+                    className="px-2 py-1.5 rounded-xl text-[11px] font-semibold bg-neutral-800 hover:bg-neutral-700 text-amber-300 whitespace-nowrap min-h-[36px]"
+                    title="Anclaje al arrastrar: Libre / Cadera / Pies"
+                  >
+                    {anchorLabel}
+                  </button>
+                  <div
+                    className="flex items-center gap-1 bg-neutral-800/80 px-2 py-1 rounded-xl min-h-[36px]"
+                    title="Inercia y seguimiento en cadena"
+                  >
+                    <span className="text-[10px] text-neutral-400">Inercia</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={boneInertiaStrength}
+                      onChange={(e) => setBoneInertiaStrength(Number(e.target.value))}
+                      className="w-14 studio-slider"
+                    />
+                  </div>
+                </>
+              )}
+              <button
+                onClick={() => setRigInterpreterOpen((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  rigInterpreterOpen
+                    ? 'bg-amber-500 text-black'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-amber-200'
+                }`}
+                title="Intérprete automático de comandos para Rig y Bones"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Intérprete</span>
               </button>
               {bones.length > 0 && (
                 <>
                   {!isDrawingOnly && (
                     <button
+                      onClick={() => handleGenerateInertiaSequenceFromRig(5)}
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-600/85 hover:bg-amber-500 text-white whitespace-nowrap min-h-[36px]"
+                      title="Generar 5 fotogramas secuenciales con seguimiento en cadena e inercia"
+                    >
+                      + Inercia (5F)
+                    </button>
+                  )}
+                  {!isDrawingOnly && (
+                    <button
                       onClick={handleNextBonePuppetFrame}
-                      className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-600 text-white whitespace-nowrap min-h-[36px]"
+                      className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-600 text-white whitespace-nowrap min-h-[36px]"
                       title="Guardar pose y animar siguiente fotograma"
                     >
                       + Fotograma
@@ -12807,10 +14644,104 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           );
         })()}
 
-        {/* INVERSE KINEMATICS (FABRIK IK) FLOATING CONTROL BAR */}
+        {/* DEDICATED MESH SCISSOR FLOATING CONTROL BAR */}
+        {selectedTool === 'mesh-scissor' && !isPlaying && (() => {
+          const splitPartsCount = puppetMeshes.reduce(
+            (acc, m) => Math.max(acc, m.regionCount || 1),
+            1
+          );
+          const hasAnyCuts =
+            splitPartsCount > 1 ||
+            puppetMeshes.some((m) => (m.cutLines?.length || 0) > 0);
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-rose-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            >
+              <span className="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-200 text-[11px] font-bold whitespace-nowrap flex items-center gap-1">
+                <Scissors className="w-3.5 h-3.5" />
+                Tijera de Malla
+              </span>
+              <select
+                value={activeLayerId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setActiveLayerId(nextId);
+                  activeLayerIdRef.current = nextId;
+                }}
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] max-w-[120px]"
+                title="Capa a cortar"
+              >
+                {[...project.layers].reverse().map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+              <span className="text-[11px] text-neutral-300 whitespace-nowrap hidden sm:inline">
+                Traza una línea sobre el objeto
+              </span>
+              <button
+                onClick={() => setShowBoneMesh((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  showBoneMesh
+                    ? 'bg-sky-600/85 text-white'
+                    : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+                <span>Malla</span>
+              </button>
+              {splitPartsCount > 1 && (
+                <>
+                  <span className="px-2 py-1 rounded-lg bg-rose-500/25 text-rose-100 text-[11px] font-semibold whitespace-nowrap">
+                    Partes: {splitPartsCount}
+                  </span>
+                  <button
+                    onClick={() => {
+                      setBoneScissorMode(false);
+                      setSelectedTool('bone-puppet');
+                      setBoneMode('animate');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white whitespace-nowrap min-h-[36px]"
+                  >
+                    Mover Partes
+                  </button>
+                  <button
+                    onClick={handleSeparateCutLayers}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px]"
+                  >
+                    Separar Capas
+                  </button>
+                </>
+              )}
+              {hasAnyCuts && (
+                <button
+                  onClick={handleClearMeshCuts}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-rose-300 whitespace-nowrap min-h-[36px]"
+                >
+                  Quitar Cortes
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* INVERSE KINEMATICS (FABRIK IK + CHAIN INERTIA) FLOATING CONTROL BAR */}
         {selectedTool === 'inverse-kinematics' && !isPlaying && (() => {
           const anchoredIds = getEffectiveAnchoredLayerIds();
           const isCurrentAnchored = anchoredIds.includes(activeLayerId);
+          const nextAnchorMode: AnchorPinMode =
+            boneAnchorMode === 'free' ? 'hip' : boneAnchorMode === 'hip' ? 'feet' : 'free';
+          const anchorLabel =
+            boneAnchorMode === 'free' ? 'Libre' : boneAnchorMode === 'hip' ? 'Cadera' : 'Pies';
+          const splitPartsCount = puppetMeshes.reduce(
+            (acc, m) => Math.max(acc, m.regionCount || 1),
+            1
+          );
+          const hasAnyCuts =
+            splitPartsCount > 1 ||
+            puppetMeshes.some((m) => (m.cutLines?.length || 0) > 0);
           return (
             <div
               onPointerDown={(e) => e.stopPropagation()}
@@ -12826,7 +14757,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   setActiveLayerId(nextId);
                   activeLayerIdRef.current = nextId;
                 }}
-                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] max-w-[130px]"
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] max-w-[120px]"
                 title="Cambiar capa activa para colocar el siguiente hueso"
               >
                 {[...project.layers].reverse().map((l) => (
@@ -12837,19 +14768,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </select>
               <button
                 onClick={handleToggleAnchorCurrentLayer}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                className={`px-2 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
                   isCurrentAnchored
                     ? 'bg-emerald-600/80 text-white'
                     : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-300'
                 }`}
                 title="Anclar la capa seleccionada al mismo esqueleto IK"
               >
-                {isCurrentAnchored ? `Anclada (${anchoredIds.length})` : '+ Anclar Capa'}
+                {isCurrentAnchored ? `Capas (${anchoredIds.length})` : '+ Capa'}
               </button>
               <button
-                onClick={() => setBoneMode('place')}
+                onClick={() => {
+                  setBoneScissorMode(false);
+                  setBoneMode('place');
+                }}
                 className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
-                  boneMode === 'place'
+                  boneMode === 'place' && !boneScissorMode
                     ? 'bg-cyan-600 text-white'
                     : 'bg-neutral-800 text-neutral-300'
                 }`}
@@ -12864,9 +14798,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 Detectar 13 Juntas
               </button>
               <button
-                onClick={handleEnterBoneAnimateMode}
+                onClick={() => {
+                  setBoneScissorMode(false);
+                  handleEnterBoneAnimateMode();
+                }}
                 className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
-                  boneMode === 'animate'
+                  boneMode === 'animate' && !boneScissorMode
                     ? 'bg-cyan-600 text-white'
                     : 'bg-neutral-800 text-neutral-300'
                 }`}
@@ -12874,15 +14811,92 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 Mover IK
               </button>
               <button
-                onClick={() => setIkPinRoot((v) => !v)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
-                  ikPinRoot
-                    ? 'bg-emerald-600/80 text-white'
-                    : 'bg-neutral-800 text-neutral-300'
+                onClick={() => setShowBoneMesh((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  showBoneMesh
+                    ? 'bg-sky-600/85 text-white'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
                 }`}
-                title="Anclar articulación raíz al arrastrar extremidades"
+                title="Mostrar u ocultar la malla adaptada al objeto"
               >
-                {ikPinRoot ? 'Raíz Fija' : 'Raíz Libre'}
+                <Grid3x3 className="w-3.5 h-3.5" />
+                <span>Malla</span>
+              </button>
+              <button
+                onClick={() => {
+                  setShowBoneMesh(true);
+                  setBoneScissorMode((v) => !v);
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  boneScissorMode
+                    ? 'bg-rose-600 text-white shadow'
+                    : 'bg-neutral-800 text-rose-200 hover:bg-neutral-700'
+                }`}
+                title="Dividir la malla con una línea de tijera"
+              >
+                <Scissors className="w-3.5 h-3.5" />
+                <span>Tijera</span>
+              </button>
+              {splitPartsCount > 1 && (
+                <button
+                  onClick={handleSeparateCutLayers}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600/85 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px]"
+                >
+                  Separar Capas
+                </button>
+              )}
+              {hasAnyCuts && (
+                <button
+                  onClick={handleClearMeshCuts}
+                  className="px-2 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-rose-300 whitespace-nowrap min-h-[36px]"
+                >
+                  Unir
+                </button>
+              )}
+              <button
+                onClick={() => setBoneChainMode((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  boneChainMode
+                    ? 'bg-amber-600 text-white shadow'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                }`}
+                title="Activar movimiento en cadena e inercia al arrastrar"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Cadena</span>
+              </button>
+              {boneChainMode ? (
+                <button
+                  onClick={() => setBoneAnchorMode(nextAnchorMode)}
+                  className="px-2 py-1.5 rounded-xl text-[11px] font-semibold bg-neutral-800 hover:bg-neutral-700 text-amber-300 whitespace-nowrap min-h-[36px]"
+                  title="Anclaje en modo Cadena: Libre / Cadera / Pies"
+                >
+                  {anchorLabel}
+                </button>
+              ) : (
+                <button
+                  onClick={() => setIkPinRoot((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                    ikPinRoot
+                      ? 'bg-emerald-600/80 text-white'
+                      : 'bg-neutral-800 text-neutral-300'
+                  }`}
+                  title="Anclar articulación raíz al arrastrar extremidades"
+                >
+                  {ikPinRoot ? 'Raíz Fija' : 'Raíz Libre'}
+                </button>
+              )}
+              <button
+                onClick={() => setRigInterpreterOpen((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  rigInterpreterOpen
+                    ? 'bg-amber-500 text-black'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-amber-200'
+                }`}
+                title="Intérprete automático de comandos para Rig y Bones"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Intérprete</span>
               </button>
               {bones.length > 0 && (
                 <>
@@ -12920,6 +14934,90 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
           );
         })()}
+
+        {/* FLOATING AUTOMATIC RIG & BONES INTERPRETER DRAWER */}
+        {rigInterpreterOpen &&
+          (selectedTool === 'bone-puppet' ||
+            selectedTool === 'bone-deformer' ||
+            selectedTool === 'inverse-kinematics' ||
+            selectedTool === 'mesh-scissor') &&
+          !isPlaying &&
+          (() => {
+            const livePlan = interpretRigCommand(rigInterpreterPrompt, bones);
+            return (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="absolute top-16 left-1/2 -translate-x-1/2 w-[92vw] max-w-md bg-neutral-950/95 border border-amber-400/50 rounded-2xl p-3 shadow-2xl z-30 space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Intérprete Automático Rig y Bones</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRigInterpreterOpen(false)}
+                    className="p-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={rigInterpreterPrompt}
+                    onChange={(e) => setRigInterpreterPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleExecuteRigInterpreter(rigInterpreterPrompt);
+                    }}
+                    placeholder='Ej: "Arrastra por el brazo derecho con inercia"'
+                    className="flex-1 bg-neutral-900 border border-neutral-700 rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={!livePlan.understood}
+                    onClick={() => handleExecuteRigInterpreter(rigInterpreterPrompt)}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white text-xs font-semibold"
+                  >
+                    Aplicar
+                  </button>
+                </div>
+
+                <div className="px-2.5 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-[11px] flex items-center justify-between gap-2">
+                  <span className={livePlan.understood ? 'text-emerald-300 font-medium' : 'text-neutral-400'}>
+                    {livePlan.title}
+                  </span>
+                  {livePlan.understood && (
+                    <span className="font-mono text-amber-300 shrink-0">{livePlan.confidence}%</span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: 'Ensamblar Bípedo', cmd: 'Ensambla huesos al personaje con cadena e inercia' },
+                    { label: 'Cadena 6 Huesos', cmd: 'Crea una cadena de 6 huesos con inercia alta' },
+                    { label: 'Arrastrar Brazo Der', cmd: 'Arrastra por el brazo derecho con inercia alta' },
+                    { label: 'Pies Fijos + Jalar', cmd: 'Pon pies fijos y jala el brazo izquierdo hacia arriba' },
+                    { label: '+ 6 Frames Inercia', cmd: 'Arrastra por el brazo derecho y genera 6 fotogramas de seguimiento' },
+                    { label: 'Saludar', cmd: 'Haz que el personaje salude en cadena' },
+                  ].map((q) => (
+                    <button
+                      key={q.label}
+                      type="button"
+                      onClick={() => {
+                        setRigInterpreterPrompt(q.cmd);
+                        handleExecuteRigInterpreter(q.cmd);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-medium text-neutral-300"
+                    >
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
         {/* HIERARCHICAL LAYER PEGS FLOATING CONTROL BAR */}
         {selectedTool === 'pegs' && !isPlaying && (() => {
@@ -19527,6 +21625,300 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
           );
         })()}
+
+        {/* NEW NOVEL TOOLS FLOATING CONTROLS */}
+        {selectedTool === 'kaleidoscope-draw' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-sky-400/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-sky-300 whitespace-nowrap">Caleidoscopio</span>
+            {[4, 6, 8, 12, 16].map((n) => (
+              <button
+                key={n}
+                onClick={() => setKaleidoscopeSectors(n)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold min-h-[32px] ${
+                  kaleidoscopeSectors === n ? 'bg-sky-600 text-white' : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                {n}x
+              </button>
+            ))}
+            <button
+              onClick={() => setKaleidoscopeMirror((m) => !m)}
+              className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                kaleidoscopeMirror ? 'bg-sky-600 text-white' : 'bg-neutral-800 text-neutral-300'
+              }`}
+            >
+              Espejo {kaleidoscopeMirror ? 'ON' : 'OFF'}
+            </button>
+            <button
+              onClick={() => setKaleidoscopeCenter({ x: project.width / 2, y: project.height / 2 })}
+              className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold min-h-[32px]"
+            >
+              Centrar
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {selectedTool === 'parallel-hatch-ruler' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-sky-400/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-sky-300 whitespace-nowrap">Regla Paralela</span>
+            {[0, 30, 45, 90, 135].map((ang) => (
+              <button
+                key={ang}
+                onClick={() => setParallelHatchAngle(ang)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold min-h-[32px] ${
+                  parallelHatchAngle === ang ? 'bg-sky-600 text-white' : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                {ang}°
+              </button>
+            ))}
+            <input
+              type="range"
+              min={0}
+              max={179}
+              step={1}
+              value={parallelHatchAngle}
+              onChange={(e) => setParallelHatchAngle(Number(e.target.value))}
+              className="w-20 studio-slider"
+            />
+            <span className="text-[11px] font-mono text-neutral-300 w-9">{parallelHatchAngle}°</span>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {selectedTool === 'radial-focus-ruler' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-amber-400/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-amber-300 whitespace-nowrap">
+              Foco Radial (arrastra el punto amarillo)
+            </span>
+            <button
+              onClick={() => setRadialFocusPoint({ x: project.width / 2, y: project.height / 2 })}
+              className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold min-h-[32px]"
+            >
+              Centrar
+            </button>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {selectedTool === 'mirror-lasso-fill' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-violet-400/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-violet-300 whitespace-nowrap">Relleno Lazo Espejo</span>
+            {(
+              [
+                { id: 'horizontal', label: 'Horizontal' },
+                { id: 'vertical', label: 'Vertical' },
+                { id: 'quad', label: 'Cuádruple' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                onClick={() => setMirrorLassoMode(m.id)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] ${
+                  mirrorLassoMode === m.id ? 'bg-violet-600 text-white' : 'bg-neutral-800 text-neutral-300'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {selectedTool === 'fill' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-sky-400/50 rounded-2xl px-3 py-1.5 flex items-center gap-3 shadow-2xl overflow-x-auto"
+          >
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-300 whitespace-nowrap">
+              <PaintBucket className="w-3.5 h-3.5" />
+              <span>Relleno</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-neutral-300 whitespace-nowrap">Tolerancia</span>
+              <input
+                type="range"
+                min={4}
+                max={125}
+                step={1}
+                value={fillTolerance}
+                onChange={(e) => setFillTolerance(Number(e.target.value))}
+                className="w-20 studio-slider"
+                title="Tolerancia de relleno"
+              />
+              <span className="text-[11px] font-mono text-white w-7 tabular-nums">{fillTolerance}</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-neutral-300 whitespace-nowrap">Dilatación</span>
+              <input
+                type="range"
+                min={0}
+                max={16}
+                step={1}
+                value={fillDilation}
+                onChange={(e) => setFillDilation(Number(e.target.value))}
+                className="w-20 studio-slider"
+                title="Expansión o dilatación del borde de relleno"
+              />
+              <span className="text-[11px] font-mono text-white w-8 tabular-nums">{fillDilation}px</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFillTolerance(38);
+                setFillDilation(1);
+              }}
+              className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-semibold min-h-[30px] whitespace-nowrap"
+              title="Restablecer valores por defecto"
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {selectedTool === 'gradient-stroke-pen' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-rose-400/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-rose-300 whitespace-nowrap">Pluma Degradada</span>
+            <span className="w-4 h-4 rounded-full border border-white/40" style={{ backgroundColor: brushColor }} />
+            <span className="text-xs text-neutral-400">→</span>
+            <input
+              type="color"
+              value={gradientStrokeEndColor}
+              onChange={(e) => setGradientStrokeEndColor(e.target.value)}
+              className="w-7 h-7 rounded-lg cursor-pointer bg-transparent border border-neutral-600"
+              title="Color final del trazo degradado"
+            />
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {selectedTool === 'ribbon-parallel-3' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-cyan-400/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-cyan-300 whitespace-nowrap">Cinta Triple</span>
+            <input
+              type="range"
+              min={6}
+              max={40}
+              step={1}
+              value={ribbonSpacing}
+              onChange={(e) => setRibbonSpacing(Number(e.target.value))}
+              className="w-20 studio-slider"
+            />
+            <span className="text-[11px] font-mono text-neutral-300">{ribbonSpacing}px</span>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {selectedTool === 'pixel-mosaic-brush' && !isPlaying && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className="bg-neutral-900/95 border border-emerald-400/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl overflow-x-auto"
+          >
+            <span className="text-xs font-semibold text-emerald-300 whitespace-nowrap">Mosaico Pixel</span>
+            <input
+              type="range"
+              min={8}
+              max={48}
+              step={2}
+              value={mosaicCellSize}
+              onChange={(e) => setMosaicCellSize(Number(e.target.value))}
+              className="w-20 studio-slider"
+            />
+            <span className="text-[11px] font-mono text-neutral-300">{mosaicCellSize}px</span>
+            <button
+              onClick={() => setSelectedTool('pencil')}
+              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {(selectedTool === 'spatter-mask-sprayer' ||
+          selectedTool === 'magic-eraser-color' ||
+          selectedTool === 'shape-triangle-tool' ||
+          selectedTool === 'shape-arrow-tool' ||
+          selectedTool === 'shape-speech-cloud') &&
+          !isPlaying && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="bg-neutral-900/95 border border-neutral-600/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl overflow-x-auto"
+            >
+              <span className="text-xs font-semibold text-neutral-200 whitespace-nowrap">
+                {selectedTool === 'spatter-mask-sprayer'
+                  ? 'Spray Salpicadura: desliza para rociar partículas'
+                  : selectedTool === 'magic-eraser-color'
+                  ? 'Borrador Mágico: toca un color contiguo para borrarlo'
+                  : selectedTool === 'shape-triangle-tool'
+                  ? 'Triángulo: arrastra sobre el lienzo'
+                  : selectedTool === 'shape-arrow-tool'
+                  ? 'Flecha: arrastra desde el inicio hasta la punta'
+                  : 'Nube Cómic: arrastra para crear globo festoneado'}
+              </span>
+              <button
+                onClick={() => setSelectedTool('pencil')}
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[32px]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           </div>
           </div>
         </div>
@@ -20261,6 +22653,58 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   />
                 ))}
               </div>
+
+              {/* Fill Settings for ColorDrop & Paint Bucket */}
+              <div className="pt-2.5 border-t border-neutral-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-neutral-200 flex items-center gap-1.5">
+                    <PaintBucket className="w-3.5 h-3.5 text-sky-400" />
+                    Ajustes de Relleno (ColorDrop y Cubeta)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFillTolerance(38);
+                      setFillDilation(1);
+                    }}
+                    className="px-2 py-0.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-[10px] font-semibold text-neutral-300"
+                  >
+                    Restablecer
+                  </button>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-neutral-400">Tolerancia</span>
+                    <span className="font-mono text-white tabular-nums">{fillTolerance}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={4}
+                    max={125}
+                    step={1}
+                    value={fillTolerance}
+                    onChange={(e) => setFillTolerance(Number(e.target.value))}
+                    className="w-full studio-slider"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-neutral-400">Dilatación (expansión de borde)</span>
+                    <span className="font-mono text-white tabular-nums">{fillDilation} px</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={16}
+                    step={1}
+                    value={fillDilation}
+                    onChange={(e) => setFillDilation(Number(e.target.value))}
+                    className="w-full studio-slider"
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -20449,6 +22893,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         'Pintura y Acuarela',
                         'Marcadores y Caligrafía',
                         'Texturas y Efectos',
+                        'Aerógrafos',
                       ] as const
                     ).map((cat) => (
                       <button
@@ -20465,6 +22910,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           ? 'Todos'
                           : cat === 'Anime y Caricatura'
                           ? 'Anime/Toon'
+                          : cat === 'Aerógrafos'
+                          ? 'Aerógrafos'
                           : cat.split(' ')[0]}
                       </button>
                     ))}
@@ -20835,12 +23282,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             {selectedTool === 'eraser' ? <Eraser className="w-4 h-4 icon-anim-brush" /> : <Pencil className="w-4 h-4 icon-anim-brush" />}
           </button>
           <button
-            onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-            className="w-10 h-10 rounded-xl hover:bg-neutral-800 flex items-center justify-center studio-interactive"
-            title="Color de pincel"
+            type="button"
+            onPointerDown={handleColorCirclePointerDown}
+            style={{ touchAction: 'none' }}
+            className="w-10 h-10 rounded-xl hover:bg-neutral-800 flex items-center justify-center studio-interactive cursor-grab active:cursor-grabbing"
+            title="Toca para elegir color · Arrastra al lienzo para rellenar (ColorDrop)"
           >
             <span
-              className="w-5 h-5 rounded-full border border-white/40"
+              key={colorBtnBounceKey}
+              className={`w-5 h-5 rounded-full border border-white/40 transition-opacity ${
+                colorBtnBounceKey > 0 ? 'color-btn-bounce' : ''
+              } ${colorDropDrag ? 'opacity-25 border-dashed' : 'opacity-100'}`}
               style={{ backgroundColor: brushColor }}
             />
           </button>
@@ -20976,14 +23428,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </button>
 
           <button
-            onClick={() => setOpenPopover((p) => (p === 'color' ? 'none' : 'color'))}
-            className={`${screen.isCompactWidth ? 'w-10 h-10' : 'w-11 h-11'} rounded-2xl border-2 flex items-center justify-center studio-interactive ${
+            type="button"
+            onPointerDown={handleColorCirclePointerDown}
+            style={{ touchAction: 'none' }}
+            className={`${screen.isCompactWidth ? 'w-10 h-10' : 'w-11 h-11'} rounded-2xl border-2 flex items-center justify-center studio-interactive cursor-grab active:cursor-grabbing ${
               openPopover === 'color' ? 'border-neutral-400' : 'border-neutral-700 bg-neutral-800'
             }`}
-            title="Color de pincel"
+            title="Toca para elegir color · Arrastra al lienzo para rellenar (ColorDrop)"
           >
             <span
-              className={`${screen.isCompactWidth ? 'w-6 h-6' : 'w-7 h-7'} rounded-full border border-white/30 shadow-inner`}
+              key={colorBtnBounceKey}
+              className={`${screen.isCompactWidth ? 'w-6 h-6' : 'w-7 h-7'} rounded-full border border-white/30 shadow-inner transition-opacity ${
+                colorBtnBounceKey > 0 ? 'color-btn-bounce' : ''
+              } ${colorDropDrag ? 'opacity-25 border-dashed' : 'opacity-100'}`}
               style={{ backgroundColor: brushColor }}
             />
           </button>
@@ -21287,6 +23744,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         activeLayerId={activeLayerId}
         onSelectTool={handleSelectToolUnified}
         showToastMsg={showToastMsg}
+        bonesCount={bones.length}
+        chainMode={boneChainMode}
+        onToggleChainMode={setBoneChainMode}
+        inertiaStrength={boneInertiaStrength}
+        onChangeInertiaStrength={setBoneInertiaStrength}
+        stiffness={boneStiffness}
+        onChangeStiffness={setBoneStiffness}
+        anchorMode={boneAnchorMode}
+        onChangeAnchorMode={setBoneAnchorMode}
+        onAutoAssembleRig={handleAutoAssembleRig}
+        onExecuteRigInterpreter={handleExecuteRigInterpreter}
       />
 
       {/* NODE VIEW COMPOSITOR OVERLAY */}
@@ -21815,6 +24283,38 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               Cancelar exportación
             </button>
           </div>
+        </div>
+      )}
+
+      {/* PROCREATE-STYLE FLOATING COLORDROP DROPLET */}
+      {colorDropDrag && (
+        <div
+          style={{
+            left: colorDropDrag.clientX,
+            top: colorDropDrag.clientY,
+          }}
+          className="fixed z-[90] pointer-events-none color-droplet-float"
+        >
+          <div className="relative flex items-center justify-center">
+            <div
+              className={`w-12 h-12 rounded-full border-2 transition-transform duration-150 ${
+                colorDropDrag.overCanvas
+                  ? 'border-white scale-115 shadow-[0_0_24px_rgba(255,255,255,0.65)]'
+                  : 'border-white/50 scale-95 opacity-80'
+              }`}
+              style={{ backgroundColor: colorDropDrag.color }}
+            >
+              <div className="w-3.5 h-3.5 rounded-full bg-white/45 absolute top-1.5 left-2 blur-[0.5px]" />
+            </div>
+            {colorDropDrag.overCanvas && (
+              <div className="absolute inset-0 rounded-full ring-4 ring-sky-400/70 animate-ping" />
+            )}
+          </div>
+          {colorDropDrag.overCanvas && (
+            <div className="mt-1.5 -translate-x-1/2 left-1/2 relative px-2 py-0.5 rounded-md bg-neutral-950/95 border border-white/20 text-[10px] font-mono text-white whitespace-nowrap shadow">
+              Tol {fillTolerance} · Dil {fillDilation}px
+            </div>
+          )}
         </div>
       )}
     </div>

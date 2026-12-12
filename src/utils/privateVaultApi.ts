@@ -173,7 +173,7 @@ export async function unlockPrivateVault(
   password: string
 ): Promise<UnlockedPrivateSession> {
   if (!password) {
-    throw new Error('Ingresa la contraseña del proyecto privado.');
+    throw new Error('Ingresa la contraseña del proyecto remoto cifrado.');
   }
 
   const authProof = await deriveAuthProof(password, summary.authSalt);
@@ -201,7 +201,7 @@ export async function unlockPrivateVault(
     } else if (res.status === 401 || res.status === 429) {
       const errData = await res.json().catch(() => null);
       throw new Error(
-        errData?.error || 'Contraseña incorrecta. No se pudo abrir el proyecto privado.'
+        errData?.error || 'Contraseña incorrecta. No se pudo abrir el proyecto remoto cifrado.'
       );
     }
   } catch (err: any) {
@@ -222,7 +222,7 @@ export async function unlockPrivateVault(
       deviceRecords.find((r) => r.id === summary.id) ||
       loadLocalPrivateVaults().find((r) => r.id === summary.id);
     if (!localRec) {
-      throw new Error('No se encontró el archivo cifrado de esta carpeta privada.');
+      throw new Error('No se encontró el archivo cifrado de este proyecto remoto cifrado.');
     }
     if (localRec.localAuthHash) {
       const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${authProof}`);
@@ -326,55 +326,27 @@ export async function updatePrivateVaultContent(
   return updatedSummary;
 }
 
-export async function deletePrivateVaultWithPassword(
-  summary: PrivateProjectPublicSummary,
-  password: string
+export async function deletePrivateVault(
+  summary: PrivateProjectPublicSummary
 ): Promise<void> {
-  if (!password) {
-    throw new Error('Ingresa la contraseña del dueño para eliminar esta carpeta.');
-  }
-
-  const authProof = await deriveAuthProof(password, summary.authSalt);
-
-  let serverDeleted = false;
   try {
     const res = await fetch(
       apiUrl(`/api/private-vaults/${encodeURIComponent(summary.id)}`),
       {
         method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${authProof}`,
-        },
       }
     );
-    if (res.ok) {
-      serverDeleted = true;
-    } else if (res.status === 401) {
+    if (!res.ok && res.status !== 404) {
       const errData = await res.json().catch(() => null);
-      throw new Error(errData?.error || 'Contraseña incorrecta.');
-    }
-  } catch (err: any) {
-    if (err?.message && err.message.includes('Contraseña incorrecta')) {
-      throw err;
-    }
-  }
-
-  if (!serverDeleted) {
-    const deviceRecords = await syncPrivateVaultsFromDevice();
-    const localRec =
-      deviceRecords.find((r) => r.id === summary.id) ||
-      loadLocalPrivateVaults().find((r) => r.id === summary.id);
-    if (localRec) {
-      if (localRec.localAuthHash) {
-        const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${authProof}`);
-        if (candidateHash !== localRec.localAuthHash) {
-          throw new Error('Contraseña incorrecta.');
-        }
-      } else {
-        // Fallback verify by decrypting
-        await decryptProjectWithPassword(localRec.crypto, password);
+      if (errData?.error) {
+        throw new Error(errData.error);
       }
     }
+  } catch (err: any) {
+    if (err?.message && !err.message.includes('Failed to fetch')) {
+      throw err;
+    }
+    // Offline fallback cleanly removes local encrypted backup
   }
 
   removeLocalPrivateVault(summary.id);
