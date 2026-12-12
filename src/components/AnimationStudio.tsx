@@ -4,7 +4,7 @@ import {
   Plus, Copy, ChevronLeft, ChevronRight, SlidersHorizontal,
   Square, Circle, Minus, Star, Pipette, RefreshCw, Home, Film,
   PaintBucket, Lasso, Wand2, ClipboardPaste, Scissors, Check, X, Bone,
-  Highlighter, Package, Maximize2, MoveRight, PanelRightOpen, PanelRightClose,
+  Highlighter, Package, Maximize2, MoveRight, PanelLeftOpen, PanelLeftClose, PanelRightOpen, PanelRightClose,
   Pin, PinOff, RotateCcw, RotateCw, Lightbulb, Spline, Trash2, Expand, Minimize2, Wind, Sparkles, PaintRoller,
   Grid3x3, PersonStanding, Shell, Waves, Infinity as InfinityIcon, Activity, Zap, ZoomIn, ZoomOut,
   FlipHorizontal2, Image as ImageIcon, Video, Music, Compass, Droplet, Contrast, ArrowLeftRight, Type,
@@ -1411,6 +1411,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [bodyShowBones, setBodyShowBones] = useState<boolean>(true);
   const [selectedBodyJointId, setSelectedBodyJointId] = useState<string | null>(null);
   const bodyDraggingJointRef = useRef<string | null>(null);
+
+  // Left-Side Collapsible Size & Opacity Bar (Drawing mode)
+  const [sizeOpacityBarOpen, setSizeOpacityBarOpen] = useState<boolean>(true);
 
   // Right-Side Collapsible Anchor Panel
   const [rightPanelOpen, setRightPanelOpen] = useState<boolean>(true);
@@ -13907,36 +13910,85 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           }}
         />
 
-        {/* PROCREATE-STYLE LEFT VERTICAL SIZE & OPACITY SLIDER BAR IN DRAWING MODE */}
-        {isDrawingOnly && (
-          <div className="absolute left-3 top-4 z-20 flex flex-col items-center gap-3 bg-neutral-900/90 backdrop-blur-md p-2 rounded-2xl border border-white/15 shadow-2xl">
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-[9px] font-mono text-neutral-400">Tamaño</span>
-              <input
-                type="range"
-                min={2}
-                max={180}
-                value={activeToolSize}
-                onChange={(e) => updateActiveToolSize(Number(e.target.value))}
-                className="h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
-                title={`Tamaño: ${activeToolSize}px`}
-              />
-              <span className="text-[10px] font-mono text-white">{activeToolSize}</span>
+        {/* PROCREATE-STYLE COLLAPSIBLE LEFT VERTICAL SIZE & OPACITY SLIDER BAR IN DRAWING MODE */}
+        {isDrawingOnly && selectedTool !== 'effects' && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onWheel={(e) => e.stopPropagation()}
+            className="absolute left-0 top-4 z-20 pointer-events-none"
+          >
+            {/* Collapsed left-edge tab (slides in when bar is hidden) */}
+            <div
+              aria-hidden={sizeOpacityBarOpen}
+              className={`absolute left-0 top-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                sizeOpacityBarOpen
+                  ? '-translate-x-full opacity-0 pointer-events-none'
+                  : 'translate-x-0 opacity-100 pointer-events-auto'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setSizeOpacityBarOpen(true)}
+                tabIndex={sizeOpacityBarOpen ? -1 : 0}
+                className="w-10 min-h-[58px] rounded-r-2xl frosted-matte hover:bg-white/15 border border-l-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
+                title="Mostrar barra de tamaño y opacidad"
+              >
+                <PanelLeftOpen className="w-4 h-4 text-neutral-300 icon-anim-spark" />
+                <span className="text-[10px] font-mono tabular-nums text-neutral-400">
+                  {activeToolSize}
+                </span>
+              </button>
             </div>
-            <div className="w-full h-px bg-white/10" />
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-[9px] font-mono text-neutral-400">Opacidad</span>
-              <input
-                type="range"
-                min={0.05}
-                max={1}
-                step={0.05}
-                value={brushOpacity}
-                onChange={(e) => setBrushOpacity(Number(e.target.value))}
-                className="h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
-                title={`Opacidad: ${Math.round(brushOpacity * 100)}%`}
-              />
-              <span className="text-[10px] font-mono text-white">{Math.round(brushOpacity * 100)}%</span>
+
+            {/* Expanded vertical Size & Opacity bar (slides left to hide) */}
+            <div
+              aria-hidden={!sizeOpacityBarOpen}
+              className={`ml-2 sm:ml-3 flex flex-col items-center gap-2.5 frosted-matte bg-neutral-900/90 backdrop-blur-md p-2 rounded-2xl border border-white/15 shadow-2xl transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                sizeOpacityBarOpen
+                  ? 'translate-x-0 opacity-100 pointer-events-auto'
+                  : '-translate-x-[calc(100%+20px)] opacity-0 pointer-events-none'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setSizeOpacityBarOpen(false)}
+                tabIndex={sizeOpacityBarOpen ? 0 : -1}
+                className="w-9 h-8 rounded-xl bg-neutral-800/90 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center studio-interactive"
+                title="Ocultar barra de tamaño y opacidad"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+              <div className="w-full h-px bg-white/10" />
+              <div className="flex flex-col items-center gap-1">
+                <span className="text-[9px] font-mono text-neutral-400">Tamaño</span>
+                <input
+                  type="range"
+                  min={2}
+                  max={180}
+                  value={activeToolSize}
+                  tabIndex={sizeOpacityBarOpen ? 0 : -1}
+                  onChange={(e) => updateActiveToolSize(Number(e.target.value))}
+                  className="h-24 sm:h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
+                  title={`Tamaño: ${activeToolSize}px`}
+                />
+                <span className="text-[10px] font-mono text-white">{activeToolSize}</span>
+              </div>
+              <div className="w-full h-px bg-white/10" />
+              <div className="flex flex-col items-center gap-1">
+                <span className="text-[9px] font-mono text-neutral-400">Opacidad</span>
+                <input
+                  type="range"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={brushOpacity}
+                  tabIndex={sizeOpacityBarOpen ? 0 : -1}
+                  onChange={(e) => setBrushOpacity(Number(e.target.value))}
+                  className="h-24 sm:h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
+                  title={`Opacidad: ${Math.round(brushOpacity * 100)}%`}
+                />
+                <span className="text-[10px] font-mono text-white">{Math.round(brushOpacity * 100)}%</span>
+              </div>
             </div>
           </div>
         )}
@@ -22027,15 +22079,115 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
-            className="absolute right-0 top-1/2 -translate-y-1/2 z-30 flex items-center"
+            className="absolute right-0 top-1/2 -translate-y-1/2 z-30 flex items-center justify-end pointer-events-none"
           >
-            {!rightPanelOpen ? (
-              <div className="flex flex-col items-end gap-1.5">
+            {/* Collapsed right-edge strip (slides in from right when dock is hidden) */}
+            <div
+              aria-hidden={rightPanelOpen}
+              className={`absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-end gap-1.5 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                rightPanelOpen
+                  ? 'translate-x-full opacity-0 pointer-events-none'
+                  : 'translate-x-0 opacity-100 pointer-events-auto'
+              }`}
+            >
+              {gearDocked && selectedTool !== 'effects' && (
+                <button
+                  onClick={openGearModal}
+                  tabIndex={rightPanelOpen ? -1 : 0}
+                  className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex items-center justify-center studio-interactive"
+                  title="Abrir panel de herramientas y ajustes"
+                >
+                  <Settings
+                    style={{ transform: `rotate(${gearSpinDeg}deg)` }}
+                    className="w-5 h-5 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  />
+                </button>
+              )}
+              {selectedTool !== 'effects' && (
+                <button
+                  onClick={() => setNovelMechanicsOpen(true)}
+                  tabIndex={rightPanelOpen ? -1 : 0}
+                  className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-100 shadow-2xl flex items-center justify-center studio-interactive"
+                  title="30 Mecánicas Inéditas de Animación"
+                >
+                  <Wand2 className="w-4 h-4 icon-anim-spark" />
+                </button>
+              )}
+              <button
+                onClick={() => setRightPanelOpen(true)}
+                tabIndex={rightPanelOpen ? -1 : 0}
+                className="w-10 min-h-[58px] rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
+                title="Mostrar panel derecho de iconos anclados"
+              >
+                <PanelRightOpen className="w-4 h-4 text-neutral-300 icon-anim-spark" />
+                {(floatingButtons.some(
+                  (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
+                ) || gearDocked) && (
+                  <span className="text-[10px] font-mono tabular-nums text-neutral-400">
+                    {floatingButtons.filter(
+                      (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
+                    ).length + (gearDocked ? 1 : 0)}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Expanded scrollable docked icons panel (slides right to hide) */}
+            <div
+              aria-hidden={!rightPanelOpen}
+              style={{ maxHeight: `${screen.maxDockHeightPx}px` }}
+              className={`mr-1.5 sm:mr-2 frosted-matte border border-white/20 rounded-2xl p-1 sm:p-1.5 shadow-2xl flex flex-col items-center gap-1 sm:gap-1.5 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                rightPanelOpen
+                  ? 'translate-x-0 opacity-100 pointer-events-auto'
+                  : 'translate-x-[calc(100%+20px)] opacity-0 pointer-events-none'
+              }`}
+            >
+              <div className="flex flex-col items-center gap-1 pb-1 border-b border-white/10 w-full shrink-0">
+                <button
+                  onClick={() => setRightPanelOpen(false)}
+                  tabIndex={rightPanelOpen ? 0 : -1}
+                  className={`${screen.isCompactWidth || screen.isShortHeight ? 'w-9 h-8' : 'w-10 h-9'} rounded-xl bg-neutral-800/90 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center`}
+                  title="Ocultar panel derecho"
+                >
+                  <PanelRightClose className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setRightPanelEditMode((m) => !m)}
+                  tabIndex={rightPanelOpen ? 0 : -1}
+                  className={`${screen.isCompactWidth || screen.isShortHeight ? 'w-9 h-7' : 'w-10 h-8'} rounded-xl flex items-center justify-center text-[10px] font-semibold transition-colors ${
+                    rightPanelEditMode
+                      ? 'bg-neutral-700 text-white'
+                      : 'bg-neutral-950 text-neutral-300 hover:text-white'
+                  }`}
+                  title={
+                    rightPanelEditMode
+                      ? 'Listo (toca un icono para desanclarlo)'
+                      : 'Desanclar iconos al lienzo'
+                  }
+                >
+                  {rightPanelEditMode ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+
+              <div className="flex flex-col items-center gap-1 sm:gap-1.5 flex-1 min-h-0 touch-scroll-y py-0.5 px-0.5">
                 {gearDocked && selectedTool !== 'effects' && (
                   <button
-                    onClick={openGearModal}
-                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex items-center justify-center studio-interactive"
-                    title="Abrir panel de herramientas y ajustes"
+                    onClick={() => {
+                      if (rightPanelEditMode) {
+                        handleToggleGearDock();
+                      } else {
+                        openGearModal();
+                      }
+                    }}
+                    tabIndex={rightPanelOpen ? 0 : -1}
+                    className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 border-2 ${
+                      rightPanelEditMode ? 'ring-2 ring-neutral-400/80 border-neutral-400' : 'border-neutral-500/70'
+                    }`}
+                    title={
+                      rightPanelEditMode
+                        ? 'Toca para desanclar engranaje al lienzo'
+                        : 'Abrir menú de herramientas, pinceles y ajustes'
+                    }
                   >
                     <Settings
                       style={{ transform: `rotate(${gearSpinDeg}deg)` }}
@@ -22043,132 +22195,52 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     />
                   </button>
                 )}
-                {selectedTool !== 'effects' && (
+                {floatingButtons.filter(
+                  (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
+                ).length === 0 && !gearDocked ? (
                   <button
-                    onClick={() => setNovelMechanicsOpen(true)}
-                    className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-100 shadow-2xl flex items-center justify-center studio-interactive"
-                    title="30 Mecánicas Inéditas de Animación"
+                    onClick={openGearModal}
+                    tabIndex={rightPanelOpen ? 0 : -1}
+                    className="w-11 h-11 rounded-xl border border-dashed border-neutral-700 text-neutral-500 hover:text-neutral-300 flex items-center justify-center"
+                    title="Anclar iconos desde el engranaje"
                   >
-                    <Wand2 className="w-4 h-4 icon-anim-spark" />
+                    <Plus className="w-4 h-4" />
                   </button>
-                )}
-                <button
-                  onClick={() => setRightPanelOpen(true)}
-                  className="w-10 min-h-[58px] rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
-                  title="Mostrar panel derecho de iconos anclados"
-                >
-                  <PanelRightOpen className="w-4 h-4 text-neutral-300 icon-anim-spark" />
-                  {(floatingButtons.some(
-                    (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
-                  ) || gearDocked) && (
-                    <span className="text-[10px] font-mono tabular-nums text-neutral-400">
-                      {floatingButtons.filter(
-                        (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
-                      ).length + (gearDocked ? 1 : 0)}
-                    </span>
-                  )}
-                </button>
-              </div>
-            ) : (
-              <div
-                style={{ maxHeight: `${screen.maxDockHeightPx}px` }}
-                className="mr-1.5 sm:mr-2 frosted-matte border border-white/20 rounded-2xl p-1 sm:p-1.5 shadow-2xl flex flex-col items-center gap-1 sm:gap-1.5"
-              >
-                <div className="flex flex-col items-center gap-1 pb-1 border-b border-white/10 w-full shrink-0">
-                  <button
-                    onClick={() => setRightPanelOpen(false)}
-                    className={`${screen.isCompactWidth || screen.isShortHeight ? 'w-9 h-8' : 'w-10 h-9'} rounded-xl bg-neutral-800/90 hover:bg-neutral-700 text-neutral-200 flex items-center justify-center`}
-                    title="Ocultar panel derecho"
-                  >
-                    <PanelRightClose className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setRightPanelEditMode((m) => !m)}
-                    className={`${screen.isCompactWidth || screen.isShortHeight ? 'w-9 h-7' : 'w-10 h-8'} rounded-xl flex items-center justify-center text-[10px] font-semibold transition-colors ${
-                      rightPanelEditMode
-                        ? 'bg-neutral-700 text-white'
-                        : 'bg-neutral-950 text-neutral-300 hover:text-white'
-                    }`}
-                    title={
-                      rightPanelEditMode
-                        ? 'Listo (toca un icono para desanclarlo)'
-                        : 'Desanclar iconos al lienzo'
-                    }
-                  >
-                    {rightPanelEditMode ? <PinOff className="w-3.5 h-3.5" /> : <Pin className="w-3.5 h-3.5" />}
-                  </button>
-                </div>
-
-                <div className="flex flex-col items-center gap-1 sm:gap-1.5 flex-1 min-h-0 touch-scroll-y py-0.5 px-0.5">
-                  {gearDocked && selectedTool !== 'effects' && (
-                    <button
-                      onClick={() => {
-                        if (rightPanelEditMode) {
-                          handleToggleGearDock();
-                        } else {
-                          openGearModal();
-                        }
-                      }}
-                      className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 bg-neutral-900 hover:bg-neutral-800 text-neutral-300 border-2 ${
-                        rightPanelEditMode ? 'ring-2 ring-neutral-400/80 border-neutral-400' : 'border-neutral-500/70'
-                      }`}
-                      title={
-                        rightPanelEditMode
-                          ? 'Toca para desanclar engranaje al lienzo'
-                          : 'Abrir menú de herramientas, pinceles y ajustes'
-                      }
-                    >
-                      <Settings
-                        style={{ transform: `rotate(${gearSpinDeg}deg)` }}
-                        className="w-5 h-5 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-                      />
-                    </button>
-                  )}
-                  {floatingButtons.filter(
-                    (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
-                  ).length === 0 && !gearDocked ? (
-                    <button
-                      onClick={openGearModal}
-                      className="w-11 h-11 rounded-xl border border-dashed border-neutral-700 text-neutral-500 hover:text-neutral-300 flex items-center justify-center"
-                      title="Anclar iconos desde el engranaje"
-                    >
-                      <Plus className="w-4 h-4" />
-                    </button>
-                  ) : (
-                    floatingButtons
-                      .filter(
-                        (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
-                      )
-                      .map((btn) => {
-                        const ui = getFloatingButtonAppearance(btn.id);
-                        return (
-                          <button
-                            key={btn.id}
-                            onClick={() => {
-                              if (rightPanelEditMode) {
-                                handleToggleDockButton(btn.id);
-                                showToastMsg('Icono desanclado (flotante)');
-                              } else {
-                                triggerFloatingAction(btn.id);
-                              }
-                            }}
-                            className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 ${
-                              rightPanelEditMode ? 'ring-2 ring-neutral-400/80' : ''
-                            } ${ui.className}`}
-                            title={
-                              rightPanelEditMode
-                                ? 'Toca para desanclar al lienzo'
-                                : ui.title
+                ) : (
+                  floatingButtons
+                    .filter(
+                      (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
+                    )
+                    .map((btn) => {
+                      const ui = getFloatingButtonAppearance(btn.id);
+                      return (
+                        <button
+                          key={btn.id}
+                          onClick={() => {
+                            if (rightPanelEditMode) {
+                              handleToggleDockButton(btn.id);
+                              showToastMsg('Icono desanclado (flotante)');
+                            } else {
+                              triggerFloatingAction(btn.id);
                             }
-                          >
-                            {ui.icon}
-                          </button>
-                        );
-                      })
-                  )}
-                </div>
+                          }}
+                          tabIndex={rightPanelOpen ? 0 : -1}
+                          className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 ${
+                            rightPanelEditMode ? 'ring-2 ring-neutral-400/80' : ''
+                          } ${ui.className}`}
+                          title={
+                            rightPanelEditMode
+                              ? 'Toca para desanclar al lienzo'
+                              : ui.title
+                          }
+                        >
+                          {ui.icon}
+                        </button>
+                      );
+                    })
+                )}
               </div>
-            )}
+            </div>
           </div>
         )}
 

@@ -481,8 +481,8 @@ button:hover .icon-anim-redo {
 [data-ui-glass="flat"] .backdrop-blur,
 [data-ui-glass="flat"] .backdrop-blur-md,
 [data-ui-glass="flat"] .backdrop-blur-lg {
-  backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 [data-ui-glass="flat"] svg.lucide {
@@ -493,8 +493,8 @@ button:hover .icon-anim-redo {
 .frosted-matte {
   background-color: var(--glass-bg) !important;
   background-image: var(--glass-overlay-image) !important;
-  backdrop-filter: var(--glass-blur) !important;
   -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
   border-color: var(--glass-border) !important;
   box-shadow: var(--glass-shadow) !important;
 }
@@ -502,8 +502,8 @@ button:hover .icon-anim-redo {
 .frosted-matte-subtle {
   background-color: var(--glass-subtle-bg) !important;
   background-image: var(--glass-subtle-image) !important;
-  backdrop-filter: var(--glass-subtle-blur) !important;
   -webkit-backdrop-filter: var(--glass-subtle-blur) !important;
+  backdrop-filter: var(--glass-subtle-blur) !important;
   border-color: var(--glass-border) !important;
   box-shadow: var(--glass-subtle-shadow) !important;
 }
@@ -519,8 +519,8 @@ button:hover .icon-anim-redo {
 .studio-matte-ui .bg-neutral-900 {
   background-color: var(--glass-bg);
   background-image: var(--glass-overlay-image);
-  backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-shadow);
 }
 
@@ -529,8 +529,8 @@ button:hover .icon-anim-redo {
 .studio-matte-ui .bg-neutral-950\/70 {
   background-color: var(--glass-subtle-bg);
   background-image: var(--glass-subtle-image);
-  backdrop-filter: var(--glass-subtle-blur);
   -webkit-backdrop-filter: var(--glass-subtle-blur);
+  backdrop-filter: var(--glass-subtle-blur);
   box-shadow: var(--glass-subtle-shadow);
 }
 
@@ -560,8 +560,8 @@ button:hover .icon-anim-redo {
 .studio-matte-ui .studio-canvas-desk {
   background-color: #09090b !important;
   background-image: none !important;
-  backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   box-shadow: none !important;
 }
 
@@ -595,8 +595,8 @@ button:hover .icon-anim-redo {
   touch-action: pan-x pan-y;
   background-color: var(--glass-bg) !important;
   background-image: var(--glass-overlay-image) !important;
-  backdrop-filter: var(--glass-blur) !important;
   -webkit-backdrop-filter: var(--glass-blur) !important;
+  backdrop-filter: var(--glass-blur) !important;
   border-color: var(--glass-border) !important;
   box-shadow: var(--glass-shadow) !important;
 }
