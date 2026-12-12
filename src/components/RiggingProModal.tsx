@@ -12,6 +12,7 @@ import {
   Play,
   Wand2,
   Scissors,
+  Shield,
 } from 'lucide-react';
 import { Project, ToolType } from '../types/animation';
 import {
@@ -43,6 +44,7 @@ interface RiggingProModalProps {
     anchorAllVisible?: boolean
   ) => void;
   onExecuteRigInterpreter?: (prompt: string) => boolean;
+
 }
 
 const INTERPRETER_EXAMPLES = [
@@ -71,6 +73,7 @@ export const RiggingProModal: React.FC<RiggingProModalProps> = ({
   onChangeAnchorMode,
   onAutoAssembleRig,
   onExecuteRigInterpreter,
+
 }) => {
   const [activeTab, setActiveTab] = useState<
     'skeleton' | 'chain' | 'rotate' | 'lipsync'
@@ -301,6 +304,8 @@ export const RiggingProModal: React.FC<RiggingProModalProps> = ({
                   <span>Tijera de Malla</span>
                 </button>
               </div>
+
+
             </div>
           )}
 

@@ -435,6 +435,7 @@ import { GearMenuModal } from './GearMenuModal';
 import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
 import { RiggingProModal } from './RiggingProModal';
+
 import {
   detectLayerMaterial,
   inferCategoryFromLayerName,
@@ -841,6 +842,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [studio3DOpen, setStudio3DOpen] = useState<boolean>(false);
   const [novelMechanicsOpen, setNovelMechanicsOpen] = useState<boolean>(false);
   const [riggingProOpen, setRiggingProOpen] = useState<boolean>(false);
+
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [videoExportProgress, setVideoExportProgress] = useState<VideoExportProgress | null>(null);
   const videoExportAbortRef = useRef<AbortController | null>(null);
@@ -3821,6 +3823,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     persistCurrentFrameRig(finalBones, res.layerIds, { bakePose: false });
     showToastMsg(`${res.summary} · Arrastra cualquier hueso en cadena`);
   };
+
+
 
   const appendRigKeyframesSequence = (
     framesBoneList: BoneNode[][],
@@ -13688,7 +13692,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </button>
             <div className="w-8 h-8 rounded-xl bg-black border border-white/20 overflow-hidden hidden md:flex items-center justify-center shrink-0 studio-logo-badge">
               <img
-                src="/assets/aistudio/file_00000000413c820ebe8647528293cd78_6446a333.png"
+                src="/assets/aistudio/file_00000000b7fc820ea3d3c6a18e969435_f86926f9.png"
                 alt="JD studio"
                 className="w-full h-full object-contain"
               />
@@ -23755,7 +23759,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onChangeAnchorMode={setBoneAnchorMode}
         onAutoAssembleRig={handleAutoAssembleRig}
         onExecuteRigInterpreter={handleExecuteRigInterpreter}
+
       />
+
+
 
       {/* NODE VIEW COMPOSITOR OVERLAY */}
       <NodeViewOverlay

@@ -446,7 +446,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
           <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shrink-0 studio-logo-badge">
             <img
-              src="/assets/aistudio/file_00000000413c820ebe8647528293cd78_6446a333.png"
+              src="/assets/aistudio/file_00000000b7fc820ea3d3c6a18e969435_f86926f9.png"
               alt="JD studio logo"
               className="w-full h-full object-contain"
             />

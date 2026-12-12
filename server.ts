@@ -1329,6 +1329,62 @@ app.delete('/api/private-vaults/:id', async (req, res) => {
   }
 });
 
+app.post('/api/gemini/assemble-scattered-parts', async (req, res) => {
+  try {
+    const { imageBase64, projectWidth = 1280, projectHeight = 720 } = req.body || {};
+    const ai = getAiClient();
+
+    const parts: any[] = [];
+    if (typeof imageBase64 === 'string' && imageBase64.startsWith('data:image/')) {
+      const match = imageBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (match) {
+        parts.push({
+          inlineData: {
+            mimeType: match[1],
+            data: match[2],
+          },
+        });
+      }
+    }
+    parts.push({
+      text: `Analiza esta imagen con partes de un personaje dispersas. Identifica la cabeza, torso, brazos, piernas, manos, pies y rostro. Devuelve un plan de ensamblaje en formato JSON para organizar estas piezas en una Pose de Estrella (brazos abiertos en cruz, piernas abiertas, torso al centro y cabeza arriba) para un lienzo de ${projectWidth}x${projectHeight} px.`,
+    });
+
+    const response = await generateWithRetryAndFallback(ai, (model) => ({
+      model,
+      contents: { parts },
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING },
+            partsDetected: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  partName: { type: Type.STRING },
+                  targetX: { type: Type.NUMBER },
+                  targetY: { type: Type.NUMBER },
+                },
+                required: ['partName', 'targetX', 'targetY'],
+              },
+            },
+          },
+          required: ['summary', 'partsDetected'],
+        },
+      },
+    }));
+
+    const result = JSON.parse(cleanJsonResponse(response.text));
+    res.json(result);
+  } catch (error: any) {
+    console.error('Assemble scattered parts error:', error);
+    res.status(500).json({ error: error.message || 'No se pudieron ensamblar las partes con IA.' });
+  }
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
