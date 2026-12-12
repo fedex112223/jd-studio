@@ -13742,9 +13742,64 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </button>
               </div>
             ) : (
-              <span className="text-xs font-semibold text-neutral-300 whitespace-nowrap shrink-0">
-                Solo Dibujo
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => openGearModal()}
+                  className="p-2 rounded-xl text-neutral-300 hover:text-white bg-neutral-800/80 hover:bg-neutral-700 studio-interactive"
+                  title="Acciones (Wrench)"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setSelectedTool('effects')}
+                  className={`p-2 rounded-xl studio-interactive ${selectedTool === 'effects' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                  title="Ajustes y Efectos (Wand)"
+                >
+                  <Wand2 className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => handleSelectToolUnified('lasso')}
+                  className={`p-2 rounded-xl studio-interactive ${selectedTool === 'lasso' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                  title="Selección"
+                >
+                  <Lasso className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => handleSelectToolUnified('hand')}
+                  className={`p-2 rounded-xl studio-interactive ${selectedTool === 'hand' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                  title="Transformar"
+                >
+                  <Move className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => handleSelectToolUnified('pencil')}
+                  className={`p-2 rounded-xl studio-interactive ${selectedTool === 'pencil' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                  title="Pincel"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => handleSelectToolUnified('smudge')}
+                  className={`p-2 rounded-xl studio-interactive ${selectedTool === 'smudge' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                  title="Difuminador / Smudge"
+                >
+                  <SprayCan className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => handleSelectToolUnified('eraser')}
+                  className={`p-2 rounded-xl studio-interactive ${selectedTool === 'eraser' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                  title="Borrador"
+                >
+                  <Eraser className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setOpenPopover((p) => (p === 'layers' ? 'none' : 'layers'))}
+                  className={`p-2 rounded-xl studio-interactive ${openPopover === 'layers' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                  title="Capas"
+                >
+                  <Layers className="w-4 h-4" />
+                </button>
+              </div>
             )}
 
             <div className="flex items-center gap-1 shrink-0 ml-auto">
@@ -13851,6 +13906,40 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             backgroundSize: '20px 20px',
           }}
         />
+
+        {/* PROCREATE-STYLE LEFT VERTICAL SIZE & OPACITY SLIDER BAR IN DRAWING MODE */}
+        {isDrawingOnly && (
+          <div className="absolute left-3 top-4 z-20 flex flex-col items-center gap-3 bg-neutral-900/90 backdrop-blur-md p-2 rounded-2xl border border-white/15 shadow-2xl">
+            <div className="flex flex-col items-center gap-1">
+              <span className="text-[9px] font-mono text-neutral-400">Tamaño</span>
+              <input
+                type="range"
+                min={2}
+                max={180}
+                value={activeToolSize}
+                onChange={(e) => updateActiveToolSize(Number(e.target.value))}
+                className="h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
+                title={`Tamaño: ${activeToolSize}px`}
+              />
+              <span className="text-[10px] font-mono text-white">{activeToolSize}</span>
+            </div>
+            <div className="w-full h-px bg-white/10" />
+            <div className="flex flex-col items-center gap-1">
+              <span className="text-[9px] font-mono text-neutral-400">Opacidad</span>
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={brushOpacity}
+                onChange={(e) => setBrushOpacity(Number(e.target.value))}
+                className="h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
+                title={`Opacidad: ${Math.round(brushOpacity * 100)}%`}
+              />
+              <span className="text-[10px] font-mono text-white">{Math.round(brushOpacity * 100)}%</span>
+            </div>
+          </div>
+        )}
 
         {/* Transformed Paper Canvas */}
         <div
