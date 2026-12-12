@@ -36,6 +36,7 @@ import {
   UI_GLASS_COLOR_PRESETS,
   UI_GLASS_MODES,
   getGlassModePreviewStyle,
+  isFlatUiGlassMode,
   useUiGlassBlur,
   useUiGlassColor,
   useUiGlassMode,
@@ -1709,10 +1710,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-neutral-300" />
-                    Aspecto y Vidrio de la UI
+                    Aspecto y Temas de la UI
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-0.5">
-                    Cambia en tiempo real entre Esmerilado Mate, Cristal Translúcido, Cristal Líquido o Clásico Plano tradicional.
+                    Cambia en tiempo real entre estilos de vidrio, Clásico Plano, Dorado, Silver, Diamante, Nocturno, Navidad Nevada y Año Nuevo 2027.
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1734,10 +1735,20 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           className="h-9 rounded-xl border flex items-center justify-between px-2.5"
                           style={previewStyle}
                         >
-                          <span className="text-[10px] font-bold text-white/95 tracking-wide">
+                          <span
+                            className={`text-[10px] font-bold tracking-wide ${
+                              g.id === 'diamond' ? 'text-slate-900' : 'text-white/95'
+                            }`}
+                          >
                             {g.shortLabel}
                           </span>
-                          {active && <Check className="w-3.5 h-3.5 text-white" />}
+                          {active && (
+                            <Check
+                              className={`w-3.5 h-3.5 ${
+                                g.id === 'diamond' ? 'text-slate-900' : 'text-white'
+                              }`}
+                            />
+                          )}
                         </div>
                         <div>
                           <div className="text-xs font-semibold text-white">{g.label}</div>
@@ -1758,9 +1769,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     </span>
                     <div className="flex items-center gap-1.5">
                       <span className="text-[10px] font-mono text-neutral-300 bg-black/30 px-2 py-0.5 rounded border border-white/10 tabular-nums">
-                        {glassMode === 'flat' ? 'Desactivado' : `${glassBlur} px`}
+                        {isFlatUiGlassMode(glassMode) ? 'Desactivado' : `${glassBlur} px`}
                       </span>
-                      {glassMode !== 'flat' && glassBlur !== DEFAULT_UI_GLASS_BLUR && (
+                      {!isFlatUiGlassMode(glassMode) && glassBlur !== DEFAULT_UI_GLASS_BLUR && (
                         <button
                           type="button"
                           onClick={() => setGlassBlur(DEFAULT_UI_GLASS_BLUR)}
@@ -1771,9 +1782,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                       )}
                     </div>
                   </div>
-                  {glassMode === 'flat' ? (
+                  {isFlatUiGlassMode(glassMode) ? (
                     <p className="text-[10px] text-neutral-400">
-                      El estilo Clásico Plano usa paneles grises sólidos sin desenfoque ni efectos.
+                      {glassMode === 'nocturnal'
+                        ? 'El tema Nocturno Pastel usa una UI plana y oscura con estrellitas, lunitas y resplandores azul pastel (sin blur).'
+                        : 'El estilo Clásico Plano usa paneles grises sólidos sin desenfoque ni efectos.'}
                     </p>
                   ) : (
                     <>
@@ -1815,7 +1828,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-neutral-200 flex items-center gap-1.5">
                       <Palette className="w-3.5 h-3.5 text-neutral-300" />
-                      {glassMode === 'flat' ? 'Color base de interfaz' : 'Tinte del vidrio'}
+                      {isFlatUiGlassMode(glassMode) ? 'Color base de interfaz' : 'Tinte del vidrio'}
                     </span>
                     <div className="flex items-center gap-1.5">
                       {glassColor !== DEFAULT_UI_GLASS_COLOR && (

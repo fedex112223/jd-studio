@@ -44,6 +44,7 @@ import {
   UI_GLASS_COLOR_PRESETS,
   UI_GLASS_MODES,
   getGlassModePreviewStyle,
+  isFlatUiGlassMode,
   useUiGlassBlur,
   useUiGlassColor,
   useUiGlassMode,
@@ -405,37 +406,76 @@ export const HomeView: React.FC<HomeViewProps> = ({
       style={{ minHeight: 'var(--app-vh, 100dvh)' }}
       className="bg-neutral-950 text-neutral-100 flex flex-col relative w-full overflow-x-clip"
     >
-      {/* Monochrome ambient lighting so Translucent & Liquid glass visibly refract (hidden in flat mode) */}
+      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in classic flat mode) */}
       {glassMode !== 'flat' && (
         <div
           aria-hidden="true"
           className="fixed inset-0 pointer-events-none overflow-hidden z-0"
         >
           <div
-            className="w-[520px] h-[520px] rounded-full opacity-35"
+            className="w-[520px] h-[520px] rounded-full opacity-40"
             style={{
               position: 'absolute',
               top: '-140px',
               left: '-110px',
-              background: 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
+              background:
+                glassMode === 'gold'
+                  ? 'radial-gradient(circle, rgba(253,224,71,0.28) 0%, rgba(202,138,4,0.1) 46%, transparent 72%)'
+                  : glassMode === 'silver'
+                    ? 'radial-gradient(circle, rgba(241,245,249,0.26) 0%, rgba(148,163,184,0.08) 46%, transparent 72%)'
+                    : glassMode === 'diamond'
+                      ? 'radial-gradient(circle, rgba(255,255,255,0.85) 0%, rgba(186,230,253,0.32) 48%, transparent 74%)'
+                      : glassMode === 'nocturnal'
+                        ? 'radial-gradient(circle, rgba(147,197,253,0.24) 0%, rgba(96,165,250,0.08) 46%, transparent 74%)'
+                        : glassMode === 'christmas'
+                          ? 'radial-gradient(circle, rgba(220,38,38,0.32) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)'
+                          : glassMode === 'newyear2027'
+                            ? 'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(244,114,182,0.1) 48%, transparent 74%)'
+                            : 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
             }}
           />
           <div
-            className="w-[460px] h-[460px] rounded-full opacity-30"
+            className="w-[460px] h-[460px] rounded-full opacity-35"
             style={{
               position: 'absolute',
               top: '28%',
               right: '-120px',
-              background: 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
+              background:
+                glassMode === 'gold'
+                  ? 'radial-gradient(circle, rgba(250,204,21,0.24) 0%, rgba(161,98,7,0.08) 48%, transparent 74%)'
+                  : glassMode === 'silver'
+                    ? 'radial-gradient(circle, rgba(226,232,240,0.24) 0%, rgba(100,116,139,0.07) 48%, transparent 74%)'
+                    : glassMode === 'diamond'
+                      ? 'radial-gradient(circle, rgba(224,242,254,0.62) 0%, rgba(255,255,255,0.22) 48%, transparent 74%)'
+                      : glassMode === 'nocturnal'
+                        ? 'radial-gradient(circle, rgba(186,230,253,0.22) 0%, rgba(59,130,246,0.06) 48%, transparent 74%)'
+                        : glassMode === 'christmas'
+                          ? 'radial-gradient(circle, rgba(255,255,255,0.26) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)'
+                          : glassMode === 'newyear2027'
+                            ? 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, rgba(167,139,250,0.1) 48%, transparent 74%)'
+                            : 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
             }}
           />
           <div
-            className="w-[420px] h-[420px] rounded-full opacity-25"
+            className="w-[420px] h-[420px] rounded-full opacity-30"
             style={{
               position: 'absolute',
               bottom: '-120px',
               left: '26%',
-              background: 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
+              background:
+                glassMode === 'gold'
+                  ? 'radial-gradient(circle, rgba(234,179,8,0.22) 0%, transparent 70%)'
+                  : glassMode === 'silver'
+                    ? 'radial-gradient(circle, rgba(203,213,225,0.2) 0%, transparent 70%)'
+                    : glassMode === 'diamond'
+                      ? 'radial-gradient(circle, rgba(255,255,255,0.65) 0%, transparent 70%)'
+                      : glassMode === 'nocturnal'
+                        ? 'radial-gradient(circle, rgba(125,211,252,0.2) 0%, transparent 70%)'
+                        : glassMode === 'christmas'
+                          ? 'radial-gradient(circle, rgba(22,163,74,0.28) 0%, transparent 70%)'
+                          : glassMode === 'newyear2027'
+                            ? 'radial-gradient(circle, rgba(244,114,182,0.22) 0%, transparent 70%)'
+                            : 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
             }}
           />
         </div>
@@ -454,6 +494,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <span className="text-base sm:text-lg font-bold tracking-tight text-neutral-100 whitespace-nowrap">
             JD studio
           </span>
+          {glassMode === 'newyear2027' && (
+            <span
+              className="px-2 py-0.5 rounded-lg text-[11px] font-black tracking-wider bg-amber-400/20 border border-amber-300/60 text-amber-200 shadow-[0_0_14px_rgba(251,191,36,0.4)] whitespace-nowrap"
+              title="Edición Año Nuevo 2027"
+            >
+              2027
+            </span>
+          )}
+          {glassMode === 'christmas' && (
+            <span
+              className="px-2 py-0.5 rounded-lg text-[11px] font-bold tracking-wide bg-red-600/35 border border-white/55 text-white shadow-[0_0_12px_rgba(255,255,255,0.3)] whitespace-nowrap"
+              title="Edición Navidad Nevada"
+            >
+              Navidad
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1706,7 +1762,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         className="w-16 h-11 rounded-xl border shrink-0 flex items-center justify-center"
                         style={previewStyle}
                       >
-                        <span className="text-[10px] font-bold text-white/95 drop-shadow">
+                        <span
+                          className={`text-[10px] font-bold ${
+                            g.id === 'diamond'
+                              ? 'text-slate-900'
+                              : 'text-white/95 drop-shadow'
+                          }`}
+                        >
                           {g.shortLabel}
                         </span>
                       </div>
@@ -1728,7 +1790,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 })}
               </div>
 
-              {/* Glass Blur Intensity (Esmerilado / Translúcido / Líquido) */}
+              {/* Glass Blur Intensity */}
               <div className="pt-3 border-t border-white/10 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-white">
@@ -1736,9 +1798,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] font-mono text-neutral-200 bg-black/30 px-2 py-0.5 rounded-md border border-white/10 tabular-nums">
-                      {glassMode === 'flat' ? 'Desactivado (Plano)' : `${glassBlur} px`}
+                      {isFlatUiGlassMode(glassMode)
+                        ? glassMode === 'nocturnal'
+                          ? 'Desactivado (Nocturno)'
+                          : 'Desactivado (Plano)'
+                        : `${glassBlur} px`}
                     </span>
-                    {glassMode !== 'flat' && glassBlur !== DEFAULT_UI_GLASS_BLUR && (
+                    {!isFlatUiGlassMode(glassMode) && glassBlur !== DEFAULT_UI_GLASS_BLUR && (
                       <button
                         type="button"
                         onClick={() => setGlassBlur(DEFAULT_UI_GLASS_BLUR)}
@@ -1752,9 +1818,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </div>
                 </div>
 
-                {glassMode === 'flat' ? (
+                {isFlatUiGlassMode(glassMode) ? (
                   <p className="text-[11px] text-neutral-400 leading-snug">
-                    El modo Clásico Plano usa superficies sólidas sin desenfoque ni efectos de vidrio.
+                    {glassMode === 'nocturnal'
+                      ? 'El tema Nocturno Pastel usa una UI plana y oscura con estrellitas, lunitas y resplandores azul pastel (sin blur).'
+                      : 'El modo Clásico Plano usa superficies sólidas sin desenfoque ni efectos de vidrio.'}
                   </p>
                 ) : (
                   <>
@@ -1798,7 +1866,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <div className="flex items-center gap-2">
                     <Palette className="w-4 h-4 text-neutral-200" />
                     <span className="text-xs font-bold text-white">
-                      {glassMode === 'flat' ? 'Color base de la UI' : 'Color del vidrio'}
+                      {isFlatUiGlassMode(glassMode) ? 'Color base de la UI' : 'Color del vidrio'}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">

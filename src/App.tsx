@@ -11,6 +11,7 @@ import { Project, ProjectFolder, ProjectMode, UnlockedPrivateSession } from './t
 import { HomeView } from './components/HomeView';
 import { AnimationStudio } from './components/AnimationStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { SeasonalThemeOverlay } from './components/SeasonalThemeOverlay';
 import { useUiGlassMode } from './utils/uiGlassTheme';
 import { updatePrivateVaultContent } from './utils/privateVaultApi';
 import {
@@ -55,7 +56,7 @@ function loadInitialFoldersFast(): ProjectFolder[] {
 }
 
 export default function App() {
-  useUiGlassMode();
+  const [glassMode] = useUiGlassMode();
   const [projects, setProjects] = useState<Project[]>(loadInitialProjectsFast);
   const [folders, setFolders] = useState<ProjectFolder[]>(loadInitialFoldersFast);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -382,6 +383,7 @@ export default function App() {
           setUnlockedPrivateSession(session);
         }}
       />
+      <SeasonalThemeOverlay glassMode={glassMode} />
       <OfflineIndicator />
     </>
   );

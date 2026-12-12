@@ -476,11 +476,14 @@ import {
   DEFAULT_UI_GLASS_COLOR,
   UI_GLASS_COLOR_PRESETS,
   UI_GLASS_MODES,
+  getGlassModePreviewStyle,
+  isFlatUiGlassMode,
   useUiGlassBlur,
   useUiGlassColor,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
+import { SeasonalThemeOverlay } from './SeasonalThemeOverlay';
 import { detectSmartShape } from '../utils/smartShapeDetector';
 import {
   applyCelHighlightBandToLayer,
@@ -13703,6 +13706,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <span className="hidden lg:inline text-sm font-semibold text-white truncate max-w-[180px]">
               {project.name}
             </span>
+            {glassMode === 'newyear2027' && (
+              <span
+                className="px-1.5 py-0.5 rounded-md text-[10px] font-black tracking-wider bg-amber-400/20 border border-amber-300/60 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.4)] shrink-0"
+                title="Año Nuevo 2027"
+              >
+                2027
+              </span>
+            )}
+            {glassMode === 'christmas' && (
+              <span
+                className="hidden sm:inline-flex px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-red-600/35 border border-white/55 text-white shrink-0"
+                title="Navidad Nevada"
+              >
+                Navidad
+              </span>
+            )}
             {privateVaultInfo && (
               <span
                 className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold shrink-0"
@@ -13909,6 +13928,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             backgroundSize: '20px 20px',
           }}
         />
+        <SeasonalThemeOverlay glassMode={glassMode} inStudio />
 
         {/* PROCREATE-STYLE COLLAPSIBLE LEFT VERTICAL SIZE & OPACITY SLIDER BAR IN DRAWING MODE */}
         {isDrawingOnly && selectedTool !== 'effects' && (
@@ -14002,7 +14022,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             transformOrigin: 'center center',
             filter: valueCheckGrayscale ? 'grayscale(100%) contrast(1.06)' : undefined,
           }}
-          className="relative shadow-[0_12px_48px_rgba(0,0,0,0.65)] ring-1 ring-neutral-700/60 bg-white pointer-events-none"
+          className="relative z-[5] shadow-[0_12px_48px_rgba(0,0,0,0.65)] ring-1 ring-neutral-700/60 bg-white pointer-events-none"
         >
           <canvas
             ref={canvasRef}
@@ -22642,27 +22662,35 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
               <div className="border-t border-white/10 pt-2.5 space-y-2.5">
                 <span className="block text-[11px] font-semibold text-neutral-300">
-                  Aspecto de la UI (Vidrio / Plano)
+                  Aspecto de la UI (Temas / Vidrio)
                 </span>
                 <div className="grid grid-cols-2 gap-1">
-                  {UI_GLASS_MODES.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      onClick={() => setGlassMode(g.id)}
-                      title={g.description}
-                      className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold border studio-interactive ${
-                        glassMode === g.id
-                          ? 'bg-neutral-200 border-white text-neutral-950'
-                          : 'bg-black/30 border-white/15 text-neutral-300 hover:bg-white/10'
-                      }`}
-                    >
-                      {g.shortLabel}
-                    </button>
-                  ))}
+                  {UI_GLASS_MODES.map((g) => {
+                    const previewStyle = getGlassModePreviewStyle(g.id, glassColor, glassBlur);
+                    const isActive = glassMode === g.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        onClick={() => setGlassMode(g.id)}
+                        title={g.description}
+                        className={`py-1.5 px-1.5 rounded-lg text-[10px] font-semibold border studio-interactive flex items-center gap-1.5 justify-center ${
+                          isActive
+                            ? 'bg-neutral-200 border-white text-neutral-950'
+                            : 'bg-black/30 border-white/15 text-neutral-300 hover:bg-white/10'
+                        }`}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full border shrink-0"
+                          style={previewStyle}
+                        />
+                        <span className="truncate">{g.shortLabel}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {glassMode !== 'flat' && (
+                {!isFlatUiGlassMode(glassMode) && (
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[10px] text-neutral-300">
                       <span>Difuminado</span>
@@ -22682,7 +22710,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[10px] text-neutral-300">
-                    <span>{glassMode === 'flat' ? 'Color base' : 'Color vidrio'}</span>
+                    <span>{isFlatUiGlassMode(glassMode) ? 'Color base' : 'Color vidrio'}</span>
                     <div className="flex items-center gap-1">
                       {glassColor !== DEFAULT_UI_GLASS_COLOR && (
                         <button
