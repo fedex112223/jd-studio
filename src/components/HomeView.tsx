@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
-  ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
+  ExternalLink, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
   FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, RefreshCw,
   Folder, FolderPlus, FolderInput, FolderOpen, ArrowLeft, ChevronRight, Edit3,
   Cloud, LogIn, LogOut, UploadCloud, Crown
@@ -127,7 +127,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [glassMenuOpen, setGlassMenuOpen] = useState(false);
   const [legalFullscreenOpen, setLegalFullscreenOpen] = useState(false);
-  const [copiedInvite, setCopiedInvite] = useState(false);
   const [importError, setImportError] = useState('');
   const importFileInputRef = useRef<HTMLInputElement>(null);
   const [glassMode, setGlassMode] = useUiGlassMode();
@@ -333,25 +332,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [fps, setFps] = useState<number>(12);
   const [paperColor, setPaperColor] = useState<string>('#ffffff');
   const [initialFrames, setInitialFrames] = useState<number>(3);
-
-  const handleCopyDiscordInvite = async () => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(DISCORD_INVITE_URL);
-      } else {
-        const tempInput = document.createElement('input');
-        tempInput.value = DISCORD_INVITE_URL;
-        document.body.appendChild(tempInput);
-        tempInput.select();
-        document.execCommand('copy');
-        document.body.removeChild(tempInput);
-      }
-      setCopiedInvite(true);
-      window.setTimeout(() => setCopiedInvite(false), 2200);
-    } catch {
-      setCopiedInvite(false);
-    }
-  };
 
   const handleImportJdOrJsonFile = (file: File) => {
     setImportError('');
@@ -1434,77 +1414,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div>
               <h2 className="text-base md:text-lg font-semibold text-neutral-100">Comunidad y Sugerencias</h2>
               <p className="text-xs text-neutral-400">
-                Invitaciones recomendadas para compartir tus animaciones y conectar con otros creadores
+                Sugerencias rápidas y recursos para tus escenas en el estudio
               </p>
             </div>
-            <span className="text-[11px] font-mono text-neutral-300 bg-neutral-900 border border-neutral-700 px-2.5 py-1 rounded-lg">
-              Invitación oficial
-            </span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Primary Discord Main Server Invite Card */}
-            <div className="lg:col-span-6 relative overflow-hidden bg-gradient-to-br from-neutral-800/70 via-neutral-900 to-neutral-900 border border-neutral-700 rounded-2xl p-5 md:p-6 flex flex-col justify-between gap-5 shadow-lg shadow-black/20 studio-card-hover">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                  <div className="w-12 h-12 rounded-2xl bg-neutral-800 border border-neutral-600 text-neutral-200 flex items-center justify-center shrink-0 icon-anim-float">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      className="w-6 h-6"
-                      aria-hidden="true"
-                    >
-                      <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
-                    </svg>
-                  </div>
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                      Servidor Main · Discord
-                    </div>
-                    <h3 className="text-base md:text-lg font-bold text-neutral-100 leading-snug">
-                      Kamraland Army
-                    </h3>
-                  </div>
-                </div>
-              </div>
-
-              <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                Únete a Kamraland Army, el servidor principal de Discord de JD studio, para compartir tus animaciones 2D, pedir feedback de tus poses 3D, intercambiar pinceles y participar en retos creativos.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                <a
-                  href={DISCORD_INVITE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 sm:flex-initial px-4 py-2.5 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-2 min-h-[44px] whitespace-nowrap studio-sheen-btn"
-                >
-                  Unirse al Discord
-                  <ExternalLink className="w-4 h-4 icon-anim-play" />
-                </a>
-                <button
-                  type="button"
-                  onClick={handleCopyDiscordInvite}
-                  className="px-3.5 py-2.5 bg-neutral-800/90 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-xs font-medium rounded-xl flex items-center gap-2 min-h-[44px] studio-interactive"
-                  title="Copiar enlace de invitación"
-                >
-                  {copiedInvite ? (
-                    <>
-                      <Check className="w-4 h-4 text-neutral-200" />
-                      <span className="text-neutral-100">Enlace copiado</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-4 h-4 text-neutral-300" />
-                      <span className="font-mono text-[11px]">discord.gg/4XWZmVvm3</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Suggestion Card 2: Feedback & Animation Challenges */}
-            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Suggestion Card 1: Feedback & Animation Challenges */}
+            <div className="bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
               <div className="space-y-2.5">
                 <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
                   <Users className="w-5 h-5" />
@@ -1528,8 +1445,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </a>
             </div>
 
-            {/* Suggestion Card 3: Pro Animation Styles & 3D References */}
-            <div className="lg:col-span-3 bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
+            {/* Suggestion Card 2: Pro Animation Styles & 3D References */}
+            <div className="bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
               <div className="space-y-2.5">
                 <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
                   <Sparkles className="w-5 h-5 icon-anim-spark" />
