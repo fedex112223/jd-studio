@@ -232,6 +232,20 @@ export function upsertLocalPrivateVault(record: PrivateProjectVaultRecord): void
   void savePrivateVaultToDevice(record);
 }
 
+export async function upsertLocalPrivateVaultAsync(
+  record: PrivateProjectVaultRecord
+): Promise<void> {
+  const existing = loadLocalPrivateVaults();
+  const idx = existing.findIndex((r) => r.id === record.id);
+  if (idx >= 0) {
+    existing[idx] = record;
+  } else {
+    existing.unshift(record);
+  }
+  saveLocalPrivateVaults(existing);
+  await savePrivateVaultToDevice(record);
+}
+
 export function removeLocalPrivateVault(vaultId: string): void {
   const existing = loadLocalPrivateVaults();
   saveLocalPrivateVaults(existing.filter((r) => r.id !== vaultId));
@@ -245,6 +259,7 @@ export function toPublicVaultSummary(
     id: record.id,
     publicName: record.publicName,
     ownerAlias: record.ownerAlias,
+    ownerUid: record.ownerUid,
     mode: record.mode,
     width: record.width,
     height: record.height,
@@ -254,5 +269,12 @@ export function toPublicVaultSummary(
     authSalt: record.authSalt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
+    chunkCount: record.chunkCount,
+    algorithm: record.algorithm,
+    kdf: record.kdf,
+    iterations: record.iterations,
+    saltBase64: record.saltBase64,
+    ivBase64: record.ivBase64,
+    source: record.source,
   };
 }

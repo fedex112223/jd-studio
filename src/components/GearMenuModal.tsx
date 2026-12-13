@@ -2607,18 +2607,18 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     <button
                       type="button"
                       disabled={!canMergeUp}
-                      onClick={() => onMergeLayerUp?.(false)}
+                      onClick={() => onMergeLayerUp?.(true)}
                       className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-35 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
-                      title="Fusionar la capa activa con la capa superior"
+                      title="Fusionar la capa activa con la capa superior en una sola"
                     >
                       <Merge className="w-3.5 h-3.5" /> Unir Arriba
                     </button>
                     <button
                       type="button"
                       disabled={!canMergeDown}
-                      onClick={() => onMergeLayerDown?.(false)}
+                      onClick={() => onMergeLayerDown?.(true)}
                       className="px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-35 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
-                      title="Fusionar la capa activa con la capa inferior"
+                      title="Fusionar la capa activa con la capa inferior en una sola"
                     >
                       <Merge className="w-3.5 h-3.5 rotate-180" /> Unir Abajo
                     </button>
@@ -2641,9 +2641,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     <button
                       type="button"
                       disabled={project.layers.length < 2}
-                      onClick={() => onFlattenLayers?.(false)}
+                      onClick={() => onFlattenLayers?.(true)}
                       className="col-span-2 sm:col-span-1 px-2 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 disabled:opacity-35 text-[11px] font-semibold flex items-center justify-center gap-1 min-h-[38px]"
-                      title="Aplanar capas visibles en este fotograma"
+                      title="Aplanar capas visibles en una sola"
                     >
                       <Layers className="w-3.5 h-3.5" /> Aplanar
                     </button>

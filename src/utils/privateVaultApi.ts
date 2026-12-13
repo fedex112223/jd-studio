@@ -28,6 +28,7 @@ import {
   sha256Base64,
   toPublicVaultSummary,
   upsertLocalPrivateVault,
+  upsertLocalPrivateVaultAsync,
 } from './privateVaultCrypto';
 import { apiUrl } from './apiBase';
 import { syncPrivateVaultsFromDevice } from './deviceStorage';
@@ -39,6 +40,32 @@ const MAX_CHUNKS = 50;
 const DIRECTORY_CACHE_TTL_MS = 12000;
 
 let cloudDirectoryCache: { fetchedAt: number; items: PrivateProjectPublicSummary[] } | null = null;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms (${label})`)), ms);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function invalidateCloudVaultDirectoryCache(): void {
   cloudDirectoryCache = null;
@@ -192,8 +219,10 @@ export async function searchPrivateVaults(
 
   // 2. Query Express server directory (merges any server-hosted vaults)
   try {
-    const res = await fetch(
-      apiUrl(`/api/private-vaults?q=${encodeURIComponent(query.trim())}`)
+    const res = await fetchWithTimeout(
+      apiUrl(`/api/private-vaults?q=${encodeURIComponent(query.trim())}`),
+      { method: 'GET' },
+      3500
     );
     if (res.ok) {
       const data = await res.json();
@@ -201,7 +230,7 @@ export async function searchPrivateVaults(
         for (const item of data.vaults as PrivateProjectPublicSummary[]) {
           if (item && typeof item.id === 'string') {
             const existing = byId.get(item.id);
-            if (!existing || (item.updatedAt > existing.updatedAt && existing.source !== 'cloud')) {
+            if (!existing || item.updatedAt > existing.updatedAt) {
               byId.set(item.id, { ...item, source: existing?.source || 'server' });
             }
           }
@@ -217,13 +246,21 @@ export async function searchPrivateVaults(
   const cachedRecords = loadLocalPrivateVaults();
   const mergedLocal = new Map<string, PrivateProjectVaultRecord>();
   for (const rec of cachedRecords) mergedLocal.set(rec.id, rec);
-  for (const rec of deviceRecords) mergedLocal.set(rec.id, rec);
+  for (const rec of deviceRecords) {
+    const prev = mergedLocal.get(rec.id);
+    if (!prev || rec.updatedAt >= prev.updatedAt) {
+      mergedLocal.set(rec.id, rec);
+    }
+  }
 
   for (const rec of mergedLocal.values()) {
     const summary = toPublicVaultSummary(rec);
     if (!matchesSearchQuery(summary, queryWords)) continue;
-    if (!byId.has(rec.id)) {
+    const existing = byId.get(rec.id);
+    if (!existing) {
       byId.set(rec.id, { ...summary, source: summary.source || 'local' });
+    } else if (rec.pendingCloudSync && rec.updatedAt > existing.updatedAt) {
+      byId.set(rec.id, { ...summary, source: existing.source || summary.source || 'local' });
     }
   }
 
@@ -562,8 +599,14 @@ export async function unlockPrivateVault(
   let resolvedSummary = summary;
   let remoteHandled = false;
 
+  const deviceRecords = await syncPrivateVaultsFromDevice();
+  const localRec =
+    deviceRecords.find((r) => r.id === summary.id) ||
+    loadLocalPrivateVaults().find((r) => r.id === summary.id) ||
+    null;
+
   // 1. Try Firestore cloud vault first
-  const cloudResult = await fetchEncryptedPayloadFromFirestore(summary);
+  const cloudResult = await fetchEncryptedPayloadFromFirestore(summary).catch(() => null);
   if (cloudResult) {
     encryptedCrypto = cloudResult.crypto;
     resolvedSummary = cloudResult.summary;
@@ -573,13 +616,14 @@ export async function unlockPrivateVault(
   // 2. Fallback to Express server endpoint
   if (!remoteHandled) {
     try {
-      const res = await fetch(
+      const res = await fetchWithTimeout(
         apiUrl(`/api/private-vaults/${encodeURIComponent(summary.id)}/unlock`),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ authProof }),
-        }
+        },
+        4500
       );
 
       if (res.ok) {
@@ -607,12 +651,27 @@ export async function unlockPrivateVault(
     }
   }
 
+  // Prefer newer unsynced local encrypted edits (e.g. saved offline or by non-owner)
+  if (
+    localRec &&
+    localRec.pendingCloudSync &&
+    localRec.updatedAt > (resolvedSummary.updatedAt || 0)
+  ) {
+    if (localRec.localAuthHash) {
+      const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${authProof}`);
+      if (candidateHash === localRec.localAuthHash) {
+        encryptedCrypto = localRec.crypto;
+        resolvedSummary = {
+          ...toPublicVaultSummary(localRec),
+          source: resolvedSummary.source || localRec.source || 'local',
+        };
+        remoteHandled = true;
+      }
+    }
+  }
+
   // 3. Fallback to encrypted local/device vault if offline
   if (!remoteHandled) {
-    const deviceRecords = await syncPrivateVaultsFromDevice();
-    const localRec =
-      deviceRecords.find((r) => r.id === summary.id) ||
-      loadLocalPrivateVaults().find((r) => r.id === summary.id);
     if (!localRec) {
       throw new Error('No se encontró el archivo cifrado de este proyecto remoto cifrado.');
     }
@@ -635,10 +694,11 @@ export async function unlockPrivateVault(
 
   // Sync encrypted local backup cleanly
   const localAuthHash = await sha256Base64(`local-verify:${resolvedSummary.authSalt}:${authProof}`);
-  upsertLocalPrivateVault({
+  await upsertLocalPrivateVaultAsync({
     ...resolvedSummary,
     crypto: encryptedCrypto,
     localAuthHash,
+    pendingCloudSync: Boolean(localRec?.pendingCloudSync && resolvedSummary.source !== 'cloud'),
   });
 
   return {
@@ -654,30 +714,43 @@ export async function unlockPrivateVault(
 
 export async function updatePrivateVaultContent(
   session: UnlockedPrivateSession,
-  updatedProject: Project
+  updatedProject: Project,
+  options?: { networkTimeoutMs?: number }
 ): Promise<PrivateProjectPublicSummary> {
+  const networkTimeoutMs = options?.networkTimeoutMs ?? 4500;
+  const projectToPersist: Project = {
+    ...updatedProject,
+    updatedAt: Date.now(),
+  };
+
   const { cryptoPayload, localAuthHash } = await encryptProjectWithPassword(
-    updatedProject,
+    projectToPersist,
     session.password,
     session.authSalt
   );
 
   const mode: 'animation' | 'drawing' =
-    updatedProject.mode === 'drawing' ? 'drawing' : 'animation';
+    projectToPersist.mode === 'drawing' ? 'drawing' : 'animation';
+  const clampedWidth = Math.max(128, Math.min(4096, Math.round(Number(projectToPersist.width) || 1080)));
+  const clampedHeight = Math.max(128, Math.min(4096, Math.round(Number(projectToPersist.height) || 1920)));
+  const clampedFps = Math.max(1, Math.min(60, Math.round(Number(projectToPersist.fps) || 12)));
+  const clampedFrameCount = Math.max(1, Math.min(5000, projectToPersist.frames.length || 1));
+  const clampedLayerCount = Math.max(1, Math.min(200, projectToPersist.layers.length || 1));
+
   const now = Date.now();
   const currentUser = auth.currentUser;
 
-  let updatedSummary: PrivateProjectPublicSummary = {
+  const updatedSummary: PrivateProjectPublicSummary = {
     id: session.vaultId,
     publicName: session.publicName,
     ownerAlias: session.ownerAlias,
     ownerUid: currentUser?.uid,
     mode,
-    width: updatedProject.width,
-    height: updatedProject.height,
-    fps: updatedProject.fps,
-    frameCount: updatedProject.frames.length,
-    layerCount: updatedProject.layers.length,
+    width: clampedWidth,
+    height: clampedHeight,
+    fps: clampedFps,
+    frameCount: clampedFrameCount,
+    layerCount: clampedLayerCount,
     authSalt: session.authSalt,
     createdAt: now,
     updatedAt: now,
@@ -690,72 +763,88 @@ export async function updatePrivateVaultContent(
     source: 'local',
   };
 
-  // Update Firestore if signed-in owner owns this cloud document
+  // 0. Always persist the encrypted copy locally on the device FIRST so edits are never lost.
+  await upsertLocalPrivateVaultAsync({
+    ...updatedSummary,
+    crypto: cryptoPayload,
+    localAuthHash,
+    pendingCloudSync: true,
+  });
+  invalidateCloudVaultDirectoryCache();
+
+  let syncedToCloud = false;
+  let syncedToServer = false;
+
+  // 1. Update Firestore if signed-in owner owns this cloud document (bounded timeout)
   if (currentUser && currentUser.emailVerified) {
-    const vaultPath = `${FIRESTORE_COLLECTION}/${session.vaultId}`;
     try {
-      const vaultRef = doc(db, FIRESTORE_COLLECTION, session.vaultId);
-      const snap = await getDoc(vaultRef);
-      if (snap.exists() && snap.data()?.ownerUid === currentUser.uid) {
-        const prevChunkCount = Number(snap.data()?.chunkCount) || 1;
-        const chunks = splitCiphertextIntoChunks(cryptoPayload.ciphertextBase64);
-        await updateDoc(vaultRef, {
-          publicName: session.publicName,
-          publicNameNormalized: normalizeVaultSearchText(session.publicName) || 'proyecto',
-          ownerAlias: session.ownerAlias || '',
-          isSearchable: true,
-          mode,
-          width: updatedProject.width,
-          height: updatedProject.height,
-          fps: updatedProject.fps,
-          frameCount: updatedProject.frames.length,
-          layerCount: updatedProject.layers.length,
-          saltBase64: cryptoPayload.saltBase64,
-          ivBase64: cryptoPayload.ivBase64,
-          chunkCount: chunks.length,
-          searchTokens: buildSearchTokens(session.publicName, session.ownerAlias),
-          updatedAt: serverTimestamp(),
-        });
+      await withTimeout(
+        (async () => {
+          const vaultRef = doc(db, FIRESTORE_COLLECTION, session.vaultId);
+          const snap = await getDoc(vaultRef);
+          if (snap.exists() && snap.data()?.ownerUid === currentUser.uid) {
+            const prevChunkCount = Number(snap.data()?.chunkCount) || 1;
+            const chunks = splitCiphertextIntoChunks(cryptoPayload.ciphertextBase64);
+            await updateDoc(vaultRef, {
+              publicName: session.publicName,
+              publicNameNormalized: normalizeVaultSearchText(session.publicName) || 'proyecto',
+              ownerAlias: session.ownerAlias || '',
+              isSearchable: true,
+              mode,
+              width: clampedWidth,
+              height: clampedHeight,
+              fps: clampedFps,
+              frameCount: clampedFrameCount,
+              layerCount: clampedLayerCount,
+              saltBase64: cryptoPayload.saltBase64,
+              ivBase64: cryptoPayload.ivBase64,
+              chunkCount: chunks.length,
+              searchTokens: buildSearchTokens(session.publicName, session.ownerAlias),
+              updatedAt: serverTimestamp(),
+            });
 
-        await Promise.all(
-          chunks.map(async (chunkData, idx) => {
-            const chunkRef = doc(db, FIRESTORE_COLLECTION, session.vaultId, 'chunks', String(idx));
-            if (idx < prevChunkCount) {
-              await updateDoc(chunkRef, { data: chunkData });
-            } else {
-              await setDoc(chunkRef, {
-                vaultId: session.vaultId,
-                chunkIndex: idx,
-                ownerUid: currentUser.uid,
-                data: chunkData,
-                createdAt: serverTimestamp(),
-              });
-            }
-          })
-        );
-
-        if (prevChunkCount > chunks.length) {
-          const removals: Promise<void>[] = [];
-          for (let i = chunks.length; i < prevChunkCount; i++) {
-            removals.push(
-              deleteDoc(doc(db, FIRESTORE_COLLECTION, session.vaultId, 'chunks', String(i)))
+            await Promise.all(
+              chunks.map(async (chunkData, idx) => {
+                const chunkRef = doc(db, FIRESTORE_COLLECTION, session.vaultId, 'chunks', String(idx));
+                if (idx < prevChunkCount) {
+                  await updateDoc(chunkRef, { data: chunkData });
+                } else {
+                  await setDoc(chunkRef, {
+                    vaultId: session.vaultId,
+                    chunkIndex: idx,
+                    ownerUid: currentUser.uid,
+                    data: chunkData,
+                    createdAt: serverTimestamp(),
+                  });
+                }
+              })
             );
-          }
-          await Promise.all(removals);
-        }
 
-        updatedSummary.source = 'cloud';
-        invalidateCloudVaultDirectoryCache();
-      }
+            if (prevChunkCount > chunks.length) {
+              const removals: Promise<void>[] = [];
+              for (let i = chunks.length; i < prevChunkCount; i++) {
+                removals.push(
+                  deleteDoc(doc(db, FIRESTORE_COLLECTION, session.vaultId, 'chunks', String(i)))
+                );
+              }
+              await Promise.all(removals);
+            }
+
+            syncedToCloud = true;
+            updatedSummary.source = 'cloud';
+          }
+        })(),
+        networkTimeoutMs,
+        'firestore-vault-update'
+      );
     } catch (err) {
-      if (isPermissionDeniedError(err)) {
-        handleFirestoreError(err, OperationType.UPDATE, vaultPath);
-      }
+      console.warn('Firestore vault sync skipped/deferred:', err);
     }
   }
 
+  // 2. Update Express server vault (with bounded timeout; recreate if server restarted cleanly)
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       apiUrl(`/api/private-vaults/${encodeURIComponent(session.vaultId)}`),
       {
         method: 'PUT',
@@ -766,30 +855,67 @@ export async function updatePrivateVaultContent(
         body: JSON.stringify({
           publicName: session.publicName,
           mode,
-          width: updatedProject.width,
-          height: updatedProject.height,
-          fps: updatedProject.fps,
-          frameCount: updatedProject.frames.length,
-          layerCount: updatedProject.layers.length,
+          width: clampedWidth,
+          height: clampedHeight,
+          fps: clampedFps,
+          frameCount: clampedFrameCount,
+          layerCount: clampedLayerCount,
           crypto: cryptoPayload,
         }),
-      }
+      },
+      networkTimeoutMs
     );
     if (res.ok) {
-      const data = await res.json();
-      if (data?.summary?.id && updatedSummary.source !== 'cloud') {
-        updatedSummary = { ...data.summary, source: 'server' };
+      syncedToServer = true;
+      if (!syncedToCloud) {
+        const data = await res.json().catch(() => null);
+        if (data?.summary?.id) {
+          Object.assign(updatedSummary, data.summary, { source: 'server' });
+        } else {
+          updatedSummary.source = 'server';
+        }
+      }
+    } else if (res.status === 404) {
+      const createRes = await fetchWithTimeout(
+        apiUrl('/api/private-vaults'),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: session.vaultId,
+            publicName: session.publicName,
+            ownerAlias: session.ownerAlias,
+            mode,
+            width: clampedWidth,
+            height: clampedHeight,
+            fps: clampedFps,
+            frameCount: clampedFrameCount,
+            layerCount: clampedLayerCount,
+            authSalt: session.authSalt,
+            authProof: session.authProof,
+            crypto: cryptoPayload,
+          }),
+        },
+        networkTimeoutMs
+      );
+      if (createRes.ok) {
+        syncedToServer = true;
+        if (!syncedToCloud) {
+          updatedSummary.source = 'server';
+        }
       }
     }
   } catch {
-    // Offline fallback still saves encrypted record locally
+    // Offline fallback already saved encrypted record locally
   }
 
-  upsertLocalPrivateVault({
+  await upsertLocalPrivateVaultAsync({
     ...updatedSummary,
     crypto: cryptoPayload,
     localAuthHash,
+    pendingCloudSync: !(syncedToCloud || (syncedToServer && !currentUser)),
   });
+  invalidateCloudVaultDirectoryCache();
 
   return updatedSummary;
 }

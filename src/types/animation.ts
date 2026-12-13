@@ -1152,6 +1152,7 @@ export interface PrivateProjectPublicSummary {
 export interface PrivateProjectVaultRecord extends PrivateProjectPublicSummary {
   crypto: PrivateVaultCryptoPayload;
   localAuthHash?: string;
+  pendingCloudSync?: boolean;
 }
 
 export interface UnlockedPrivateSession {

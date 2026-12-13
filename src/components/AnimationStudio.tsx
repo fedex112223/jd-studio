@@ -605,6 +605,7 @@ interface AnimationStudioProps {
   privateVaultInfo?: {
     publicName: string;
     isSaving?: boolean;
+    isExiting?: boolean;
   };
 }
 
@@ -8236,67 +8237,76 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const handleMergeLayerDown = (allFrames: boolean) => {
+    const cur = projectRef.current;
     const res = mergeLayerDownInFrames(
-      project.width,
-      project.height,
-      project.layers,
-      project.frames,
-      activeLayerId,
-      allFrames ? 'all' : currentFrameIndex
+      cur.width,
+      cur.height,
+      cur.layers,
+      cur.frames,
+      activeLayerIdRef.current,
+      allFrames ? 'all' : currentFrameIndexRef.current
     );
     if (!res) {
       showToastMsg('No hay una capa inferior para fusionar');
       return;
     }
-    commitProjectChange({
-      ...projectRef.current,
-      layers: res.nextLayers,
-      frames: res.nextFrames,
-      updatedAt: Date.now(),
-    });
-    setActiveLayerId(res.nextActiveLayerId);
-    showToastMsg(allFrames ? 'Capas fusionadas en todo el proyecto' : 'Capa fusionada abajo');
+    commitProjectChange(
+      {
+        ...cur,
+        layers: res.nextLayers,
+        frames: res.nextFrames,
+        updatedAt: Date.now(),
+      },
+      { activeLayerId: res.nextActiveLayerId }
+    );
+    showToastMsg('Capas fusionadas en una sola capa');
   };
 
   const handleMergeLayerUp = (allFrames: boolean) => {
+    const cur = projectRef.current;
     const res = mergeLayerUpInFrames(
-      project.width,
-      project.height,
-      project.layers,
-      project.frames,
-      activeLayerId,
-      allFrames ? 'all' : currentFrameIndex
+      cur.width,
+      cur.height,
+      cur.layers,
+      cur.frames,
+      activeLayerIdRef.current,
+      allFrames ? 'all' : currentFrameIndexRef.current
     );
     if (!res) {
       showToastMsg('No hay una capa superior para fusionar');
       return;
     }
-    commitProjectChange({
-      ...projectRef.current,
-      layers: res.nextLayers,
-      frames: res.nextFrames,
-      updatedAt: Date.now(),
-    });
-    setActiveLayerId(res.nextActiveLayerId);
-    showToastMsg(allFrames ? 'Capas fusionadas arriba en todo el proyecto' : 'Capa fusionada arriba');
+    commitProjectChange(
+      {
+        ...cur,
+        layers: res.nextLayers,
+        frames: res.nextFrames,
+        updatedAt: Date.now(),
+      },
+      { activeLayerId: res.nextActiveLayerId }
+    );
+    showToastMsg('Capas fusionadas en una sola capa');
   };
 
   const handleFlattenLayers = (allFrames: boolean) => {
+    const cur = projectRef.current;
     const res = flattenVisibleLayersInFrames(
-      project.width,
-      project.height,
-      project.layers,
-      project.frames,
-      allFrames ? 'all' : currentFrameIndex
+      cur.width,
+      cur.height,
+      cur.layers,
+      cur.frames,
+      allFrames ? 'all' : currentFrameIndexRef.current
     );
-    commitProjectChange({
-      ...projectRef.current,
-      layers: res.nextLayers,
-      frames: res.nextFrames,
-      updatedAt: Date.now(),
-    });
-    setActiveLayerId(res.nextActiveLayerId);
-    showToastMsg(allFrames ? 'Capas visibles aplanadas' : 'Fotograma actual aplanado');
+    commitProjectChange(
+      {
+        ...cur,
+        layers: res.nextLayers,
+        frames: res.nextFrames,
+        updatedAt: Date.now(),
+      },
+      { activeLayerId: res.nextActiveLayerId }
+    );
+    showToastMsg('Capas visibles aplanadas en una sola');
   };
 
   const handleTapTempoBpm = () => {
@@ -13791,11 +13801,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         >
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
-              onClick={onGoHome}
-              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 hover:text-white flex items-center justify-center shrink-0 studio-interactive"
-              title="Volver al Inicio (JD studio)"
+              type="button"
+              onClick={() => {
+                if (!privateVaultInfo?.isExiting) {
+                  onGoHome();
+                }
+              }}
+              disabled={Boolean(privateVaultInfo?.isExiting)}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 hover:text-white disabled:opacity-60 flex items-center justify-center shrink-0 studio-interactive"
+              title={
+                privateVaultInfo?.isExiting
+                  ? 'Guardando cambios y volviendo al inicio...'
+                  : 'Volver al Inicio (JD studio)'
+              }
             >
-              <Home className="w-4 h-4 icon-anim-home" />
+              {privateVaultInfo?.isExiting ? (
+                <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+              ) : (
+                <Home className="w-4 h-4 icon-anim-home" />
+              )}
             </button>
             <div className="w-8 h-8 rounded-xl bg-black border border-white/20 overflow-hidden hidden md:flex items-center justify-center shrink-0 studio-logo-badge">
               <img
@@ -13830,7 +13854,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               >
                 <Lock className="w-3 h-3 shrink-0" />
                 <span className="hidden sm:inline max-w-[115px] truncate">
-                  {privateVaultInfo.isSaving ? 'Cifrando...' : 'Remoto Cifrado'}
+                  {privateVaultInfo.isExiting
+                    ? 'Guardando...'
+                    : privateVaultInfo.isSaving
+                    ? 'Cifrando...'
+                    : 'Remoto Cifrado'}
                 </span>
               </span>
             )}
@@ -23403,17 +23431,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <div className="grid grid-cols-4 gap-1">
                 <button
                   type="button"
-                  onClick={() => handleMergeLayerUp(false)}
+                  onClick={() => handleMergeLayerUp(true)}
                   className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
-                  title="Fusionar con capa superior"
+                  title="Fusionar con capa superior en una sola"
                 >
                   <Merge className="w-3 h-3" /> ↑
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleMergeLayerDown(false)}
+                  onClick={() => handleMergeLayerDown(true)}
                   className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
-                  title="Fusionar con capa inferior"
+                  title="Fusionar con capa inferior en una sola"
                 >
                   <Merge className="w-3 h-3 rotate-180" /> ↓
                 </button>

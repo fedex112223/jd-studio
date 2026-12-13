@@ -63,12 +63,15 @@ export default function App() {
   const [unlockedPrivateSession, setUnlockedPrivateSession] =
     useState<UnlockedPrivateSession | null>(null);
   const [privateSaving, setPrivateSaving] = useState<boolean>(false);
+  const [privateClosing, setPrivateClosing] = useState<boolean>(false);
 
   const privateSessionRef = useRef<UnlockedPrivateSession | null>(null);
   privateSessionRef.current = unlockedPrivateSession;
   const activeProjectIdRef = useRef<string | null>(null);
   activeProjectIdRef.current = activeProjectId;
   const privateSaveTimerRef = useRef<number | null>(null);
+  const privateSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const closingPrivateRef = useRef<boolean>(false);
   const deviceHydratedRef = useRef<boolean>(false);
 
   // Hydrate projects & folders from real device storage (Capacitor Filesystem or persistent IndexedDB)
@@ -184,9 +187,24 @@ export default function App() {
     }
   };
 
+  const enqueuePrivateVaultSave = (
+    sessionSnapshot: UnlockedPrivateSession,
+    networkTimeoutMs: number = 4500
+  ): Promise<void> => {
+    const run = privateSaveQueueRef.current
+      .catch(() => {})
+      .then(async () => {
+        await updatePrivateVaultContent(sessionSnapshot, sessionSnapshot.project, {
+          networkTimeoutMs,
+        });
+      });
+    privateSaveQueueRef.current = run.catch(() => {});
+    return run;
+  };
+
   const handleUpdatePrivateProject = (updated: Project) => {
     const currentSession = privateSessionRef.current;
-    if (!currentSession) return;
+    if (!currentSession || closingPrivateRef.current) return;
     const nextSession: UnlockedPrivateSession = {
       ...currentSession,
       project: updated,
@@ -201,35 +219,51 @@ export default function App() {
     privateSaveTimerRef.current = window.setTimeout(async () => {
       privateSaveTimerRef.current = null;
       const latest = privateSessionRef.current;
-      if (!latest) return;
+      if (!latest || closingPrivateRef.current) {
+        setPrivateSaving(false);
+        return;
+      }
       try {
-        await updatePrivateVaultContent(latest, latest.project);
+        await enqueuePrivateVaultSave(latest, 4500);
       } catch {
         // Keep in-memory state cleanly
       } finally {
-        setPrivateSaving(false);
+        if (!closingPrivateRef.current) {
+          setPrivateSaving(false);
+        }
       }
     }, 450);
   };
 
   const handleClosePrivateSession = async () => {
+    if (closingPrivateRef.current) return;
+    closingPrivateRef.current = true;
+    setPrivateClosing(true);
+
     if (privateSaveTimerRef.current) {
       window.clearTimeout(privateSaveTimerRef.current);
       privateSaveTimerRef.current = null;
     }
+
     const latest = privateSessionRef.current;
-    if (latest) {
-      setPrivateSaving(true);
-      try {
-        await updatePrivateVaultContent(latest, latest.project);
-      } catch {
-        // Ignore network error; local encrypted copy still saved
-      } finally {
-        setPrivateSaving(false);
+    try {
+      if (latest) {
+        setPrivateSaving(true);
+        const saveTask = enqueuePrivateVaultSave(latest, 3500);
+        await Promise.race([
+          saveTask,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 4200)),
+        ]);
       }
+    } catch {
+      // Ignore network error; local encrypted copy still saved
+    } finally {
+      privateSessionRef.current = null;
+      setUnlockedPrivateSession(null);
+      setPrivateSaving(false);
+      setPrivateClosing(false);
+      closingPrivateRef.current = false;
     }
-    privateSessionRef.current = null;
-    setUnlockedPrivateSession(null);
   };
 
   const handleDeleteProject = (projectId: string) => {
@@ -340,6 +374,7 @@ export default function App() {
           privateVaultInfo={{
             publicName: unlockedPrivateSession.publicName,
             isSaving: privateSaving,
+            isExiting: privateClosing,
           }}
         />
         <OfflineIndicator />
@@ -379,6 +414,8 @@ export default function App() {
         onDeleteFolder={handleDeleteFolder}
         onMoveProjectToFolder={handleMoveProjectToFolder}
         onOpenPrivateSession={(session) => {
+          closingPrivateRef.current = false;
+          setPrivateClosing(false);
           setActiveProjectId(null);
           setUnlockedPrivateSession(session);
         }}
