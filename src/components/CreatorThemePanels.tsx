@@ -45,6 +45,7 @@ import {
   ThemeTokenRecord,
   updateCreatorThemeToken,
 } from '../utils/themeTokens';
+import { CustomThemeImageControl } from './CustomThemeImageControl';
 
 function formatCreatorTokenError(err: unknown, fallback: string): { text: string; permissionDenied: boolean } {
   const raw = err instanceof Error ? err.message : String(err || '');
@@ -267,6 +268,7 @@ export const CreatorThemePanels: React.FC = () => {
 
   // Target token selector when assigning from Panel 2
   const [assignTargetTokenId, setAssignTargetTokenId] = useState<string>('__new__');
+  const [themeFilter, setThemeFilter] = useState<'all' | 'new' | 'custom'>('all');
 
   // Auto-open left-side creator panels whenever jonascapo283@gmail.com connects
   useEffect(() => {
@@ -308,6 +310,12 @@ export const CreatorThemePanels: React.FC = () => {
   }, [authReady, isCreator, user]);
 
   const activeCount = useMemo(() => tokens.filter((t) => t.active).length, [tokens]);
+
+  const filteredCatalog = useMemo(() => {
+    if (themeFilter === 'new') return CREATOR_TOP_THEMES.filter((t) => t.isNew);
+    if (themeFilter === 'custom') return CREATOR_TOP_THEMES.filter((t) => t.id === 'custom-image');
+    return CREATOR_TOP_THEMES;
+  }, [themeFilter]);
 
   const tokenCountByTheme = useMemo(() => {
     const map: Record<string, { total: number; active: number }> = {};
@@ -646,7 +654,7 @@ export const CreatorThemePanels: React.FC = () => {
               </div>
             ) : tokens.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/15 p-3 text-center text-[11px] text-neutral-400">
-                Aún no hay tokens creados. Añade uno arriba o elige uno de los 10 temas de abajo para crear su token.
+                Aún no hay tokens creados. Añade uno arriba o elige uno de los {CREATOR_TOP_THEMES.length} temas de abajo para crear su token.
               </div>
             ) : (
               <div className="space-y-2">
@@ -665,17 +673,17 @@ export const CreatorThemePanels: React.FC = () => {
           </div>
         </section>
 
-        {/* PANEL 2: 10 New Top Video Game & Series Themes */}
+        {/* PANEL 2: All Unlockable Themes & Custom Background */}
         <section className="frosted-matte border border-white/15 rounded-2xl flex flex-col min-h-0 flex-1 shadow-2xl overflow-hidden">
           <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-4 h-4 text-sky-300 shrink-0" />
               <div className="min-w-0">
                 <h2 className="text-xs font-bold text-white truncate">
-                  Panel 2 · 10 Temas Top (Juegos y Series)
+                  Panel 2 · Temas Top y Fondo ({CREATOR_TOP_THEMES.length})
                 </h2>
                 <p className="text-[10px] text-neutral-300/80 truncate">
-                  Pruébalos en vivo y añádelos a tokens
+                  Sorpresas ocultas hasta reclamar token · Pruébalos en vivo
                 </p>
               </div>
             </div>
@@ -690,6 +698,28 @@ export const CreatorThemePanels: React.FC = () => {
                 <span>Restaurar</span>
               </button>
             )}
+          </div>
+
+          {/* Filter pills for All / New / Custom Image */}
+          <div className="px-3 pt-2 flex items-center gap-1.5 shrink-0">
+            {[
+              { id: 'all' as const, label: `Todos (${CREATOR_TOP_THEMES.length})` },
+              { id: 'new' as const, label: `Nuevos (${CREATOR_TOP_THEMES.filter((t) => t.isNew).length})` },
+              { id: 'custom' as const, label: 'Imagen Fondo' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setThemeFilter(tab.id)}
+                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                  themeFilter === tab.id
+                    ? 'bg-sky-400/20 border-sky-400/60 text-sky-200'
+                    : 'bg-black/30 border-white/10 text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           {/* Target selector for "Añadir a Token" */}
@@ -711,7 +741,11 @@ export const CreatorThemePanels: React.FC = () => {
           </div>
 
           <div className="p-3 space-y-2 touch-scroll-y flex-1 min-h-0">
-            {CREATOR_TOP_THEMES.map((theme, idx) => {
+            {glassMode === 'custom-image' && (
+              <CustomThemeImageControl compact />
+            )}
+
+            {filteredCatalog.map((theme, idx) => {
               const isTesting = glassMode === theme.id;
               const stats = tokenCountByTheme[theme.id];
               const previewStyle = getGlassModePreviewStyle(
@@ -744,6 +778,11 @@ export const CreatorThemePanels: React.FC = () => {
                         <span className="text-xs font-bold text-white truncate">
                           {theme.label}
                         </span>
+                        {theme.isNew && (
+                          <span className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-400/50 text-[9px] font-bold text-sky-200 shrink-0">
+                            NUEVO
+                          </span>
+                        )}
                         {theme.category.includes('Videojuego') ? (
                           <Gamepad2 className="w-3 h-3 text-amber-300 shrink-0" />
                         ) : (

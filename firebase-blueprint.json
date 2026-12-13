@@ -213,9 +213,20 @@
             "elden-erdtree",
             "arcane-hextech",
             "kimetsu-sun",
-            "persona-phantom"
+            "persona-phantom",
+            "custom-image",
+            "dragonball-saiyan",
+            "hollow-hallownest",
+            "minecraft-nether",
+            "aot-scouts",
+            "spiderverse-glitch",
+            "naruto-sage",
+            "witcher-wolf",
+            "godofwar-ragnarok",
+            "gotham-knight",
+            "chainsaw-devil"
           ],
-          "description": "Unlockable top game/series UI theme ID granted when claiming this token."
+          "description": "Unlockable theme ID granted when claiming this token."
         },
         "active": {
           "type": "boolean",
@@ -285,9 +296,20 @@
             "elden-erdtree",
             "arcane-hextech",
             "kimetsu-sun",
-            "persona-phantom"
+            "persona-phantom",
+            "custom-image",
+            "dragonball-saiyan",
+            "hollow-hallownest",
+            "minecraft-nether",
+            "aot-scouts",
+            "spiderverse-glitch",
+            "naruto-sage",
+            "witcher-wolf",
+            "godofwar-ragnarok",
+            "gotham-knight",
+            "chainsaw-devil"
           ],
-          "description": "Unlockable top game/series UI theme ID."
+          "description": "Unlockable UI theme ID."
         },
         "active": {
           "type": "boolean",
@@ -330,7 +352,18 @@
             "elden-erdtree",
             "arcane-hextech",
             "kimetsu-sun",
-            "persona-phantom"
+            "persona-phantom",
+            "custom-image",
+            "dragonball-saiyan",
+            "hollow-hallownest",
+            "minecraft-nether",
+            "aot-scouts",
+            "spiderverse-glitch",
+            "naruto-sage",
+            "witcher-wolf",
+            "godofwar-ragnarok",
+            "gotham-knight",
+            "chainsaw-devil"
           ],
           "description": "Unlocked theme ID matching path parameter."
         },

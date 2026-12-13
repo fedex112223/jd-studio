@@ -52,7 +52,7 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
               Reclamar Token de Tema
             </h4>
             <p className="text-[10px] text-neutral-300/80 truncate">
-              Canjea un código oficial del creador para ganar temas exclusivos
+              Canjea un código del creador para descubrir un tema sorpresa exclusivo
             </p>
           </div>
         </div>
@@ -66,7 +66,7 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
             type="text"
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-            placeholder="Ej. HYRULE2026"
+            placeholder="Ej. CODIGO-SORPRESA"
             maxLength={40}
             className="w-full bg-neutral-950 border border-neutral-700 focus:border-amber-400 rounded-xl pl-8 pr-3 py-2 text-xs font-mono font-bold tracking-wider text-white placeholder:text-neutral-500 outline-none"
           />

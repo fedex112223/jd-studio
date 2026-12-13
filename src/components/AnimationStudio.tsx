@@ -507,6 +507,7 @@ import {
 } from '../utils/uiGlassTheme';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 import { SeasonalThemeOverlay } from './SeasonalThemeOverlay';
+import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
 import { detectSmartShape } from '../utils/smartShapeDetector';
 import {
   applyCelHighlightBandToLayer,
@@ -14215,6 +14216,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             backgroundSize: '20px 20px',
           }}
         />
+        <CustomThemeBackgroundLayer glassMode={glassMode} inStudio />
         <SeasonalThemeOverlay glassMode={glassMode} inStudio />
 
         {/* PROCREATE-STYLE COLLAPSIBLE LEFT VERTICAL SIZE & OPACITY SLIDER BAR IN DRAWING MODE */}

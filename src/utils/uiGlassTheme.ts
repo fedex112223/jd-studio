@@ -10,7 +10,18 @@ export type UnlockableThemeId =
   | 'elden-erdtree'
   | 'arcane-hextech'
   | 'kimetsu-sun'
-  | 'persona-phantom';
+  | 'persona-phantom'
+  | 'custom-image'
+  | 'dragonball-saiyan'
+  | 'hollow-hallownest'
+  | 'minecraft-nether'
+  | 'aot-scouts'
+  | 'spiderverse-glitch'
+  | 'naruto-sage'
+  | 'witcher-wolf'
+  | 'godofwar-ragnarok'
+  | 'gotham-knight'
+  | 'chainsaw-devil';
 
 export type UiGlassMode =
   | 'matte'
@@ -28,12 +39,30 @@ export type UiGlassMode =
 export const UI_GLASS_STORAGE_KEY = 'jdstudio_ui_glass_mode_v1';
 export const UI_GLASS_COLOR_STORAGE_KEY = 'jdstudio_ui_glass_color_v1';
 export const UI_GLASS_BLUR_STORAGE_KEY = 'jdstudio_ui_glass_blur_v1';
+export const CUSTOM_THEME_BG_STORAGE_KEY = 'jdstudio_custom_theme_bg_v1';
 export const DEFAULT_UI_GLASS_COLOR = '#18181c';
 export const DEFAULT_UI_GLASS_BLUR = 24;
 
 const GLASS_CHANGE_EVENT = 'jdstudio-glass-change';
 const GLASS_COLOR_CHANGE_EVENT = 'jdstudio-glass-color-change';
 const GLASS_BLUR_CHANGE_EVENT = 'jdstudio-glass-blur-change';
+const CUSTOM_THEME_BG_CHANGE_EVENT = 'jdstudio-custom-theme-bg-change';
+
+export interface CustomThemeBackgroundConfig {
+  dataUrl: string;
+  opacity: number;
+  blurPx: number;
+  dim: number;
+  fit: 'cover' | 'contain';
+}
+
+export const DEFAULT_CUSTOM_THEME_BG: CustomThemeBackgroundConfig = {
+  dataUrl: '',
+  opacity: 0.72,
+  blurPx: 4,
+  dim: 0.45,
+  fit: 'cover',
+};
 
 export const UNLOCKABLE_THEME_IDS: readonly UnlockableThemeId[] = [
   'zelda-hyrule',
@@ -46,6 +75,17 @@ export const UNLOCKABLE_THEME_IDS: readonly UnlockableThemeId[] = [
   'arcane-hextech',
   'kimetsu-sun',
   'persona-phantom',
+  'custom-image',
+  'dragonball-saiyan',
+  'hollow-hallownest',
+  'minecraft-nether',
+  'aot-scouts',
+  'spiderverse-glitch',
+  'naruto-sage',
+  'witcher-wolf',
+  'godofwar-ragnarok',
+  'gotham-knight',
+  'chainsaw-devil',
 ];
 
 const VALID_MODES: readonly UiGlassMode[] = [
@@ -93,16 +133,17 @@ export interface UiGlassModeMeta {
   description: string;
   unlockable?: boolean;
   franchise?: string;
-  category?: 'Videojuego' | 'Serie' | 'Videojuego / Serie';
+  category?: 'Videojuego' | 'Serie' | 'Videojuego / Serie' | 'Personalizado';
   accentHex?: string;
   secondaryHex?: string;
+  isNew?: boolean;
 }
 
 export interface CreatorTopThemeMeta extends UiGlassModeMeta {
   id: UnlockableThemeId;
   unlockable: true;
   franchise: string;
-  category: 'Videojuego' | 'Serie' | 'Videojuego / Serie';
+  category: 'Videojuego' | 'Serie' | 'Videojuego / Serie' | 'Personalizado';
   accentHex: string;
   secondaryHex: string;
   suggestedCode: string;
@@ -241,11 +282,154 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     shortLabel: 'Phantom 5',
     franchise: 'Persona 5',
     category: 'Videojuego',
-    description: 'Contraste audaz Phantom Thieves en escarlata intenso, negro carbón y filos blanco puro',
+    description: 'Contraste audaz Phantom Thieves en escarlata intenso, negro carbón y destellos estelares',
     unlockable: true,
     accentHex: '#dc2626',
     secondaryHex: '#f8fafc',
     suggestedCode: 'PHANTOM_HEART',
+  },
+  {
+    id: 'custom-image',
+    label: 'Fondo Personalizado',
+    shortLabel: 'Tu Imagen',
+    franchise: 'Imagen Propia',
+    category: 'Personalizado',
+    description: 'Carga cualquier imagen o ilustración propia como fondo cristalino vivo de toda tu interfaz',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#c084fc',
+    suggestedCode: 'MI_FONDO_PRO',
+    isNew: true,
+  },
+  {
+    id: 'dragonball-saiyan',
+    label: 'Aura Saiyajin Ultra',
+    shortLabel: 'Saiyajin',
+    franchise: 'Dragon Ball Super',
+    category: 'Serie',
+    description: 'Ki divino azul eléctrico, resplandor dorado Super Saiyajin y chispas de energía ascendente',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#facc15',
+    suggestedCode: 'ULTRA_KI',
+    isNew: true,
+  },
+  {
+    id: 'hollow-hallownest',
+    label: 'Alma de Hallownest',
+    shortLabel: 'Hallownest',
+    franchise: 'Hollow Knight',
+    category: 'Videojuego',
+    description: 'Azul abisal de Bocasucia con luz marfil de Alma pura y motas flotantes luminosas',
+    unlockable: true,
+    accentHex: '#e2e8f0',
+    secondaryHex: '#38bdf8',
+    suggestedCode: 'ALMA_VACIO',
+    isNew: true,
+  },
+  {
+    id: 'minecraft-nether',
+    label: 'Portal Amatista & Nether',
+    shortLabel: 'Nether',
+    franchise: 'Minecraft',
+    category: 'Videojuego',
+    description: 'Obsidiana profunda con cristales amatista brillantes y partículas del portal dimensional',
+    unlockable: true,
+    accentHex: '#d946ef',
+    secondaryHex: '#fb923c',
+    suggestedCode: 'PORTAL_NETHER',
+    isNew: true,
+  },
+  {
+    id: 'aot-scouts',
+    label: 'Alas de la Libertad',
+    shortLabel: 'Legión',
+    franchise: 'Attack on Titan',
+    category: 'Serie',
+    description: 'Verde esmeralda del Cuerpo de Exploración, acero de cuchillas y humo de bengalas doradas',
+    unlockable: true,
+    accentHex: '#22c55e',
+    secondaryHex: '#d4a373',
+    suggestedCode: 'SHINZOU_SASAGEYO',
+    isNew: true,
+  },
+  {
+    id: 'spiderverse-glitch',
+    label: 'Spider-Verse Halftone',
+    shortLabel: 'Spider 2099',
+    franchise: 'Spider-Verse',
+    category: 'Serie',
+    description: 'Arte cómic pop con trama halftone, aberración cromática magenta-cian y neón urbano',
+    unlockable: true,
+    accentHex: '#f43f5e',
+    secondaryHex: '#22d3ee',
+    suggestedCode: 'MULTIVERSO_99',
+    isNew: true,
+  },
+  {
+    id: 'naruto-sage',
+    label: 'Chakra & Nubes Carmesí',
+    shortLabel: 'Shinobi',
+    franchise: 'Naruto Shippuden',
+    category: 'Serie',
+    description: 'Noche shinobi con nubes escarlata flotantes, sellos dorados y energía naranja Kurama',
+    unlockable: true,
+    accentHex: '#f97316',
+    secondaryHex: '#ef4444',
+    suggestedCode: 'CHAKRA_SABIO',
+    isNew: true,
+  },
+  {
+    id: 'witcher-wolf',
+    label: 'Senda del Lobo Blanco',
+    shortLabel: 'Witcher',
+    franchise: 'The Witcher 3',
+    category: 'Videojuego',
+    description: 'Acero de Kaer Morhen, obsidiana fría y runas de señal Igni con brasas incandescentes',
+    unlockable: true,
+    accentHex: '#f59e0b',
+    secondaryHex: '#94a3b8',
+    suggestedCode: 'LOBO_IGNI',
+    isNew: true,
+  },
+  {
+    id: 'godofwar-ragnarok',
+    label: 'Fimbulwinter & Caos',
+    shortLabel: 'Ragnarök',
+    franchise: 'God of War Ragnarök',
+    category: 'Videojuego',
+    description: 'Escarcha azul glaciar del Hacha Leviatán en contraste con fuego rúnico de las Espadas',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#f97316',
+    suggestedCode: 'LEVIATAN_CAOS',
+    isNew: true,
+  },
+  {
+    id: 'gotham-knight',
+    label: 'Noche de Gotham',
+    shortLabel: 'Gotham',
+    franchise: 'Batman',
+    category: 'Videojuego / Serie',
+    description: 'Grafito blindado bajo lluvia nocturna con haz de luz ámbar dorado de la Batiseñal',
+    unlockable: true,
+    accentHex: '#eab308',
+    secondaryHex: '#64748b',
+    suggestedCode: 'GOTHAM_NOCHE',
+    isNew: true,
+  },
+  {
+    id: 'chainsaw-devil',
+    label: 'Pacto Carmesí',
+    shortLabel: 'Pochita',
+    franchise: 'Chainsaw Man',
+    category: 'Serie',
+    description: 'Rojo escarlata intenso, naranja industrial eléctrico y chispas metálicas a toda potencia',
+    unlockable: true,
+    accentHex: '#fb923c',
+    secondaryHex: '#ef4444',
+    suggestedCode: 'SIERRA_DEVIL',
+    isNew: true,
   },
 ];
 
@@ -376,6 +560,50 @@ const KIMETSU_PREVIEW_SVG = encodeURIComponent(
 
 const PERSONA_PREVIEW_SVG = encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="0,0 56,0 38,64 0,64" fill="#dc2626" fill-opacity="0.88"/><polygon points="48,8 84,22 72,54 36,42" fill="#09090b" stroke="#ffffff" stroke-width="1.8"/><polygon points="64,18 68,26 76,26 70,31 72,39 64,34 56,39 58,31 52,26 60,26" fill="#ffffff" fill-opacity="0.9"/></svg>`
+);
+
+const CUSTOM_IMAGE_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="10" y="10" width="76" height="44" rx="8" fill="none" stroke="#bae6fd" stroke-opacity="0.85" stroke-width="1.6" stroke-dasharray="4 2"/><circle cx="30" cy="24" r="5" fill="#fde047" fill-opacity="0.85"/><path d="M16 48 L36 30 L52 42 L66 28 L80 48 Z" fill="#38bdf8" fill-opacity="0.55"/></svg>`
+);
+
+const DRAGONBALL_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="18" fill="#38bdf8" fill-opacity="0.32" stroke="#facc15" stroke-width="1.5"/><path d="M32 54 Q48 10 64 54" fill="none" stroke="#bae6fd" stroke-width="2.2"/><circle cx="24" cy="20" r="2.2" fill="#fde047"/><circle cx="72" cy="18" r="2" fill="#7dd3fc"/></svg>`
+);
+
+const HOLLOW_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><ellipse cx="48" cy="32" rx="14" ry="17" fill="#f8fafc" fill-opacity="0.85"/><ellipse cx="42" cy="33" rx="3.4" ry="4.8" fill="#090d1a"/><ellipse cx="54" cy="33" rx="3.4" ry="4.8" fill="#090d1a"/><circle cx="20" cy="18" r="2.4" fill="#bae6fd" fill-opacity="0.75"/><circle cx="76" cy="46" r="2" fill="#e0f2fe" fill-opacity="0.75"/></svg>`
+);
+
+const NETHER_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="26" y="10" width="44" height="44" rx="3" fill="#a21caf" fill-opacity="0.45" stroke="#e879f9" stroke-width="3"/><path d="M34 18 Q48 32 38 46 M58 18 Q44 32 56 46" fill="none" stroke="#f0abfc" stroke-width="2"/><rect x="12" y="20" width="6" height="6" fill="#fb923c" fill-opacity="0.85"/></svg>`
+);
+
+const AOT_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M48 16 Q32 22 24 44 Q38 38 48 48 Q58 38 72 44 Q64 22 48 16 Z" fill="#f8fafc" fill-opacity="0.82"/><path d="M48 22 Q36 27 31 40 Q41 36 48 43 Z" fill="#2563eb" fill-opacity="0.78"/></svg>`
+);
+
+const SPIDERVERSE_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="22" cy="18" r="2.2" fill="#22d3ee"/><circle cx="34" cy="18" r="2.2" fill="#f43f5e"/><circle cx="28" cy="28" r="2.2" fill="#facc15"/><path d="M48 14 L62 32 L48 50 L34 32 Z" fill="none" stroke="#22d3ee" stroke-width="2" transform="translate(-2,-1)"/><path d="M48 14 L62 32 L48 50 L34 32 Z" fill="none" stroke="#f43f5e" stroke-width="2" transform="translate(2,1)"/></svg>`
+);
+
+const NARUTO_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M22 40 C22 30 34 26 42 32 C46 22 64 22 66 34 C74 34 78 44 68 48 L28 48 C22 48 20 44 22 40 Z" fill="#dc2626" fill-opacity="0.78" stroke="#fca5a5" stroke-width="1.4"/><circle cx="48" cy="16" r="5" fill="none" stroke="#f97316" stroke-width="1.8"/></svg>`
+);
+
+const WITCHER_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,12 64,46 32,46" fill="none" stroke="#f59e0b" stroke-width="2.2"/><path d="M16 16 L80 48 M18 50 L78 14" stroke="#94a3b8" stroke-opacity="0.55" stroke-width="1.4"/><circle cx="72" cy="18" r="2" fill="#fb923c"/></svg>`
+);
+
+const GOW_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M36 52 A20 20 0 1 1 60 52" fill="none" stroke="#f97316" stroke-width="3.2" stroke-linecap="round"/><path d="M22 14 L42 34 M74 14 L54 34" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round"/></svg>`
+);
+
+const GOTHAM_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><ellipse cx="48" cy="30" rx="22" ry="15" fill="#eab308" fill-opacity="0.28" stroke="#facc15" stroke-width="1.4"/><path d="M30 30 Q40 22 48 28 Q56 22 66 30 Q56 34 48 39 Q40 34 30 30 Z" fill="#09090b"/><path d="M16 10 L12 22 M78 14 L74 26" stroke="#94a3b8" stroke-opacity="0.55" stroke-width="1.2"/></svg>`
+);
+
+const CHAINSAW_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M16 44 L78 20 L84 28 L22 52 Z" fill="#fb923c" fill-opacity="0.82" stroke="#f8fafc" stroke-width="1.2"/><circle cx="72" cy="16" r="2.2" fill="#ef4444"/><circle cx="24" cy="18" r="2" fill="#fbbf24"/></svg>`
 );
 
 function normalizeHex(hex: unknown): string {
@@ -616,6 +844,105 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
       chipBg: 'rgba(72, 14, 20, 0.86)',
       activeBg: 'rgba(220, 38, 38, 0.95)',
       border: 'rgba(248, 250, 252, 0.78)',
+    };
+  }
+  if (mode === 'custom-image') {
+    return {
+      bg: 'rgba(14, 18, 28, 0.62)',
+      subtleBg: 'rgba(10, 14, 22, 0.54)',
+      chipBg: 'rgba(28, 38, 58, 0.68)',
+      activeBg: 'rgba(56, 189, 248, 0.88)',
+      border: 'rgba(186, 230, 253, 0.48)',
+    };
+  }
+  if (mode === 'dragonball-saiyan') {
+    return {
+      bg: 'rgba(10, 24, 54, 0.84)',
+      subtleBg: 'rgba(8, 16, 38, 0.78)',
+      chipBg: 'rgba(18, 44, 92, 0.82)',
+      activeBg: 'rgba(56, 189, 248, 0.92)',
+      border: 'rgba(250, 204, 21, 0.65)',
+    };
+  }
+  if (mode === 'hollow-hallownest') {
+    return {
+      bg: 'rgba(12, 18, 34, 0.86)',
+      subtleBg: 'rgba(8, 12, 24, 0.8)',
+      chipBg: 'rgba(24, 34, 62, 0.84)',
+      activeBg: 'rgba(226, 232, 240, 0.9)',
+      border: 'rgba(186, 230, 253, 0.54)',
+    };
+  }
+  if (mode === 'minecraft-nether') {
+    return {
+      bg: 'rgba(28, 10, 38, 0.86)',
+      subtleBg: 'rgba(16, 6, 24, 0.8)',
+      chipBg: 'rgba(54, 18, 72, 0.84)',
+      activeBg: 'rgba(217, 70, 239, 0.9)',
+      border: 'rgba(232, 121, 249, 0.62)',
+    };
+  }
+  if (mode === 'aot-scouts') {
+    return {
+      bg: 'rgba(16, 34, 24, 0.86)',
+      subtleBg: 'rgba(12, 22, 16, 0.8)',
+      chipBg: 'rgba(28, 58, 40, 0.82)',
+      activeBg: 'rgba(34, 197, 94, 0.88)',
+      border: 'rgba(212, 163, 115, 0.62)',
+    };
+  }
+  if (mode === 'spiderverse-glitch') {
+    return {
+      bg: 'rgba(16, 12, 34, 0.84)',
+      subtleBg: 'rgba(10, 8, 22, 0.8)',
+      chipBg: 'rgba(36, 18, 56, 0.84)',
+      activeBg: 'rgba(244, 63, 94, 0.92)',
+      border: 'rgba(34, 211, 238, 0.66)',
+    };
+  }
+  if (mode === 'naruto-sage') {
+    return {
+      bg: 'rgba(24, 12, 12, 0.86)',
+      subtleBg: 'rgba(14, 8, 10, 0.82)',
+      chipBg: 'rgba(48, 20, 18, 0.84)',
+      activeBg: 'rgba(249, 115, 22, 0.92)',
+      border: 'rgba(249, 115, 22, 0.64)',
+    };
+  }
+  if (mode === 'witcher-wolf') {
+    return {
+      bg: 'rgba(20, 22, 28, 0.86)',
+      subtleBg: 'rgba(12, 14, 18, 0.82)',
+      chipBg: 'rgba(38, 42, 52, 0.84)',
+      activeBg: 'rgba(245, 158, 11, 0.92)',
+      border: 'rgba(245, 158, 11, 0.56)',
+    };
+  }
+  if (mode === 'godofwar-ragnarok') {
+    return {
+      bg: 'rgba(14, 24, 38, 0.86)',
+      subtleBg: 'rgba(12, 16, 26, 0.8)',
+      chipBg: 'rgba(24, 44, 66, 0.84)',
+      activeBg: 'rgba(56, 189, 248, 0.9)',
+      border: 'rgba(249, 115, 22, 0.6)',
+    };
+  }
+  if (mode === 'gotham-knight') {
+    return {
+      bg: 'rgba(14, 15, 20, 0.88)',
+      subtleBg: 'rgba(9, 10, 14, 0.84)',
+      chipBg: 'rgba(28, 30, 38, 0.86)',
+      activeBg: 'rgba(234, 179, 8, 0.92)',
+      border: 'rgba(234, 179, 8, 0.56)',
+    };
+  }
+  if (mode === 'chainsaw-devil') {
+    return {
+      bg: 'rgba(34, 10, 10, 0.88)',
+      subtleBg: 'rgba(18, 6, 8, 0.84)',
+      chipBg: 'rgba(62, 18, 16, 0.84)',
+      activeBg: 'rgba(251, 146, 60, 0.92)',
+      border: 'rgba(251, 146, 60, 0.68)',
     };
   }
   if (mode === 'frosted') {
@@ -898,6 +1225,128 @@ export function getGlassModePreviewStyle(
       backdropFilter: blurFilters.main,
     };
   }
+  if (mode === 'custom-image') {
+    const custom = getStoredCustomThemeBackground();
+    if (custom.dataUrl) {
+      return {
+        backgroundColor: '#0e1320',
+        backgroundImage: `linear-gradient(135deg, rgba(14,19,32,0.28), rgba(14,19,32,0.45)), url("${custom.dataUrl}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        boxShadow: '0 0 15px rgba(56, 189, 248, 0.36), inset 0 1px 1px rgba(255, 255, 255, 0.45)',
+        borderColor: 'rgba(186, 230, 253, 0.72)',
+        backdropFilter: blurFilters.main,
+      };
+    }
+    return {
+      backgroundColor: '#0e1320',
+      backgroundImage: `url("data:image/svg+xml,${CUSTOM_IMAGE_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.28) 0%, rgba(15,23,42,0.92) 55%, rgba(192,132,252,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(56, 189, 248, 0.32), inset 0 1px 1px rgba(255, 255, 255, 0.4)',
+      borderColor: 'rgba(186, 230, 253, 0.68)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'dragonball-saiyan') {
+    return {
+      backgroundColor: '#0a1836',
+      backgroundImage: `url("data:image/svg+xml,${DRAGONBALL_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.34) 0%, rgba(10,24,54,0.92) 55%, rgba(250,204,21,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(56, 189, 248, 0.42), inset 0 1px 1px rgba(254, 240, 138, 0.5)',
+      borderColor: 'rgba(250, 204, 21, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'hollow-hallownest') {
+    return {
+      backgroundColor: '#0c1222',
+      backgroundImage: `url("data:image/svg+xml,${HOLLOW_PREVIEW_SVG}"), radial-gradient(circle at 50% 45%, rgba(186,230,253,0.26), rgba(8,12,24,0.96) 72%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(186, 230, 253, 0.32), inset 0 1px 1px rgba(248, 250, 252, 0.45)',
+      borderColor: 'rgba(226, 232, 240, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'minecraft-nether') {
+    return {
+      backgroundColor: '#1c0a26',
+      backgroundImage: `url("data:image/svg+xml,${NETHER_PREVIEW_SVG}"), linear-gradient(135deg, rgba(217,70,239,0.32) 0%, rgba(16,6,24,0.95) 58%, rgba(251,146,60,0.24) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(217, 70, 239, 0.42), inset 0 1px 1px rgba(240, 171, 252, 0.48)',
+      borderColor: 'rgba(232, 121, 249, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'aot-scouts') {
+    return {
+      backgroundColor: '#102218',
+      backgroundImage: `url("data:image/svg+xml,${AOT_PREVIEW_SVG}"), linear-gradient(135deg, rgba(34,197,94,0.28) 0%, rgba(16,34,24,0.94) 58%, rgba(212,163,115,0.26) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(34, 197, 94, 0.34), inset 0 1px 1px rgba(248, 250, 252, 0.42)',
+      borderColor: 'rgba(212, 163, 115, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'spiderverse-glitch') {
+    return {
+      backgroundColor: '#100c22',
+      backgroundImage: `url("data:image/svg+xml,${SPIDERVERSE_PREVIEW_SVG}"), linear-gradient(135deg, rgba(244,63,94,0.34) 0%, rgba(16,12,34,0.94) 55%, rgba(34,211,238,0.34) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(244, 63, 94, 0.38), inset 0 1px 1px rgba(34, 211, 238, 0.5)',
+      borderColor: 'rgba(34, 211, 238, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'naruto-sage') {
+    return {
+      backgroundColor: '#180c0c',
+      backgroundImage: `url("data:image/svg+xml,${NARUTO_PREVIEW_SVG}"), linear-gradient(135deg, rgba(249,115,22,0.32) 0%, rgba(20,10,10,0.95) 55%, rgba(220,38,38,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(249, 115, 22, 0.38), inset 0 1px 1px rgba(254, 215, 170, 0.45)',
+      borderColor: 'rgba(249, 115, 22, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'witcher-wolf') {
+    return {
+      backgroundColor: '#14161c',
+      backgroundImage: `url("data:image/svg+xml,${WITCHER_PREVIEW_SVG}"), linear-gradient(145deg, rgba(148,163,184,0.22) 0%, rgba(14,16,20,0.95) 58%, rgba(245,158,11,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(245, 158, 11, 0.34), inset 0 1px 1px rgba(226, 232, 240, 0.42)',
+      borderColor: 'rgba(245, 158, 11, 0.7)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'godofwar-ragnarok') {
+    return {
+      backgroundColor: '#0e1826',
+      backgroundImage: `url("data:image/svg+xml,${GOW_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.3) 0%, rgba(14,24,38,0.94) 55%, rgba(249,115,22,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(56, 189, 248, 0.35), inset 0 1px 1px rgba(253, 186, 116, 0.45)',
+      borderColor: 'rgba(249, 115, 22, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'gotham-knight') {
+    return {
+      backgroundColor: '#0e0f14',
+      backgroundImage: `url("data:image/svg+xml,${GOTHAM_PREVIEW_SVG}"), linear-gradient(155deg, rgba(100,116,139,0.24) 0%, rgba(9,10,14,0.96) 60%, rgba(234,179,8,0.22) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(234, 179, 8, 0.32), inset 0 1px 1px rgba(254, 240, 138, 0.4)',
+      borderColor: 'rgba(234, 179, 8, 0.68)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'chainsaw-devil') {
+    return {
+      backgroundColor: '#220a0a',
+      backgroundImage: `url("data:image/svg+xml,${CHAINSAW_PREVIEW_SVG}"), linear-gradient(135deg, rgba(251,146,60,0.34) 0%, rgba(22,6,8,0.96) 56%, rgba(220,38,38,0.34) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(251, 146, 60, 0.4), inset 0 1px 1px rgba(254, 215, 170, 0.45)',
+      borderColor: 'rgba(251, 146, 60, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
   if (mode === 'matte') {
     return {
       backgroundColor: tokens ? tokens.bg : 'rgba(28, 28, 32, 0.78)',
@@ -930,6 +1379,153 @@ export function getGlassModePreviewStyle(
   };
 }
 
+export function getStoredCustomThemeBackground(): CustomThemeBackgroundConfig {
+  if (typeof window === 'undefined') return DEFAULT_CUSTOM_THEME_BG;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_THEME_BG_STORAGE_KEY);
+    if (!raw) return DEFAULT_CUSTOM_THEME_BG;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_CUSTOM_THEME_BG;
+    const dataUrl =
+      typeof parsed.dataUrl === 'string' && parsed.dataUrl.startsWith('data:image/')
+        ? parsed.dataUrl
+        : '';
+    const opacity =
+      typeof parsed.opacity === 'number' && Number.isFinite(parsed.opacity)
+        ? Math.max(0.15, Math.min(1, parsed.opacity))
+        : DEFAULT_CUSTOM_THEME_BG.opacity;
+    const blurPx =
+      typeof parsed.blurPx === 'number' && Number.isFinite(parsed.blurPx)
+        ? Math.max(0, Math.min(24, Math.round(parsed.blurPx)))
+        : DEFAULT_CUSTOM_THEME_BG.blurPx;
+    const dim =
+      typeof parsed.dim === 'number' && Number.isFinite(parsed.dim)
+        ? Math.max(0.05, Math.min(0.85, parsed.dim))
+        : DEFAULT_CUSTOM_THEME_BG.dim;
+    const fit = parsed.fit === 'contain' ? 'contain' : 'cover';
+    return { dataUrl, opacity, blurPx, dim, fit };
+  } catch {
+    return DEFAULT_CUSTOM_THEME_BG;
+  }
+}
+
+export function setStoredCustomThemeBackground(
+  patch: Partial<CustomThemeBackgroundConfig>
+): CustomThemeBackgroundConfig {
+  const current = getStoredCustomThemeBackground();
+  const next: CustomThemeBackgroundConfig = {
+    dataUrl:
+      typeof patch.dataUrl === 'string'
+        ? patch.dataUrl.startsWith('data:image/')
+          ? patch.dataUrl
+          : ''
+        : current.dataUrl,
+    opacity:
+      typeof patch.opacity === 'number' && Number.isFinite(patch.opacity)
+        ? Math.max(0.15, Math.min(1, patch.opacity))
+        : current.opacity,
+    blurPx:
+      typeof patch.blurPx === 'number' && Number.isFinite(patch.blurPx)
+        ? Math.max(0, Math.min(24, Math.round(patch.blurPx)))
+        : current.blurPx,
+    dim:
+      typeof patch.dim === 'number' && Number.isFinite(patch.dim)
+        ? Math.max(0.05, Math.min(0.85, patch.dim))
+        : current.dim,
+    fit: patch.fit === 'contain' ? 'contain' : patch.fit === 'cover' ? 'cover' : current.fit,
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(CUSTOM_THEME_BG_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      throw new Error('La imagen es demasiado grande para guardarse en este navegador. Prueba con otra más ligera.');
+    }
+    window.dispatchEvent(
+      new CustomEvent<CustomThemeBackgroundConfig>(CUSTOM_THEME_BG_CHANGE_EVENT, { detail: next })
+    );
+  }
+  applyUiGlassModeToDom(getStoredUiGlassMode(), getStoredUiGlassColor(), getStoredUiGlassBlur());
+  return next;
+}
+
+export function useCustomThemeBackground(): [
+  CustomThemeBackgroundConfig,
+  (patch: Partial<CustomThemeBackgroundConfig>) => CustomThemeBackgroundConfig,
+] {
+  const [config, setConfig] = useState<CustomThemeBackgroundConfig>(getStoredCustomThemeBackground);
+
+  useEffect(() => {
+    const onCustom = (ev: Event) => {
+      const next = (ev as CustomEvent<CustomThemeBackgroundConfig>).detail;
+      if (next && typeof next === 'object') {
+        setConfig(next);
+      }
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === CUSTOM_THEME_BG_STORAGE_KEY) {
+        setConfig(getStoredCustomThemeBackground());
+      }
+    };
+    window.addEventListener(CUSTOM_THEME_BG_CHANGE_EVENT, onCustom);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(CUSTOM_THEME_BG_CHANGE_EVENT, onCustom);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  return [
+    config,
+    (patch: Partial<CustomThemeBackgroundConfig>) => {
+      const next = setStoredCustomThemeBackground(patch);
+      setConfig(next);
+      return next;
+    },
+  ];
+}
+
+export async function processCustomBackgroundImage(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Selecciona un archivo de imagen válido (PNG, JPG, WebP o GIF).');
+  }
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen seleccionada.'));
+    reader.readAsDataURL(file);
+  });
+
+  if (rawUrl.length <= 450_000) {
+    return rawUrl;
+  }
+
+  return await new Promise<string>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(rawUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      let compressed = canvas.toDataURL('image/webp', 0.84);
+      if (!compressed.startsWith('data:image/webp')) {
+        compressed = canvas.toDataURL('image/jpeg', 0.84);
+      }
+      resolve(compressed);
+    };
+    img.onerror = () => reject(new Error('No se pudo procesar esta imagen.'));
+    img.src = rawUrl;
+  });
+}
+
 export function applyUiGlassModeToDom(
   mode: UiGlassMode,
   colorHex?: string,
@@ -954,6 +1550,25 @@ export function applyUiGlassModeToDom(
     root.style.setProperty('--glass-chip-bg', tokens.chipBg);
     root.style.setProperty('--glass-active-bg', tokens.activeBg);
     root.style.setProperty('--glass-border', tokens.border);
+  }
+
+  if (mode === 'custom-image') {
+    const custom = getStoredCustomThemeBackground();
+    if (custom.dataUrl) {
+      root.style.setProperty('--custom-bg-image', `url("${custom.dataUrl}")`);
+    } else {
+      root.style.removeProperty('--custom-bg-image');
+    }
+    root.style.setProperty('--custom-bg-opacity', String(custom.opacity));
+    root.style.setProperty('--custom-bg-blur', `${custom.blurPx}px`);
+    root.style.setProperty('--custom-bg-dim', String(custom.dim));
+    root.style.setProperty('--custom-bg-size', custom.fit);
+  } else {
+    root.style.removeProperty('--custom-bg-image');
+    root.style.removeProperty('--custom-bg-opacity');
+    root.style.removeProperty('--custom-bg-blur');
+    root.style.removeProperty('--custom-bg-dim');
+    root.style.removeProperty('--custom-bg-size');
   }
 
   const resolvedBlur = normalizeBlur(blurPx ?? getStoredUiGlassBlur());

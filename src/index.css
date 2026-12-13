@@ -982,6 +982,23 @@ button:hover .icon-anim-redo {
   box-shadow: 0 0 12px rgba(251, 191, 36, 0.72);
 }
 
+@keyframes themeAuroraPulse {
+  0%, 100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.06);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ui-glass] .frosted-matte,
+  [data-ui-glass] header,
+  [data-ui-glass] footer {
+    animation: none !important;
+  }
+}
+
 /* 11. Hyrule Triforce (The Legend of Zelda) */
 [data-ui-glass="zelda-hyrule"] {
   --glass-bg: rgba(10, 44, 30, 0.84);
@@ -989,29 +1006,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(16, 68, 46, 0.82);
   --glass-active-bg: rgba(202, 138, 4, 0.9);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='80,22 96,50 64,50' fill='none' stroke='%23facc15' stroke-opacity='0.22' stroke-width='1.4'/%3E%3Cpolygon points='64,50 80,78 48,78' fill='none' stroke='%23facc15' stroke-opacity='0.22' stroke-width='1.4'/%3E%3Cpolygon points='96,50 112,78 80,78' fill='none' stroke='%23facc15' stroke-opacity='0.22' stroke-width='1.4'/%3E%3Ccircle cx='28' cy='124' r='3' fill='%2334d399' fill-opacity='0.28'/%3E%3Ccircle cx='134' cy='122' r='2.5' fill='%23fde047' fill-opacity='0.3'/%3E%3C/svg%3E"),
-    linear-gradient(145deg, rgba(16, 185, 129, 0.16) 0%, rgba(10, 44, 30, 0.35) 55%, rgba(234, 179, 8, 0.16) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(16, 185, 129, 0.12) 0%, rgba(234, 179, 8, 0.08) 100%);
-  --glass-blur: blur(18px) saturate(135%);
-  --glass-subtle-blur: blur(12px) saturate(124%);
-  --glass-border: rgba(250, 204, 21, 0.56);
-  --glass-shadow: 0 0 22px rgba(234, 179, 8, 0.2), inset 0 1px 0 rgba(254, 240, 138, 0.45), 0 16px 38px -10px rgba(0, 0, 0, 0.8);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.28);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='80,22 96,50 64,50' fill='none' stroke='%23facc15' stroke-opacity='0.24' stroke-width='1.4'/%3E%3Cpolygon points='64,50 80,78 48,78' fill='none' stroke='%23facc15' stroke-opacity='0.24' stroke-width='1.4'/%3E%3Cpolygon points='96,50 112,78 80,78' fill='none' stroke='%23facc15' stroke-opacity='0.24' stroke-width='1.4'/%3E%3Ccircle cx='28' cy='124' r='3' fill='%2334d399' fill-opacity='0.32'/%3E%3Ccircle cx='134' cy='122' r='2.5' fill='%23fde047' fill-opacity='0.34'/%3E%3C/svg%3E"),
+    linear-gradient(145deg, rgba(16, 185, 129, 0.2) 0%, rgba(10, 44, 30, 0.36) 55%, rgba(234, 179, 8, 0.2) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(16, 185, 129, 0.14) 0%, rgba(234, 179, 8, 0.1) 100%);
+  --glass-blur: blur(18px) saturate(138%);
+  --glass-subtle-blur: blur(12px) saturate(126%);
+  --glass-border: rgba(250, 204, 21, 0.62);
+  --glass-shadow: 0 0 24px rgba(234, 179, 8, 0.24), inset 0 1px 0 rgba(254, 240, 138, 0.5), 0 16px 38px -10px rgba(0, 0, 0, 0.8);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.32);
 }
 
 [data-ui-glass="zelda-hyrule"] body,
 [data-ui-glass="zelda-hyrule"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #051610 !important;
   background-image:
-    radial-gradient(circle at 18% 16%, rgba(16, 185, 129, 0.22) 0%, transparent 45%),
-    radial-gradient(circle at 82% 80%, rgba(234, 179, 8, 0.18) 0%, transparent 50%);
+    radial-gradient(circle at 18% 16%, rgba(16, 185, 129, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(234, 179, 8, 0.2) 0%, transparent 50%);
 }
 
 [data-ui-glass="zelda-hyrule"] .studio-matte-ui .studio-canvas-desk { background-color: #05120d !important; }
 [data-ui-glass="zelda-hyrule"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #fef08a 0%, #eab308 55%, #ca8a04 100%) !important;
   color: #062116 !important;
-  border-color: rgba(254, 240, 138, 0.9) !important;
+  border-color: rgba(254, 240, 138, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(234, 179, 8, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-ui-glass="zelda-hyrule"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #eab308 60%, #10b981 100%);
+  border-color: rgba(254, 240, 138, 0.95);
+  box-shadow: 0 0 10px rgba(250, 204, 21, 0.6);
 }
 
 /* 12. Night City Edgerunners (Cyberpunk 2077) */
@@ -1021,30 +1044,36 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(28, 32, 54, 0.84);
   --glass-active-bg: rgba(234, 179, 8, 0.92);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cpath d='M0 24h38l10-10h92M0 108h74l12-12h54' fill='none' stroke='%2306b6d4' stroke-opacity='0.24' stroke-width='1.1'/%3E%3Crect x='18' y='44' width='22' height='4' fill='%23facc15' fill-opacity='0.22'/%3E%3Ccircle cx='112' cy='52' r='4' fill='none' stroke='%23ec4899' stroke-opacity='0.28' stroke-width='1.2'/%3E%3C/svg%3E"),
-    linear-gradient(135deg, rgba(250, 204, 21, 0.14) 0%, rgba(15, 23, 42, 0.22) 50%, rgba(6, 182, 212, 0.16) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(6, 182, 212, 0.12) 0%, rgba(236, 72, 153, 0.08) 100%);
-  --glass-blur: blur(18px) saturate(142%) contrast(1.06);
-  --glass-subtle-blur: blur(12px) saturate(130%);
-  --glass-border: rgba(250, 204, 21, 0.62);
-  --glass-shadow: 0 0 22px rgba(6, 182, 212, 0.22), inset 0 1px 0 rgba(250, 204, 21, 0.52), 0 16px 38px -10px rgba(0, 0, 0, 0.85);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(6, 182, 212, 0.35);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cpath d='M0 24h38l10-10h92M0 108h74l12-12h54' fill='none' stroke='%2306b6d4' stroke-opacity='0.28' stroke-width='1.1'/%3E%3Crect x='18' y='44' width='22' height='4' fill='%23facc15' fill-opacity='0.26'/%3E%3Ccircle cx='112' cy='52' r='4' fill='none' stroke='%23ec4899' stroke-opacity='0.32' stroke-width='1.2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(250, 204, 21, 0.16) 0%, rgba(15, 23, 42, 0.24) 50%, rgba(6, 182, 212, 0.2) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(6, 182, 212, 0.14) 0%, rgba(236, 72, 153, 0.1) 100%);
+  --glass-blur: blur(18px) saturate(146%) contrast(1.06);
+  --glass-subtle-blur: blur(12px) saturate(132%);
+  --glass-border: rgba(250, 204, 21, 0.68);
+  --glass-shadow: 0 0 24px rgba(6, 182, 212, 0.28), inset 0 1px 0 rgba(250, 204, 21, 0.58), 0 16px 38px -10px rgba(0, 0, 0, 0.86);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(6, 182, 212, 0.4);
 }
 
 [data-ui-glass="cyberpunk-edgerunners"] body,
 [data-ui-glass="cyberpunk-edgerunners"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #070812 !important;
   background-image:
-    radial-gradient(circle at 14% 18%, rgba(250, 204, 21, 0.18) 0%, transparent 42%),
-    radial-gradient(circle at 86% 24%, rgba(6, 182, 212, 0.2) 0%, transparent 46%),
-    radial-gradient(circle at 55% 86%, rgba(236, 72, 153, 0.14) 0%, transparent 48%);
+    radial-gradient(circle at 14% 18%, rgba(250, 204, 21, 0.22) 0%, transparent 42%),
+    radial-gradient(circle at 86% 24%, rgba(6, 182, 212, 0.24) 0%, transparent 46%),
+    radial-gradient(circle at 55% 86%, rgba(236, 72, 153, 0.18) 0%, transparent 48%);
 }
 
 [data-ui-glass="cyberpunk-edgerunners"] .studio-matte-ui .studio-canvas-desk { background-color: #060710 !important; }
 [data-ui-glass="cyberpunk-edgerunners"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #fef08a 0%, #facc15 55%, #06b6d4 100%) !important;
   color: #090a14 !important;
-  border-color: rgba(250, 204, 21, 0.92) !important;
+  border-color: rgba(250, 204, 21, 0.94) !important;
+  box-shadow: 0 8px 22px -6px rgba(6, 182, 212, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+[data-ui-glass="cyberpunk-edgerunners"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 50%, #06b6d4 100%);
+  border-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 12px rgba(6, 182, 212, 0.72);
 }
 
 /* 13. Vacío Infinito (Jujutsu Kaisen) */
@@ -1054,29 +1083,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(38, 22, 78, 0.82);
   --glass-active-bg: rgba(147, 51, 234, 0.9);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='66' cy='68' r='24' fill='%23a855f7' fill-opacity='0.14' stroke='%23c084fc' stroke-opacity='0.28' stroke-width='1.1'/%3E%3Ccircle cx='94' cy='68' r='24' fill='%2338bdf8' fill-opacity='0.12' stroke='%237dd3fc' stroke-opacity='0.28' stroke-width='1.1'/%3E%3Ccircle cx='80' cy='68' r='5' fill='%23ffffff' fill-opacity='0.26'/%3E%3C/svg%3E"),
-    linear-gradient(135deg, rgba(168, 85, 247, 0.18) 0%, rgba(15, 10, 36, 0.35) 50%, rgba(56, 189, 248, 0.16) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(168, 85, 247, 0.12) 0%, rgba(56, 189, 248, 0.1) 100%);
-  --glass-blur: blur(18px) saturate(140%);
-  --glass-subtle-blur: blur(12px) saturate(126%);
-  --glass-border: rgba(168, 85, 247, 0.58);
-  --glass-shadow: 0 0 24px rgba(168, 85, 247, 0.26), inset 0 1px 0 rgba(125, 211, 252, 0.45), 0 16px 38px -10px rgba(2, 6, 23, 0.88);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(192, 132, 252, 0.3);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='66' cy='68' r='24' fill='%23a855f7' fill-opacity='0.16' stroke='%23c084fc' stroke-opacity='0.32' stroke-width='1.1'/%3E%3Ccircle cx='94' cy='68' r='24' fill='%2338bdf8' fill-opacity='0.14' stroke='%237dd3fc' stroke-opacity='0.32' stroke-width='1.1'/%3E%3Ccircle cx='80' cy='68' r='5' fill='%23ffffff' fill-opacity='0.32'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(168, 85, 247, 0.2) 0%, rgba(15, 10, 36, 0.35) 50%, rgba(56, 189, 248, 0.18) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(168, 85, 247, 0.14) 0%, rgba(56, 189, 248, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(168, 85, 247, 0.62);
+  --glass-shadow: 0 0 26px rgba(168, 85, 247, 0.3), inset 0 1px 0 rgba(125, 211, 252, 0.5), 0 16px 38px -10px rgba(2, 6, 23, 0.88);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(192, 132, 252, 0.34);
 }
 
 [data-ui-glass="jjk-infinity"] body,
 [data-ui-glass="jjk-infinity"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #070514 !important;
   background-image:
-    radial-gradient(circle at 20% 22%, rgba(168, 85, 247, 0.24) 0%, transparent 45%),
-    radial-gradient(circle at 80% 74%, rgba(56, 189, 248, 0.2) 0%, transparent 48%);
+    radial-gradient(circle at 20% 22%, rgba(168, 85, 247, 0.28) 0%, transparent 45%),
+    radial-gradient(circle at 80% 74%, rgba(56, 189, 248, 0.24) 0%, transparent 48%);
 }
 
 [data-ui-glass="jjk-infinity"] .studio-matte-ui .studio-canvas-desk { background-color: #060411 !important; }
 [data-ui-glass="jjk-infinity"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #e9d5ff 0%, #a855f7 52%, #38bdf8 100%) !important;
   color: #09061a !important;
-  border-color: rgba(216, 180, 254, 0.9) !important;
+  border-color: rgba(216, 180, 254, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(168, 85, 247, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+[data-ui-glass="jjk-infinity"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #e9d5ff 0%, #a855f7 55%, #38bdf8 100%);
+  border-color: rgba(233, 213, 255, 0.95);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.72);
 }
 
 /* 14. Upside Down 84 (Stranger Things) */
@@ -1086,29 +1121,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(54, 14, 22, 0.84);
   --glass-active-bg: rgba(220, 38, 38, 0.92);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M12 24h136M22 136h116' stroke='%23ef4444' stroke-opacity='0.24' stroke-width='1.4'/%3E%3Ccircle cx='38' cy='62' r='1.6' fill='%23fca5a5' fill-opacity='0.34'/%3E%3Ccircle cx='118' cy='48' r='1.8' fill='%23ef4444' fill-opacity='0.32'/%3E%3Ccircle cx='78' cy='96' r='1.4' fill='%23fecaca' fill-opacity='0.3'/%3E%3Ccircle cx='132' cy='108' r='1.5' fill='%23fca5a5' fill-opacity='0.28'/%3E%3C/svg%3E"),
-    linear-gradient(155deg, rgba(239, 68, 68, 0.2) 0%, rgba(20, 5, 8, 0.4) 55%, rgba(153, 27, 27, 0.24) 100%);
-  --glass-subtle-image: linear-gradient(165deg, rgba(239, 68, 68, 0.14) 0%, rgba(12, 3, 5, 0.3) 100%);
-  --glass-blur: blur(18px) saturate(135%);
-  --glass-subtle-blur: blur(12px) saturate(124%);
-  --glass-border: rgba(239, 68, 68, 0.62);
-  --glass-shadow: 0 0 24px rgba(239, 68, 68, 0.25), inset 0 1px 0 rgba(252, 165, 165, 0.4), 0 16px 38px -10px rgba(0, 0, 0, 0.88);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(248, 113, 113, 0.26);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M12 24h136M22 136h116' stroke='%23ef4444' stroke-opacity='0.28' stroke-width='1.4'/%3E%3Ccircle cx='38' cy='62' r='1.8' fill='%23fca5a5' fill-opacity='0.38'/%3E%3Ccircle cx='118' cy='48' r='2' fill='%23ef4444' fill-opacity='0.35'/%3E%3Ccircle cx='78' cy='96' r='1.6' fill='%23fecaca' fill-opacity='0.34'/%3E%3Ccircle cx='132' cy='108' r='1.6' fill='%23fca5a5' fill-opacity='0.3'/%3E%3C/svg%3E"),
+    linear-gradient(155deg, rgba(239, 68, 68, 0.22) 0%, rgba(20, 5, 8, 0.42) 55%, rgba(153, 27, 27, 0.28) 100%);
+  --glass-subtle-image: linear-gradient(165deg, rgba(239, 68, 68, 0.16) 0%, rgba(12, 3, 5, 0.32) 100%);
+  --glass-blur: blur(18px) saturate(138%);
+  --glass-subtle-blur: blur(12px) saturate(126%);
+  --glass-border: rgba(239, 68, 68, 0.66);
+  --glass-shadow: 0 0 26px rgba(239, 68, 68, 0.28), inset 0 1px 0 rgba(252, 165, 165, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.88);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(248, 113, 113, 0.3);
 }
 
 [data-ui-glass="stranger-upside"] body,
 [data-ui-glass="stranger-upside"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #0d0305 !important;
   background-image:
-    radial-gradient(circle at 22% 18%, rgba(239, 68, 68, 0.24) 0%, transparent 45%),
-    radial-gradient(circle at 80% 80%, rgba(153, 27, 27, 0.22) 0%, transparent 52%);
+    radial-gradient(circle at 22% 18%, rgba(239, 68, 68, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(153, 27, 27, 0.24) 0%, transparent 52%);
 }
 
 [data-ui-glass="stranger-upside"] .studio-matte-ui .studio-canvas-desk { background-color: #090204 !important; }
 [data-ui-glass="stranger-upside"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #fee2e2 0%, #ef4444 52%, #b91c1c 100%) !important;
   color: #160407 !important;
-  border-color: rgba(252, 165, 165, 0.9) !important;
+  border-color: rgba(252, 165, 165, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(239, 68, 68, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-ui-glass="stranger-upside"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fecaca 0%, #ef4444 58%, #991b1b 100%);
+  border-color: rgba(254, 202, 202, 0.92);
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.72);
 }
 
 /* 15. Monarca de Sombras (Solo Leveling) */
@@ -1118,29 +1159,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(30, 22, 66, 0.84);
   --glass-active-bg: rgba(124, 58, 237, 0.92);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M80 18 L92 64 L80 132 L68 64 Z' fill='%238b5cf6' fill-opacity='0.14' stroke='%2360a5fa' stroke-opacity='0.24' stroke-width='1'/%3E%3Ccircle cx='34' cy='40' r='2' fill='%23a78bfa' fill-opacity='0.34'/%3E%3Ccircle cx='126' cy='112' r='2.2' fill='%2360a5fa' fill-opacity='0.34'/%3E%3C/svg%3E"),
-    linear-gradient(145deg, rgba(139, 92, 246, 0.18) 0%, rgba(9, 6, 22, 0.42) 55%, rgba(96, 165, 250, 0.14) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(124, 58, 237, 0.14) 0%, rgba(15, 23, 42, 0.25) 100%);
-  --glass-blur: blur(18px) saturate(138%);
-  --glass-subtle-blur: blur(12px) saturate(126%);
-  --glass-border: rgba(139, 92, 246, 0.62);
-  --glass-shadow: 0 0 24px rgba(139, 92, 246, 0.28), inset 0 1px 0 rgba(96, 165, 250, 0.45), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(167, 139, 250, 0.3);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M80 18 L92 64 L80 132 L68 64 Z' fill='%238b5cf6' fill-opacity='0.16' stroke='%2360a5fa' stroke-opacity='0.28' stroke-width='1'/%3E%3Ccircle cx='34' cy='40' r='2' fill='%23a78bfa' fill-opacity='0.38'/%3E%3Ccircle cx='126' cy='112' r='2.2' fill='%2360a5fa' fill-opacity='0.38'/%3E%3C/svg%3E"),
+    linear-gradient(145deg, rgba(139, 92, 246, 0.22) 0%, rgba(9, 6, 22, 0.44) 55%, rgba(96, 165, 250, 0.16) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(124, 58, 237, 0.16) 0%, rgba(15, 23, 42, 0.28) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(139, 92, 246, 0.66);
+  --glass-shadow: 0 0 26px rgba(139, 92, 246, 0.32), inset 0 1px 0 rgba(96, 165, 250, 0.5), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(167, 139, 250, 0.34);
 }
 
 [data-ui-glass="solo-monarch"] body,
 [data-ui-glass="solo-monarch"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #060410 !important;
   background-image:
-    radial-gradient(circle at 22% 18%, rgba(139, 92, 246, 0.25) 0%, transparent 44%),
-    radial-gradient(circle at 80% 78%, rgba(96, 165, 250, 0.2) 0%, transparent 48%);
+    radial-gradient(circle at 22% 18%, rgba(139, 92, 246, 0.28) 0%, transparent 44%),
+    radial-gradient(circle at 80% 78%, rgba(96, 165, 250, 0.24) 0%, transparent 48%);
 }
 
 [data-ui-glass="solo-monarch"] .studio-matte-ui .studio-canvas-desk { background-color: #05030d !important; }
 [data-ui-glass="solo-monarch"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #ddd6fe 0%, #8b5cf6 52%, #60a5fa 100%) !important;
   color: #090518 !important;
-  border-color: rgba(196, 181, 253, 0.9) !important;
+  border-color: rgba(196, 181, 253, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(139, 92, 246, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+[data-ui-glass="solo-monarch"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #ddd6fe 0%, #8b5cf6 55%, #60a5fa 100%);
+  border-color: rgba(221, 214, 254, 0.95);
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.75);
 }
 
 /* 16. Sol Nika & Grand Line (One Piece) */
@@ -1150,29 +1197,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(24, 56, 98, 0.82);
   --glass-active-bg: rgba(245, 158, 11, 0.92);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='80' cy='46' r='18' fill='%23fbbf24' fill-opacity='0.18'/%3E%3Cpath d='M0 118 Q40 100 80 118 T160 118' fill='none' stroke='%2338bdf8' stroke-opacity='0.28' stroke-width='2'/%3E%3Cpath d='M18 32 Q34 18 52 32' fill='none' stroke='%23ffffff' stroke-opacity='0.24' stroke-width='2'/%3E%3C/svg%3E"),
-    linear-gradient(135deg, rgba(249, 115, 22, 0.16) 0%, rgba(14, 34, 62, 0.28) 52%, rgba(14, 165, 233, 0.2) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(251, 191, 36, 0.12) 0%, rgba(14, 165, 233, 0.12) 100%);
-  --glass-blur: blur(18px) saturate(136%);
-  --glass-subtle-blur: blur(12px) saturate(124%);
-  --glass-border: rgba(251, 191, 36, 0.58);
-  --glass-shadow: 0 0 22px rgba(251, 191, 36, 0.22), inset 0 1px 0 rgba(254, 240, 138, 0.45), 0 16px 38px -10px rgba(2, 6, 23, 0.84);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.3);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='80' cy='46' r='18' fill='%23fbbf24' fill-opacity='0.22'/%3E%3Cpath d='M0 118 Q40 100 80 118 T160 118' fill='none' stroke='%2338bdf8' stroke-opacity='0.32' stroke-width='2'/%3E%3Cpath d='M18 32 Q34 18 52 32' fill='none' stroke='%23ffffff' stroke-opacity='0.28' stroke-width='2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(249, 115, 22, 0.2) 0%, rgba(14, 34, 62, 0.3) 52%, rgba(14, 165, 233, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(251, 191, 36, 0.14) 0%, rgba(14, 165, 233, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(140%);
+  --glass-subtle-blur: blur(12px) saturate(126%);
+  --glass-border: rgba(251, 191, 36, 0.64);
+  --glass-shadow: 0 0 24px rgba(251, 191, 36, 0.26), inset 0 1px 0 rgba(254, 240, 138, 0.5), 0 16px 38px -10px rgba(2, 6, 23, 0.84);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.34);
 }
 
 [data-ui-glass="onepiece-sun"] body,
 [data-ui-glass="onepiece-sun"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #071224 !important;
   background-image:
-    radial-gradient(circle at 20% 18%, rgba(249, 115, 22, 0.22) 0%, transparent 44%),
-    radial-gradient(circle at 80% 78%, rgba(14, 165, 233, 0.22) 0%, transparent 48%);
+    radial-gradient(circle at 20% 18%, rgba(249, 115, 22, 0.24) 0%, transparent 44%),
+    radial-gradient(circle at 80% 78%, rgba(14, 165, 233, 0.24) 0%, transparent 48%);
 }
 
 [data-ui-glass="onepiece-sun"] .studio-matte-ui .studio-canvas-desk { background-color: #050d1a !important; }
 [data-ui-glass="onepiece-sun"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #fef08a 0%, #f59e0b 55%, #ea580c 100%) !important;
   color: #0c192c !important;
-  border-color: rgba(254, 240, 138, 0.9) !important;
+  border-color: rgba(254, 240, 138, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(245, 158, 11, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+[data-ui-glass="onepiece-sun"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 58%, #0ea5e9 100%);
+  border-color: rgba(254, 240, 138, 0.95);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.68);
 }
 
 /* 17. Gracia del Árbol Áureo (Elden Ring) */
@@ -1182,29 +1235,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(52, 37, 16, 0.84);
   --glass-active-bg: rgba(217, 119, 6, 0.92);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='80' cy='76' r='22' fill='none' stroke='%23f59e0b' stroke-opacity='0.24' stroke-width='1.5'/%3E%3Ccircle cx='66' cy='86' r='16' fill='none' stroke='%23fde047' stroke-opacity='0.2' stroke-width='1.1'/%3E%3Ccircle cx='94' cy='86' r='16' fill='none' stroke='%23fde047' stroke-opacity='0.2' stroke-width='1.1'/%3E%3Cpath d='M80 28v104' stroke='%23fde047' stroke-opacity='0.2' stroke-width='1.2'/%3E%3C/svg%3E"),
-    linear-gradient(145deg, rgba(245, 158, 11, 0.2) 0%, rgba(24, 17, 7, 0.4) 55%, rgba(253, 224, 71, 0.14) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(245, 158, 11, 0.14) 0%, rgba(18, 13, 6, 0.3) 100%);
-  --glass-blur: blur(18px) saturate(132%);
-  --glass-subtle-blur: blur(12px) saturate(122%);
-  --glass-border: rgba(245, 158, 11, 0.58);
-  --glass-shadow: 0 0 22px rgba(245, 158, 11, 0.24), inset 0 1px 0 rgba(254, 240, 138, 0.42), 0 16px 38px -10px rgba(0, 0, 0, 0.88);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.28);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='80' cy='76' r='22' fill='none' stroke='%23f59e0b' stroke-opacity='0.28' stroke-width='1.5'/%3E%3Ccircle cx='66' cy='86' r='16' fill='none' stroke='%23fde047' stroke-opacity='0.24' stroke-width='1.1'/%3E%3Ccircle cx='94' cy='86' r='16' fill='none' stroke='%23fde047' stroke-opacity='0.24' stroke-width='1.1'/%3E%3Cpath d='M80 28v104' stroke='%23fde047' stroke-opacity='0.24' stroke-width='1.2'/%3E%3C/svg%3E"),
+    linear-gradient(145deg, rgba(245, 158, 11, 0.22) 0%, rgba(24, 17, 7, 0.42) 55%, rgba(253, 224, 71, 0.16) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(245, 158, 11, 0.16) 0%, rgba(18, 13, 6, 0.32) 100%);
+  --glass-blur: blur(18px) saturate(136%);
+  --glass-subtle-blur: blur(12px) saturate(124%);
+  --glass-border: rgba(245, 158, 11, 0.64);
+  --glass-shadow: 0 0 24px rgba(245, 158, 11, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.88);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.32);
 }
 
 [data-ui-glass="elden-erdtree"] body,
 [data-ui-glass="elden-erdtree"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #100b04 !important;
   background-image:
-    radial-gradient(circle at 20% 16%, rgba(245, 158, 11, 0.24) 0%, transparent 45%),
-    radial-gradient(circle at 80% 78%, rgba(253, 224, 71, 0.14) 0%, transparent 50%);
+    radial-gradient(circle at 20% 16%, rgba(245, 158, 11, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(253, 224, 71, 0.16) 0%, transparent 50%);
 }
 
 [data-ui-glass="elden-erdtree"] .studio-matte-ui .studio-canvas-desk { background-color: #0b0803 !important; }
 [data-ui-glass="elden-erdtree"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #fef3c7 0%, #f59e0b 55%, #b45309 100%) !important;
   color: #1a1104 !important;
-  border-color: rgba(254, 240, 138, 0.9) !important;
+  border-color: rgba(254, 240, 138, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(245, 158, 11, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+[data-ui-glass="elden-erdtree"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef3c7 0%, #f59e0b 60%, #92400e 100%);
+  border-color: rgba(254, 243, 199, 0.95);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.72);
 }
 
 /* 18. Hextech & Shimmer (Arcane) */
@@ -1214,29 +1273,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(18, 52, 68, 0.82);
   --glass-active-bg: rgba(20, 184, 166, 0.9);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='80,26 102,68 80,110 58,68' fill='%232dd4bf' fill-opacity='0.14' stroke='%235eead4' stroke-opacity='0.28' stroke-width='1.2'/%3E%3Cpath d='M10 124 Q55 78 96 98 T152 46' fill='none' stroke='%23ec4899' stroke-opacity='0.24' stroke-width='1.6'/%3E%3C/svg%3E"),
-    linear-gradient(135deg, rgba(45, 212, 191, 0.16) 0%, rgba(10, 28, 38, 0.34) 52%, rgba(236, 72, 153, 0.16) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(45, 212, 191, 0.12) 0%, rgba(236, 72, 153, 0.1) 100%);
-  --glass-blur: blur(18px) saturate(138%);
-  --glass-subtle-blur: blur(12px) saturate(126%);
-  --glass-border: rgba(45, 212, 191, 0.56);
-  --glass-shadow: 0 0 22px rgba(45, 212, 191, 0.22), inset 0 1px 0 rgba(244, 114, 182, 0.42), 0 16px 38px -10px rgba(2, 6, 23, 0.86);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(94, 234, 212, 0.28);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='80,26 102,68 80,110 58,68' fill='%232dd4bf' fill-opacity='0.16' stroke='%235eead4' stroke-opacity='0.32' stroke-width='1.2'/%3E%3Cpath d='M10 124 Q55 78 96 98 T152 46' fill='none' stroke='%23ec4899' stroke-opacity='0.28' stroke-width='1.6'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(45, 212, 191, 0.2) 0%, rgba(10, 28, 38, 0.34) 52%, rgba(236, 72, 153, 0.2) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(45, 212, 191, 0.14) 0%, rgba(236, 72, 153, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(45, 212, 191, 0.62);
+  --glass-shadow: 0 0 24px rgba(45, 212, 191, 0.26), inset 0 1px 0 rgba(244, 114, 182, 0.46), 0 16px 38px -10px rgba(2, 6, 23, 0.86);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(94, 234, 212, 0.32);
 }
 
 [data-ui-glass="arcane-hextech"] body,
 [data-ui-glass="arcane-hextech"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #06121a !important;
   background-image:
-    radial-gradient(circle at 18% 18%, rgba(45, 212, 191, 0.22) 0%, transparent 44%),
-    radial-gradient(circle at 82% 78%, rgba(236, 72, 153, 0.2) 0%, transparent 48%);
+    radial-gradient(circle at 18% 18%, rgba(45, 212, 191, 0.24) 0%, transparent 44%),
+    radial-gradient(circle at 82% 78%, rgba(236, 72, 153, 0.22) 0%, transparent 48%);
 }
 
 [data-ui-glass="arcane-hextech"] .studio-matte-ui .studio-canvas-desk { background-color: #050e14 !important; }
 [data-ui-glass="arcane-hextech"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #99f6e4 0%, #2dd4bf 52%, #ec4899 100%) !important;
   color: #06161f !important;
-  border-color: rgba(153, 246, 228, 0.9) !important;
+  border-color: rgba(153, 246, 228, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(45, 212, 191, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+[data-ui-glass="arcane-hextech"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #99f6e4 0%, #2dd4bf 55%, #ec4899 100%);
+  border-color: rgba(153, 246, 228, 0.95);
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.7);
 }
 
 /* 19. Respiración Solar (Kimetsu no Yaiba) */
@@ -1246,29 +1311,35 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(22, 58, 54, 0.82);
   --glass-active-bg: rgba(225, 29, 72, 0.9);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Crect x='0' y='0' width='22' height='22' fill='%2314b8a6' fill-opacity='0.14'/%3E%3Crect x='22' y='22' width='22' height='22' fill='%2314b8a6' fill-opacity='0.14'/%3E%3Cpath d='M36 116 Q78 58 128 38' fill='none' stroke='%23f43f5e' stroke-opacity='0.28' stroke-width='2.2'/%3E%3C/svg%3E"),
-    linear-gradient(135deg, rgba(20, 184, 166, 0.18) 0%, rgba(18, 16, 22, 0.34) 55%, rgba(244, 63, 94, 0.2) 100%);
-  --glass-subtle-image: linear-gradient(160deg, rgba(20, 184, 166, 0.14) 0%, rgba(244, 63, 94, 0.12) 100%);
-  --glass-blur: blur(18px) saturate(136%);
-  --glass-subtle-blur: blur(12px) saturate(124%);
-  --glass-border: rgba(244, 63, 94, 0.56);
-  --glass-shadow: 0 0 22px rgba(244, 63, 94, 0.22), inset 0 1px 0 rgba(94, 234, 212, 0.42), 0 16px 38px -10px rgba(0, 0, 0, 0.86);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 113, 133, 0.28);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Crect x='0' y='0' width='22' height='22' fill='%2314b8a6' fill-opacity='0.16'/%3E%3Crect x='22' y='22' width='22' height='22' fill='%2314b8a6' fill-opacity='0.16'/%3E%3Cpath d='M36 116 Q78 58 128 38' fill='none' stroke='%23f43f5e' stroke-opacity='0.32' stroke-width='2.2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(20, 184, 166, 0.2) 0%, rgba(18, 16, 22, 0.34) 55%, rgba(244, 63, 94, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(20, 184, 166, 0.16) 0%, rgba(244, 63, 94, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(140%);
+  --glass-subtle-blur: blur(12px) saturate(126%);
+  --glass-border: rgba(244, 63, 94, 0.62);
+  --glass-shadow: 0 0 24px rgba(244, 63, 94, 0.26), inset 0 1px 0 rgba(94, 234, 212, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.86);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 113, 133, 0.32);
 }
 
 [data-ui-glass="kimetsu-sun"] body,
 [data-ui-glass="kimetsu-sun"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #081212 !important;
   background-image:
-    radial-gradient(circle at 18% 18%, rgba(20, 184, 166, 0.22) 0%, transparent 45%),
-    radial-gradient(circle at 82% 80%, rgba(244, 63, 94, 0.22) 0%, transparent 48%);
+    radial-gradient(circle at 18% 18%, rgba(20, 184, 166, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(244, 63, 94, 0.24) 0%, transparent 48%);
 }
 
 [data-ui-glass="kimetsu-sun"] .studio-matte-ui .studio-canvas-desk { background-color: #060d0d !important; }
 [data-ui-glass="kimetsu-sun"] .studio-matte-ui .bg-neutral-200 {
   background-image: linear-gradient(135deg, #fecdd3 0%, #f43f5e 52%, #fb923c 100%) !important;
   color: #1a070b !important;
-  border-color: rgba(254, 205, 211, 0.9) !important;
+  border-color: rgba(254, 205, 211, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(244, 63, 94, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+[data-ui-glass="kimetsu-sun"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fecdd3 0%, #f43f5e 55%, #fb923c 100%);
+  border-color: rgba(254, 205, 211, 0.95);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.72);
 }
 
 /* 20. Velvet Phantom (Persona 5) */
@@ -1278,22 +1349,22 @@ button:hover .icon-anim-redo {
   --glass-chip-bg: rgba(72, 14, 20, 0.86);
   --glass-active-bg: rgba(220, 38, 38, 0.95);
   --glass-overlay-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='0,0 78,0 44,160 0,160' fill='%23dc2626' fill-opacity='0.18'/%3E%3Cpolygon points='118,24 123,36 135,36 125,43 129,55 118,48 107,55 111,43 101,36 113,36' fill='%23ffffff' fill-opacity='0.14'/%3E%3C/svg%3E"),
-    linear-gradient(135deg, rgba(220, 38, 38, 0.28) 0%, rgba(14, 14, 18, 0.42) 65%);
-  --glass-subtle-image: linear-gradient(155deg, rgba(220, 38, 38, 0.16) 0%, rgba(9, 9, 11, 0.35) 100%);
-  --glass-blur: blur(16px) saturate(135%) contrast(1.08);
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='0,0 78,0 44,160 0,160' fill='%23dc2626' fill-opacity='0.22'/%3E%3Cpolygon points='118,24 123,36 135,36 125,43 129,55 118,48 107,55 111,43 101,36 113,36' fill='%23ffffff' fill-opacity='0.18'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(220, 38, 38, 0.3) 0%, rgba(14, 14, 18, 0.44) 65%);
+  --glass-subtle-image: linear-gradient(155deg, rgba(220, 38, 38, 0.18) 0%, rgba(9, 9, 11, 0.36) 100%);
+  --glass-blur: blur(16px) saturate(138%) contrast(1.08);
   --glass-subtle-blur: blur(10px) contrast(1.06);
-  --glass-border: rgba(248, 250, 252, 0.72);
-  --glass-shadow: 0 0 22px rgba(220, 38, 38, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.52), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
-  --glass-subtle-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.32);
+  --glass-border: rgba(248, 250, 252, 0.78);
+  --glass-shadow: 0 0 24px rgba(220, 38, 38, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.56), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(248, 250, 252, 0.36);
 }
 
 [data-ui-glass="persona-phantom"] body,
 [data-ui-glass="persona-phantom"] .studio-matte-ui > div.bg-neutral-950 {
   background-color: #110406 !important;
   background-image:
-    radial-gradient(circle at 18% 18%, rgba(220, 38, 38, 0.3) 0%, transparent 45%),
-    radial-gradient(circle at 82% 82%, rgba(248, 250, 252, 0.1) 0%, transparent 48%);
+    radial-gradient(circle at 18% 18%, rgba(220, 38, 38, 0.32) 0%, transparent 45%),
+    radial-gradient(circle at 82% 82%, rgba(248, 250, 252, 0.12) 0%, transparent 48%);
 }
 
 [data-ui-glass="persona-phantom"] .studio-matte-ui .studio-canvas-desk { background-color: #0b0305 !important; }
@@ -1301,6 +1372,428 @@ button:hover .icon-anim-redo {
   background-image: linear-gradient(135deg, #ffffff 0%, #fee2e2 48%, #dc2626 100%) !important;
   color: #140406 !important;
   border-color: #ffffff !important;
+  box-shadow: 0 8px 22px -6px rgba(220, 38, 38, 0.6), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="persona-phantom"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #ffffff 0%, #ef4444 65%, #991b1b 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 10px rgba(220, 38, 38, 0.75);
+}
+
+/* 21. Fondo Personalizado (Imagen cargada por el usuario) */
+[data-ui-glass="custom-image"] {
+  --glass-bg: rgba(12, 16, 26, 0.6);
+  --glass-subtle-bg: rgba(9, 12, 20, 0.52);
+  --glass-chip-bg: rgba(26, 35, 56, 0.66);
+  --glass-active-bg: rgba(56, 189, 248, 0.86);
+  --glass-overlay-image: linear-gradient(145deg, rgba(255, 255, 255, 0.14) 0%, rgba(56, 189, 248, 0.05) 55%, rgba(0, 0, 0, 0.2) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(255, 255, 255, 0.09) 0%, rgba(0, 0, 0, 0.18) 100%);
+  --glass-blur: blur(20px) saturate(134%);
+  --glass-subtle-blur: blur(14px) saturate(126%);
+  --glass-border: rgba(186, 230, 253, 0.44);
+  --glass-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 16px 38px -10px rgba(0, 0, 0, 0.72),
+    0 0 18px rgba(56, 189, 248, 0.16);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+[data-ui-glass="custom-image"] body,
+[data-ui-glass="custom-image"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #080b12 !important;
+}
+
+[data-ui-glass="custom-image"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #e0f2fe 0%, #38bdf8 55%, #818cf8 100%) !important;
+  color: #07111e !important;
+  border-color: rgba(186, 230, 253, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+[data-ui-glass="custom-image"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 60%, #6366f1 100%);
+  border-color: rgba(224, 242, 254, 0.95);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.65);
+}
+
+/* 22. Aura Saiyajin (Dragon Ball Super) */
+[data-ui-glass="dragonball-saiyan"] {
+  --glass-bg: rgba(10, 24, 54, 0.84);
+  --glass-subtle-bg: rgba(8, 16, 38, 0.78);
+  --glass-chip-bg: rgba(18, 44, 92, 0.82);
+  --glass-active-bg: rgba(56, 189, 248, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='80' cy='80' r='26' fill='%23facc15' fill-opacity='0.14' stroke='%2338bdf8' stroke-opacity='0.3' stroke-width='1.2'/%3E%3Cpolygon points='80,62 84,74 96,74 86,82 90,94 80,86 70,94 74,82 64,74 76,74' fill='%23ef4444' fill-opacity='0.28'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(56, 189, 248, 0.22) 0%, rgba(10, 24, 54, 0.36) 52%, rgba(250, 204, 21, 0.2) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(56, 189, 248, 0.14) 0%, rgba(250, 204, 21, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(250, 204, 21, 0.66);
+  --glass-shadow: 0 0 26px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.55), 0 16px 38px -10px rgba(2, 6, 23, 0.88);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.36);
+}
+
+[data-ui-glass="dragonball-saiyan"] body,
+[data-ui-glass="dragonball-saiyan"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #050d20 !important;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(56, 189, 248, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 82% 78%, rgba(250, 204, 21, 0.22) 0%, transparent 48%);
+}
+
+[data-ui-glass="dragonball-saiyan"] .studio-matte-ui .studio-canvas-desk { background-color: #040a18 !important; }
+[data-ui-glass="dragonball-saiyan"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef08a 0%, #facc15 52%, #38bdf8 100%) !important;
+  color: #071329 !important;
+  border-color: rgba(254, 240, 138, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.58), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="dragonball-saiyan"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 50%, #38bdf8 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.78);
+}
+
+/* 23. Vacío de Hallownest (Hollow Knight) */
+[data-ui-glass="hollow-hallownest"] {
+  --glass-bg: rgba(12, 18, 34, 0.86);
+  --glass-subtle-bg: rgba(8, 12, 24, 0.82);
+  --glass-chip-bg: rgba(24, 34, 62, 0.84);
+  --glass-active-bg: rgba(226, 232, 240, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M64 38 Q80 60 96 38 L98 84 Q80 96 62 84 Z' fill='%23f8fafc' fill-opacity='0.14' stroke='%23bae6fd' stroke-opacity='0.28' stroke-width='1.1'/%3E%3Ccircle cx='72' cy='70' r='3.5' fill='%23020617' fill-opacity='0.45'/%3E%3Ccircle cx='88' cy='70' r='3.5' fill='%23020617' fill-opacity='0.45'/%3E%3C/svg%3E"),
+    linear-gradient(155deg, rgba(186, 230, 253, 0.16) 0%, rgba(12, 18, 34, 0.44) 58%, rgba(148, 163, 184, 0.14) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(226, 232, 240, 0.12) 0%, rgba(8, 12, 24, 0.3) 100%);
+  --glass-blur: blur(18px) saturate(124%);
+  --glass-subtle-blur: blur(12px) saturate(118%);
+  --glass-border: rgba(226, 232, 240, 0.54);
+  --glass-shadow: 0 0 24px rgba(186, 230, 253, 0.22), inset 0 1px 0 rgba(248, 250, 252, 0.48), 0 16px 38px -10px rgba(2, 6, 23, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(226, 232, 240, 0.28);
+}
+
+[data-ui-glass="hollow-hallownest"] body,
+[data-ui-glass="hollow-hallownest"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #050812 !important;
+  background-image:
+    radial-gradient(circle at 22% 20%, rgba(186, 230, 253, 0.2) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(148, 163, 184, 0.16) 0%, transparent 50%);
+}
+
+[data-ui-glass="hollow-hallownest"] .studio-matte-ui .studio-canvas-desk { background-color: #04060e !important; }
+[data-ui-glass="hollow-hallownest"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #ffffff 0%, #e2e8f0 55%, #bae6fd 100%) !important;
+  color: #080d1b !important;
+  border-color: #ffffff !important;
+  box-shadow: 0 8px 22px -6px rgba(186, 230, 253, 0.48), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="hollow-hallownest"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 60%, #7dd3fc 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(248, 250, 252, 0.72);
+}
+
+/* 24. Portal del Nether (Minecraft) */
+[data-ui-glass="minecraft-nether"] {
+  --glass-bg: rgba(28, 10, 38, 0.86);
+  --glass-subtle-bg: rgba(16, 6, 24, 0.82);
+  --glass-chip-bg: rgba(54, 18, 72, 0.84);
+  --glass-active-bg: rgba(217, 70, 239, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Crect x='16' y='16' width='18' height='18' fill='%23d946ef' fill-opacity='0.18'/%3E%3Crect x='34' y='34' width='18' height='18' fill='%23a855f7' fill-opacity='0.16'/%3E%3Crect x='98' y='92' width='16' height='16' fill='%23fb923c' fill-opacity='0.2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(217, 70, 239, 0.22) 0%, rgba(16, 6, 24, 0.44) 55%, rgba(251, 146, 60, 0.18) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(217, 70, 239, 0.14) 0%, rgba(251, 146, 60, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(232, 121, 249, 0.64);
+  --glass-shadow: 0 0 24px rgba(217, 70, 239, 0.28), inset 0 1px 0 rgba(245, 208, 254, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(232, 121, 249, 0.32);
+}
+
+[data-ui-glass="minecraft-nether"] body,
+[data-ui-glass="minecraft-nether"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #0e0415 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(217, 70, 239, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(251, 146, 60, 0.2) 0%, transparent 48%);
+}
+
+[data-ui-glass="minecraft-nether"] .studio-matte-ui .studio-canvas-desk { background-color: #0a0310 !important; }
+[data-ui-glass="minecraft-nether"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fae8ff 0%, #e879f9 52%, #fb923c 100%) !important;
+  color: #190524 !important;
+  border-color: rgba(245, 208, 254, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(217, 70, 239, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="minecraft-nether"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fae8ff 0%, #e879f9 55%, #fb923c 100%);
+  border-color: rgba(245, 208, 254, 0.95);
+  box-shadow: 0 0 12px rgba(217, 70, 239, 0.72);
+}
+
+/* 25. Alas de la Libertad (Attack on Titan) */
+[data-ui-glass="aot-scouts"] {
+  --glass-bg: rgba(16, 34, 24, 0.86);
+  --glass-subtle-bg: rgba(12, 22, 16, 0.82);
+  --glass-chip-bg: rgba(28, 58, 40, 0.84);
+  --glass-active-bg: rgba(34, 197, 94, 0.9);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M80 116 L54 44 L80 62 L106 44 Z' fill='%23e2e8f0' fill-opacity='0.14' stroke='%23d4a373' stroke-opacity='0.28' stroke-width='1.1'/%3E%3Cpath d='M20 124h120' stroke='%23d4a373' stroke-opacity='0.22' stroke-width='1.5'/%3E%3C/svg%3E"),
+    linear-gradient(145deg, rgba(34, 197, 94, 0.18) 0%, rgba(16, 34, 24, 0.4) 55%, rgba(212, 163, 115, 0.18) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(34, 197, 94, 0.14) 0%, rgba(212, 163, 115, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(132%);
+  --glass-subtle-blur: blur(12px) saturate(124%);
+  --glass-border: rgba(212, 163, 115, 0.64);
+  --glass-shadow: 0 0 22px rgba(34, 197, 94, 0.24), inset 0 1px 0 rgba(254, 243, 199, 0.42), 0 16px 38px -10px rgba(0, 0, 0, 0.88);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(134, 239, 172, 0.28);
+}
+
+[data-ui-glass="aot-scouts"] body,
+[data-ui-glass="aot-scouts"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #08130c !important;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(34, 197, 94, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(212, 163, 115, 0.18) 0%, transparent 48%);
+}
+
+[data-ui-glass="aot-scouts"] .studio-matte-ui .studio-canvas-desk { background-color: #060e09 !important; }
+[data-ui-glass="aot-scouts"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef3c7 0%, #4ade80 54%, #15803d 100%) !important;
+  color: #07190e !important;
+  border-color: rgba(254, 243, 199, 0.9) !important;
+  box-shadow: 0 8px 22px -6px rgba(34, 197, 94, 0.5), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="aot-scouts"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef3c7 0%, #4ade80 58%, #166534 100%);
+  border-color: rgba(254, 243, 199, 0.95);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.65);
+}
+
+/* 26. Spider-Verse Multiverso */
+[data-ui-glass="spiderverse-glitch"] {
+  --glass-bg: rgba(16, 12, 34, 0.84);
+  --glass-subtle-bg: rgba(10, 8, 22, 0.8);
+  --glass-chip-bg: rgba(36, 18, 56, 0.84);
+  --glass-active-bg: rgba(244, 63, 94, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Ccircle cx='18' cy='18' r='2.5' fill='%2322d3ee' fill-opacity='0.28'/%3E%3Ccircle cx='42' cy='42' r='2.2' fill='%23f43f5e' fill-opacity='0.28'/%3E%3Ccircle cx='92' cy='24' r='2.4' fill='%23facc15' fill-opacity='0.24'/%3E%3Cpath d='M0 84 L48 64 L82 96 L120 72' fill='none' stroke='%2322d3ee' stroke-opacity='0.24' stroke-width='1.5'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(244, 63, 94, 0.22) 0%, rgba(16, 12, 34, 0.36) 52%, rgba(34, 211, 238, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(244, 63, 94, 0.14) 0%, rgba(34, 211, 238, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(148%) contrast(1.06);
+  --glass-subtle-blur: blur(12px) saturate(132%);
+  --glass-border: rgba(34, 211, 238, 0.68);
+  --glass-shadow: -2px 0 16px rgba(244, 63, 94, 0.3), 2px 0 18px rgba(34, 211, 238, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 16px 38px -10px rgba(0, 0, 0, 0.88);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.34);
+}
+
+[data-ui-glass="spiderverse-glitch"] body,
+[data-ui-glass="spiderverse-glitch"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #080614 !important;
+  background-image:
+    radial-gradient(circle at 18% 18%, rgba(244, 63, 94, 0.26) 0%, transparent 44%),
+    radial-gradient(circle at 82% 78%, rgba(34, 211, 238, 0.26) 0%, transparent 48%);
+}
+
+[data-ui-glass="spiderverse-glitch"] .studio-matte-ui .studio-canvas-desk { background-color: #060410 !important; }
+[data-ui-glass="spiderverse-glitch"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #22d3ee 0%, #f43f5e 52%, #facc15 100%) !important;
+  color: #090616 !important;
+  border-color: #ffffff !important;
+  box-shadow: -3px 0 14px rgba(244, 63, 94, 0.55), 3px 0 14px rgba(34, 211, 238, 0.55);
+}
+[data-ui-glass="spiderverse-glitch"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #22d3ee 0%, #f43f5e 60%, #facc15 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.72);
+}
+
+/* 27. Modo Sabio Kurama (Naruto Shippuden) */
+[data-ui-glass="naruto-sage"] {
+  --glass-bg: rgba(24, 12, 12, 0.86);
+  --glass-subtle-bg: rgba(14, 8, 10, 0.82);
+  --glass-chip-bg: rgba(48, 20, 18, 0.84);
+  --glass-active-bg: rgba(249, 115, 22, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M80 80 m-24 0 a24 24 0 1 0 48 0 a18 18 0 1 0 -36 0 a10 10 0 1 0 20 0' fill='none' stroke='%23f97316' stroke-opacity='0.28' stroke-width='2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(249, 115, 22, 0.22) 0%, rgba(20, 10, 10, 0.42) 55%, rgba(220, 38, 38, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(249, 115, 22, 0.16) 0%, rgba(220, 38, 38, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(140%);
+  --glass-subtle-blur: blur(12px) saturate(126%);
+  --glass-border: rgba(249, 115, 22, 0.66);
+  --glass-shadow: 0 0 24px rgba(249, 115, 22, 0.28), inset 0 1px 0 rgba(254, 215, 170, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 146, 60, 0.34);
+}
+
+[data-ui-glass="naruto-sage"] body,
+[data-ui-glass="naruto-sage"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #100606 !important;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(249, 115, 22, 0.26) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(220, 38, 38, 0.22) 0%, transparent 48%);
+}
+
+[data-ui-glass="naruto-sage"] .studio-matte-ui .studio-canvas-desk { background-color: #0b0404 !important; }
+[data-ui-glass="naruto-sage"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fed7aa 0%, #f97316 52%, #dc2626 100%) !important;
+  color: #1a0705 !important;
+  border-color: rgba(254, 215, 170, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(249, 115, 22, 0.58), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="naruto-sage"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fed7aa 0%, #f97316 55%, #dc2626 100%);
+  border-color: rgba(254, 215, 170, 0.95);
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.72);
+}
+
+/* 28. Senda del Lobo (The Witcher 3) */
+[data-ui-glass="witcher-wolf"] {
+  --glass-bg: rgba(20, 22, 28, 0.86);
+  --glass-subtle-bg: rgba(12, 14, 18, 0.82);
+  --glass-chip-bg: rgba(38, 42, 52, 0.84);
+  --glass-active-bg: rgba(245, 158, 11, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='80,28 112,88 48,88' fill='none' stroke='%23f59e0b' stroke-opacity='0.26' stroke-width='1.6'/%3E%3Cpolygon points='80,126 106,74 54,74' fill='none' stroke='%23cbd5e1' stroke-opacity='0.22' stroke-width='1.3'/%3E%3C/svg%3E"),
+    linear-gradient(145deg, rgba(148, 163, 184, 0.16) 0%, rgba(16, 18, 24, 0.44) 55%, rgba(245, 158, 11, 0.18) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(148, 163, 184, 0.12) 0%, rgba(245, 158, 11, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(126%);
+  --glass-subtle-blur: blur(12px) saturate(118%);
+  --glass-border: rgba(245, 158, 11, 0.58);
+  --glass-shadow: 0 0 22px rgba(245, 158, 11, 0.24), inset 0 1px 0 rgba(226, 232, 240, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(203, 213, 225, 0.28);
+}
+
+[data-ui-glass="witcher-wolf"] body,
+[data-ui-glass="witcher-wolf"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #0b0c10 !important;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(148, 163, 184, 0.18) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(245, 158, 11, 0.2) 0%, transparent 48%);
+}
+
+[data-ui-glass="witcher-wolf"] .studio-matte-ui .studio-canvas-desk { background-color: #08090c !important; }
+[data-ui-glass="witcher-wolf"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #f8fafc 0%, #cbd5e1 48%, #f59e0b 100%) !important;
+  color: #0f1116 !important;
+  border-color: rgba(254, 243, 199, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(245, 158, 11, 0.5), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="witcher-wolf"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #f8fafc 0%, #94a3b8 50%, #f59e0b 100%);
+  border-color: rgba(254, 243, 199, 0.95);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
+}
+
+/* 29. Escarcha y Ceniza (God of War Ragnarök) */
+[data-ui-glass="godofwar-ragnarok"] {
+  --glass-bg: rgba(14, 24, 38, 0.86);
+  --glass-subtle-bg: rgba(12, 16, 26, 0.82);
+  --glass-chip-bg: rgba(24, 44, 66, 0.84);
+  --glass-active-bg: rgba(56, 189, 248, 0.9);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M80 24v112M62 42l36 28M98 42L62 70M66 96l28 24' fill='none' stroke='%2338bdf8' stroke-opacity='0.28' stroke-width='1.5'/%3E%3Ccircle cx='122' cy='46' r='3' fill='%23f97316' fill-opacity='0.34'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(56, 189, 248, 0.2) 0%, rgba(14, 24, 38, 0.4) 52%, rgba(249, 115, 22, 0.2) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(56, 189, 248, 0.14) 0%, rgba(249, 115, 22, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(138%);
+  --glass-subtle-blur: blur(12px) saturate(126%);
+  --glass-border: rgba(249, 115, 22, 0.62);
+  --glass-shadow: 0 0 24px rgba(56, 189, 248, 0.26), inset 0 1px 0 rgba(186, 230, 253, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(253, 186, 116, 0.3);
+}
+
+[data-ui-glass="godofwar-ragnarok"] body,
+[data-ui-glass="godofwar-ragnarok"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #060c16 !important;
+  background-image:
+    radial-gradient(circle at 18% 18%, rgba(56, 189, 248, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(249, 115, 22, 0.22) 0%, transparent 48%);
+}
+
+[data-ui-glass="godofwar-ragnarok"] .studio-matte-ui .studio-canvas-desk { background-color: #050911 !important; }
+[data-ui-glass="godofwar-ragnarok"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #bae6fd 0%, #38bdf8 50%, #f97316 100%) !important;
+  color: #071220 !important;
+  border-color: rgba(224, 242, 254, 0.92) !important;
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.54), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="godofwar-ragnarok"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #bae6fd 0%, #38bdf8 52%, #f97316 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+}
+
+/* 30. Caballero de Gotham (Batman) */
+[data-ui-glass="gotham-knight"] {
+  --glass-bg: rgba(14, 15, 20, 0.88);
+  --glass-subtle-bg: rgba(9, 10, 14, 0.84);
+  --glass-chip-bg: rgba(28, 30, 38, 0.86);
+  --glass-active-bg: rgba(234, 179, 8, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cellipse cx='80' cy='72' rx='30' ry='18' fill='%23eab308' fill-opacity='0.14'/%3E%3Cpath d='M56 72 Q68 62 80 74 Q92 62 104 72 Q90 80 80 78 Q70 80 56 72 Z' fill='%23090a0e' fill-opacity='0.52'/%3E%3C/svg%3E"),
+    linear-gradient(155deg, rgba(100, 116, 139, 0.16) 0%, rgba(10, 11, 16, 0.48) 58%, rgba(234, 179, 8, 0.16) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(71, 85, 105, 0.12) 0%, rgba(234, 179, 8, 0.1) 100%);
+  --glass-blur: blur(18px) saturate(122%);
+  --glass-subtle-blur: blur(12px) saturate(116%);
+  --glass-border: rgba(234, 179, 8, 0.56);
+  --glass-shadow: 0 0 22px rgba(234, 179, 8, 0.2), inset 0 1px 0 rgba(254, 240, 138, 0.36), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(148, 163, 184, 0.24);
+}
+
+[data-ui-glass="gotham-knight"] body,
+[data-ui-glass="gotham-knight"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #06070a !important;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(100, 116, 139, 0.18) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(234, 179, 8, 0.16) 0%, transparent 48%);
+}
+
+[data-ui-glass="gotham-knight"] .studio-matte-ui .studio-canvas-desk { background-color: #050608 !important; }
+[data-ui-glass="gotham-knight"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef08a 0%, #eab308 55%, #a16207 100%) !important;
+  color: #0b0c10 !important;
+  border-color: rgba(254, 240, 138, 0.9) !important;
+  box-shadow: 0 8px 22px -6px rgba(234, 179, 8, 0.48), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="gotham-knight"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #eab308 60%, #475569 100%);
+  border-color: rgba(254, 240, 138, 0.92);
+  box-shadow: 0 0 10px rgba(234, 179, 8, 0.62);
+}
+
+/* 31. Motosierra Carmesí (Chainsaw Man) */
+[data-ui-glass="chainsaw-devil"] {
+  --glass-bg: rgba(34, 10, 10, 0.88);
+  --glass-subtle-bg: rgba(18, 6, 8, 0.84);
+  --glass-chip-bg: rgba(62, 18, 16, 0.84);
+  --glass-active-bg: rgba(251, 146, 60, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cpath d='M0 32l12-10 12 10 12-10 12 10 12-10 12 10 12-10 12 10 12-10 12 10' fill='none' stroke='%23fb923c' stroke-opacity='0.28' stroke-width='1.8'/%3E%3Ccircle cx='98' cy='96' r='12' fill='%23fb923c' fill-opacity='0.14' stroke='%23ef4444' stroke-opacity='0.26' stroke-width='1.2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(251, 146, 60, 0.24) 0%, rgba(22, 6, 8, 0.44) 55%, rgba(220, 38, 38, 0.26) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(251, 146, 60, 0.16) 0%, rgba(220, 38, 38, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(251, 146, 60, 0.68);
+  --glass-shadow: 0 0 26px rgba(251, 146, 60, 0.3), inset 0 1px 0 rgba(254, 215, 170, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 146, 60, 0.34);
+}
+
+[data-ui-glass="chainsaw-devil"] body,
+[data-ui-glass="chainsaw-devil"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #120405 !important;
+  background-image:
+    radial-gradient(circle at 20% 18%, rgba(251, 146, 60, 0.26) 0%, transparent 44%),
+    radial-gradient(circle at 80% 78%, rgba(220, 38, 38, 0.26) 0%, transparent 48%);
+}
+
+[data-ui-glass="chainsaw-devil"] .studio-matte-ui .studio-canvas-desk { background-color: #0d0304 !important; }
+[data-ui-glass="chainsaw-devil"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fed7aa 0%, #fb923c 52%, #dc2626 100%) !important;
+  color: #1a0505 !important;
+  border-color: rgba(254, 215, 170, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(251, 146, 60, 0.58), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="chainsaw-devil"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fed7aa 0%, #fb923c 55%, #dc2626 100%);
+  border-color: rgba(254, 215, 170, 0.95);
+  box-shadow: 0 0 12px rgba(251, 146, 60, 0.76);
 }
 
 .frosted-matte {
@@ -1376,6 +1869,11 @@ button:hover .icon-anim-redo {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   box-shadow: none !important;
+}
+
+/* Let user-uploaded custom background shine behind the AnimationStudio canvas desk */
+[data-ui-glass="custom-image"] .studio-matte-ui .studio-canvas-desk {
+  background-color: transparent !important;
 }
 
 /* Touch-scrollable & centered layout inside the movable tool dock */

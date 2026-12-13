@@ -48,7 +48,6 @@ import {
   setApiBaseUrl,
 } from '../utils/apiBase';
 import {
-  CREATOR_TOP_THEMES,
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
   UI_GLASS_COLOR_PRESETS,
@@ -63,6 +62,8 @@ import {
 } from '../utils/uiGlassTheme';
 import { useUnlockedThemes } from '../utils/themeTokens';
 import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
+import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
+import { CustomThemeImageControl } from './CustomThemeImageControl';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 
 const DISCORD_INVITE_URL = 'https://discord.gg/4XWZmVvm3';
@@ -476,8 +477,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       style={{ minHeight: 'var(--app-vh, 100dvh)' }}
       className="bg-neutral-950 text-neutral-100 flex flex-col relative w-full overflow-x-clip"
     >
-      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in classic flat mode) */}
-      {glassMode !== 'flat' && (
+      {/* User-uploaded custom image background layer */}
+      <CustomThemeBackgroundLayer glassMode={glassMode} />
+
+      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat & custom-image modes) */}
+      {glassMode !== 'flat' && glassMode !== 'custom-image' && (
         <div
           aria-hidden="true"
           className="fixed inset-0 pointer-events-none overflow-hidden z-0"
@@ -521,7 +525,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                               ? 'radial-gradient(circle, rgba(20,184,166,0.28) 0%, rgba(244,63,94,0.12) 48%, transparent 74%)'
                                               : glassMode === 'persona-phantom'
                                                 ? 'radial-gradient(circle, rgba(220,38,38,0.34) 0%, rgba(248,250,252,0.08) 48%, transparent 74%)'
-                                                : 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
+                                                : glassMode === 'dragonball-saiyan'
+                                                  ? 'radial-gradient(circle, rgba(56,189,248,0.32) 0%, rgba(250,204,21,0.14) 48%, transparent 74%)'
+                                                  : glassMode === 'hollow-hallownest'
+                                                    ? 'radial-gradient(circle, rgba(186,230,253,0.26) 0%, rgba(148,163,184,0.1) 48%, transparent 74%)'
+                                                    : glassMode === 'minecraft-nether'
+                                                      ? 'radial-gradient(circle, rgba(217,70,239,0.32) 0%, rgba(251,146,60,0.12) 48%, transparent 74%)'
+                                                      : glassMode === 'aot-scouts'
+                                                        ? 'radial-gradient(circle, rgba(34,197,94,0.28) 0%, rgba(212,163,115,0.12) 48%, transparent 74%)'
+                                                        : glassMode === 'spiderverse-glitch'
+                                                          ? 'radial-gradient(circle, rgba(244,63,94,0.3) 0%, rgba(34,211,238,0.14) 48%, transparent 74%)'
+                                                          : glassMode === 'naruto-sage'
+                                                            ? 'radial-gradient(circle, rgba(249,115,22,0.32) 0%, rgba(220,38,38,0.12) 48%, transparent 74%)'
+                                                            : glassMode === 'witcher-wolf'
+                                                              ? 'radial-gradient(circle, rgba(245,158,11,0.26) 0%, rgba(148,163,184,0.1) 48%, transparent 74%)'
+                                                              : glassMode === 'godofwar-ragnarok'
+                                                                ? 'radial-gradient(circle, rgba(56,189,248,0.3) 0%, rgba(249,115,22,0.14) 48%, transparent 74%)'
+                                                                : glassMode === 'gotham-knight'
+                                                                  ? 'radial-gradient(circle, rgba(234,179,8,0.22) 0%, rgba(100,116,139,0.12) 48%, transparent 74%)'
+                                                                  : glassMode === 'chainsaw-devil'
+                                                                    ? 'radial-gradient(circle, rgba(251,146,60,0.32) 0%, rgba(220,38,38,0.16) 48%, transparent 74%)'
+                                                                    : 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
             }}
           />
           <div
@@ -553,7 +577,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                     ? 'radial-gradient(circle, rgba(244,63,94,0.26) 0%, transparent 70%)'
                                     : glassMode === 'onepiece-sun'
                                       ? 'radial-gradient(circle, rgba(14,165,233,0.26) 0%, transparent 70%)'
-                                      : 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
+                                      : glassMode === 'dragonball-saiyan'
+                                        ? 'radial-gradient(circle, rgba(250,204,21,0.26) 0%, transparent 70%)'
+                                        : glassMode === 'minecraft-nether'
+                                          ? 'radial-gradient(circle, rgba(251,146,60,0.24) 0%, transparent 70%)'
+                                          : glassMode === 'spiderverse-glitch'
+                                            ? 'radial-gradient(circle, rgba(34,211,238,0.28) 0%, transparent 70%)'
+                                            : glassMode === 'godofwar-ragnarok'
+                                              ? 'radial-gradient(circle, rgba(249,115,22,0.26) 0%, transparent 70%)'
+                                              : glassMode === 'chainsaw-devil'
+                                                ? 'radial-gradient(circle, rgba(220,38,38,0.28) 0%, transparent 70%)'
+                                                : 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
             }}
           />
           <div
@@ -581,7 +615,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                                 ? 'radial-gradient(circle, rgba(96,165,250,0.24) 0%, transparent 70%)'
                                 : glassMode === 'stranger-upside'
                                   ? 'radial-gradient(circle, rgba(220,38,38,0.24) 0%, transparent 70%)'
-                                  : 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
+                                  : glassMode === 'naruto-sage'
+                                    ? 'radial-gradient(circle, rgba(249,115,22,0.24) 0%, transparent 70%)'
+                                    : glassMode === 'hollow-hallownest'
+                                      ? 'radial-gradient(circle, rgba(186,230,253,0.22) 0%, transparent 70%)'
+                                      : glassMode === 'aot-scouts'
+                                        ? 'radial-gradient(circle, rgba(212,163,115,0.22) 0%, transparent 70%)'
+                                        : 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
             }}
           />
         </div>
@@ -2057,43 +2097,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 })}
               </div>
 
-              {(() => {
-                const lockedThemes = CREATOR_TOP_THEMES.filter((t) => !isThemeUnlocked(t.id));
-                if (lockedThemes.length === 0) return null;
-                return (
-                  <div className="pt-2 border-t border-white/10 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-neutral-300 flex items-center gap-1.5">
-                        <Lock className="w-3.5 h-3.5 text-amber-300" />
-                        Temas Top desbloqueables por token ({lockedThemes.length})
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {lockedThemes.map((t) => (
-                        <div
-                          key={t.id}
-                          className="rounded-xl border border-white/10 bg-black/30 p-2 flex items-center gap-2 opacity-75"
-                        >
-                          <div
-                            className="w-8 h-8 rounded-lg border shrink-0 flex items-center justify-center"
-                            style={getGlassModePreviewStyle(t.id, DEFAULT_UI_GLASS_COLOR, DEFAULT_UI_GLASS_BLUR)}
-                          >
-                            <Lock className="w-3.5 h-3.5 text-white drop-shadow" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-semibold text-neutral-200 truncate">
-                              {t.label}
-                            </div>
-                            <div className="text-[10px] text-neutral-400 truncate">
-                              {t.franchise}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
+              {(glassMode === 'custom-image' || isThemeUnlocked('custom-image')) && (
+                <CustomThemeImageControl
+                  compact
+                  onImageApplied={() => setGlassMode('custom-image')}
+                />
+              )}
 
               {/* Glass Blur Intensity */}
               <div className="pt-3 border-t border-white/10 space-y-2.5">

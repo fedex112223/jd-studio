@@ -50,7 +50,18 @@ service cloud.firestore {
         'elden-erdtree',
         'arcane-hextech',
         'kimetsu-sun',
-        'persona-phantom'
+        'persona-phantom',
+        'custom-image',
+        'dragonball-saiyan',
+        'hollow-hallownest',
+        'minecraft-nether',
+        'aot-scouts',
+        'spiderverse-glitch',
+        'naruto-sage',
+        'witcher-wolf',
+        'godofwar-ragnarok',
+        'gotham-knight',
+        'chainsaw-devil'
       ];
     }
 

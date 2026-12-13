@@ -32,7 +32,6 @@ import {
 import { GYX_AI_ICON_SRC } from '../utils/gyxDirector';
 import { getFrameLayerLiveEffects } from '../utils/layerEffects';
 import {
-  CREATOR_TOP_THEMES,
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
   UI_GLASS_COLOR_PRESETS,
@@ -48,6 +47,7 @@ import {
 import { useFirebaseAuthState } from '../utils/firebaseClient';
 import { useUnlockedThemes } from '../utils/themeTokens';
 import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
+import { CustomThemeImageControl } from './CustomThemeImageControl';
 import { BrushStrokePreview } from './BrushStrokePreview';
 import {
   EditableNumericBadge,
@@ -1852,43 +1852,12 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   })}
                 </div>
 
-                {(() => {
-                  const lockedThemes = CREATOR_TOP_THEMES.filter((t) => !isThemeUnlocked(t.id));
-                  if (lockedThemes.length === 0) return null;
-                  return (
-                    <div className="pt-2 border-t border-white/10 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-neutral-300 flex items-center gap-1.5">
-                          <Lock className="w-3.5 h-3.5 text-amber-300" />
-                          Temas Top desbloqueables por token ({lockedThemes.length})
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {lockedThemes.map((t) => (
-                          <div
-                            key={t.id}
-                            className="rounded-xl border border-white/10 bg-black/30 p-2 flex items-center gap-2 opacity-75"
-                          >
-                            <div
-                              className="w-8 h-8 rounded-lg border shrink-0 flex items-center justify-center"
-                              style={getGlassModePreviewStyle(t.id, DEFAULT_UI_GLASS_COLOR, DEFAULT_UI_GLASS_BLUR)}
-                            >
-                              <Lock className="w-3.5 h-3.5 text-white drop-shadow" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-[11px] font-semibold text-neutral-200 truncate">
-                                {t.label}
-                              </div>
-                              <div className="text-[10px] text-neutral-400 truncate">
-                                {t.franchise}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
+                {(glassMode === 'custom-image' || isThemeUnlocked('custom-image')) && (
+                  <CustomThemeImageControl
+                    compact
+                    onImageApplied={() => setGlassMode('custom-image')}
+                  />
+                )}
 
                 {/* Blur slider */}
                 <div className="pt-3 border-t border-white/10 space-y-2">
