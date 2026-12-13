@@ -1164,3 +1164,64 @@ export interface UnlockedPrivateSession {
   authProof: string;
   project: Project;
 }
+
+export type StudioKeybindCommand =
+  | 'undo'
+  | 'redo'
+  | 'copy'
+  | 'paste'
+  | 'cut-selection'
+  | 'deselect'
+  | 'toggle-play'
+  | 'prev-frame'
+  | 'next-frame'
+  | 'add-frame'
+  | 'duplicate-frame'
+  | 'delete-frame'
+  | 'clear-frame'
+  | 'hold-2'
+  | 'hold-3'
+  | 'add-layer'
+  | 'duplicate-layer'
+  | 'clear-layer'
+  | 'toggle-layer-visible'
+  | 'toggle-solo-layer'
+  | 'toggle-onion-skin'
+  | 'toggle-grid'
+  | 'toggle-flip-x'
+  | 'toggle-loop'
+  | 'toggle-fullscreen'
+  | 'toggle-grayscale'
+  | 'reset-view'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'rotate-cw'
+  | 'rotate-ccw'
+  | 'brush-size-up'
+  | 'brush-size-down'
+  | 'brush-size-up-big'
+  | 'brush-size-down-big'
+  | 'opacity-up'
+  | 'opacity-down'
+  | 'export-png'
+  | 'open-materials'
+  | 'open-gyx-ai'
+  | 'open-3d-studio'
+  | 'open-rigging-pro'
+  | 'open-novel-mechanics';
+
+export interface KeybindAction {
+  id: string;
+  kind: 'command' | 'tool';
+  command?: StudioKeybindCommand;
+  tool?: ToolType;
+}
+
+export interface StudioKeybind {
+  id: string;
+  name: string;
+  keyCombo: string;
+  enabled: boolean;
+  actions: KeybindAction[];
+}
+

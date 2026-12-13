@@ -14,7 +14,7 @@ import {
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon, CircleDot,
   Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route, Loader2,
-  Triangle, ArrowUpRight, Cloud, Gauge
+  Triangle, ArrowUpRight, Cloud, Gauge, Keyboard
 } from 'lucide-react';
 import { clampGlobalSpeedMultiplier } from '../utils/speedTiming';
 import {
@@ -81,9 +81,12 @@ import {
   SelectionState,
   StoryboardResult,
   StudioInteractionSettings,
+  StudioKeybind,
   ToolType,
   UiLayoutMode,
 } from '../types/animation';
+import { KeybindsSection } from './KeybindsSection';
+import { formatKeyComboDisplay } from '../utils/keybinds';
 
 interface GearMenuModalProps {
   open: boolean;
@@ -247,6 +250,10 @@ interface GearMenuModalProps {
   onDuplicateFrameToEnd?: () => void;
   onOpenNovelMechanics?: () => void;
   onOpenRiggingPro?: () => void;
+  keybinds?: StudioKeybind[];
+  onUpdateKeybinds?: (next: StudioKeybind[]) => void;
+  onResetKeybinds?: () => void;
+  onKeybindCaptureChange?: (capturing: boolean) => void;
 }
 
 type ModalTab =
@@ -403,6 +410,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onOpenNovelMechanics,
   onOpenRiggingPro,
   onOpenSpeedEditor,
+  keybinds = [],
+  onUpdateKeybinds,
+  onResetKeybinds,
+  onKeybindCaptureChange,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [glassMode, setGlassMode] = useUiGlassMode();
@@ -975,23 +986,43 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
 
 
-              {/* Search Tools */}
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={toolQuery}
-                  onChange={(e) => setToolQuery(e.target.value)}
-                  placeholder="Buscar herramienta (pincel, goma, lazo, nodos, simetría)..."
-                  className="w-full pl-8 pr-8 py-2 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
-                />
-                {toolQuery && (
+              {/* Search Tools + Quick Jump to Editable Keybinds */}
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={toolQuery}
+                    onChange={(e) => setToolQuery(e.target.value)}
+                    placeholder="Buscar herramienta (pincel, goma, lazo, nodos, simetría)..."
+                    className="w-full pl-8 pr-8 py-2 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
+                  />
+                  {toolQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setToolQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                {onUpdateKeybinds && (
                   <button
                     type="button"
-                    onClick={() => setToolQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white"
+                    onClick={() => {
+                      document
+                        .getElementById('studio-keybinds-section')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="px-3 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-100 text-xs font-semibold flex items-center gap-1.5 shrink-0 studio-interactive"
+                    title="Ir a la sección de Keybinds Editables"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <Keyboard className="w-3.5 h-3.5 text-neutral-300" />
+                    <span className="hidden xs:inline">Keybinds</span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-neutral-800 text-[10px] font-mono text-neutral-300">
+                      {keybinds.filter((k) => k.enabled && k.keyCombo).length}
+                    </span>
                   </button>
                 )}
               </div>
@@ -1205,6 +1236,17 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Editable Keybinds & Multi-Action Macros */}
+              {onUpdateKeybinds && onResetKeybinds && (
+                <KeybindsSection
+                  keybinds={keybinds}
+                  toolItems={toolItems.map((t) => ({ id: t.id, label: t.label }))}
+                  onUpdateKeybinds={onUpdateKeybinds}
+                  onResetKeybinds={onResetKeybinds}
+                  onCaptureActiveChange={onKeybindCaptureChange}
+                />
+              )}
             </div>
           )}
 
@@ -3993,29 +4035,44 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
               )}
 
-              {/* Keyboard Shortcuts Cheat Sheet */}
-              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2">
-                <span className="block text-xs font-semibold text-white">Atajos de Teclado</span>
+              {/* Keyboard Shortcuts Cheat Sheet (Live Editable Keybinds) */}
+              <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-semibold text-white">
+                    Atajos de Teclado ({keybinds.filter((k) => k.enabled && k.keyCombo).length})
+                  </span>
+                  {onUpdateKeybinds && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab('herramientas');
+                        window.setTimeout(() => {
+                          document
+                            .getElementById('studio-keybinds-section')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }, 60);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-[11px] font-semibold text-neutral-100 flex items-center gap-1.5"
+                    >
+                      <Keyboard className="w-3 h-3" />
+                      Editar en Herramientas
+                    </button>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
-                  {[
-                    ['B', 'Pincel'],
-                    ['E', 'Goma'],
-                    ['G', 'Relleno'],
-                    ['L', 'Lazo'],
-                    ['V', 'Transformar'],
-                    ['M', 'Mover Objeto'],
-                    ['R', 'Rotar 3D→2D'],
-                    ['H', 'Mano / Mover'],
-                    ['[ / ]', 'Tamaño - / +'],
-                    ['← / →', 'Frame - / +'],
-                    ['Espacio', 'Reproducir'],
-                    ['Ctrl+Z / Y', 'Deshacer / Rehacer'],
-                  ].map(([k, d]) => (
-                    <div key={k} className="flex items-center justify-between bg-neutral-900 border border-neutral-800 rounded-lg px-2 py-1.5">
-                      <span className="font-mono font-semibold text-neutral-200">{k}</span>
-                      <span className="text-neutral-400 truncate ml-2">{d}</span>
-                    </div>
-                  ))}
+                  {keybinds
+                    .filter((kb) => kb.enabled && kb.keyCombo)
+                    .map((kb) => (
+                      <div
+                        key={kb.id}
+                        className="flex items-center justify-between bg-neutral-900 border border-neutral-800 rounded-lg px-2 py-1.5"
+                      >
+                        <span className="font-mono font-semibold text-neutral-200 shrink-0">
+                          {formatKeyComboDisplay(kb.keyCombo)}
+                        </span>
+                        <span className="text-neutral-400 truncate ml-2">{kb.name}</span>
+                      </div>
+                    ))}
                 </div>
               </div>
             </div>

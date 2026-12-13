@@ -82,12 +82,22 @@ import {
   SmartLightMode,
   SpeedCurvePresetId,
   StudioInteractionSettings,
+  StudioKeybind,
+  StudioKeybindCommand,
+  KeybindAction,
   SymmetryMode,
   TextBubbleStyle,
   ToolType,
   TweenEasing,
   UiLayoutMode,
 } from '../types/animation';
+import {
+  formatKeyComboDisplay,
+  loadStoredKeybinds,
+  normalizeKeyboardEventToCombo,
+  resetStoredKeybinds,
+  saveStoredKeybinds,
+} from '../utils/keybinds';
 import {
   analyzeAudioFile,
   buildSmoothCurvePoints,
@@ -1329,6 +1339,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     return DEFAULT_STUDIO_SETTINGS;
   });
+  const [keybinds, setKeybinds] = useState<StudioKeybind[]>(() => loadStoredKeybinds());
+  const keybindsRef = useRef<StudioKeybind[]>(keybinds);
+  keybindsRef.current = keybinds;
+  const isCapturingKeybindRef = useRef<boolean>(false);
+
+  const handleUpdateKeybinds = (next: StudioKeybind[]) => {
+    setKeybinds(next);
+    saveStoredKeybinds(next);
+  };
+
+  const handleResetKeybinds = () => {
+    const defaults = resetStoredKeybinds();
+    setKeybinds(defaults);
+    showToastMsg('Keybinds restaurados a valores predeterminados');
+  };
   const touchTapRef = useRef<{
     maxPointers: number;
     startTime: number;
@@ -2988,27 +3013,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const keyboardActionsRef = useRef<{
-    undo: () => void;
-    redo: () => void;
-    copy: () => void;
-    paste: () => void;
+    executeAction: (action: KeybindAction) => void;
+    executeCommand: (cmd: StudioKeybindCommand) => void;
     selectTool: (t: ToolType) => void;
-    stepSize: (delta: number) => void;
-    stepFrame: (delta: number) => void;
-    togglePlay: () => void;
   }>({
-    undo: () => {},
-    redo: () => {},
-    copy: () => {},
-    paste: () => {},
+    executeAction: () => {},
+    executeCommand: () => {},
     selectTool: () => {},
-    stepSize: () => {},
-    stepFrame: () => {},
-    togglePlay: () => {},
   });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isCapturingKeybindRef.current) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -3019,43 +3037,28 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       ) {
         return;
       }
-      const key = e.key.toLowerCase();
-      if (e.ctrlKey || e.metaKey) {
-        if (key === 'z' && !e.shiftKey) {
-          e.preventDefault();
-          keyboardActionsRef.current.undo();
-        } else if ((key === 'z' && e.shiftKey) || key === 'y') {
-          e.preventDefault();
-          keyboardActionsRef.current.redo();
-        } else if (key === 'c') {
-          e.preventDefault();
-          keyboardActionsRef.current.copy();
-        } else if (key === 'v') {
-          e.preventDefault();
-          keyboardActionsRef.current.paste();
-        }
-        return;
-      }
-      if (e.altKey) return;
-      if (key === 'b') keyboardActionsRef.current.selectTool('pencil');
-      else if (key === 'e') keyboardActionsRef.current.selectTool('eraser');
-      else if (key === 'g') keyboardActionsRef.current.selectTool('fill');
-      else if (key === 'l') keyboardActionsRef.current.selectTool('lasso');
-      else if (key === 'v') keyboardActionsRef.current.selectTool('transform');
-      else if (key === 'm') keyboardActionsRef.current.selectTool('move-object');
-      else if (key === 'r') keyboardActionsRef.current.selectTool('rotate-3d-2d');
-      else if (key === 'h') keyboardActionsRef.current.selectTool('hand');
-      else if (e.key === '[') keyboardActionsRef.current.stepSize(-4);
-      else if (e.key === ']') keyboardActionsRef.current.stepSize(4);
-      else if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        keyboardActionsRef.current.stepFrame(-1);
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        keyboardActionsRef.current.stepFrame(1);
-      } else if (e.code === 'Space') {
-        e.preventDefault();
-        keyboardActionsRef.current.togglePlay();
+      const combo = normalizeKeyboardEventToCombo(e);
+      if (!combo) return;
+
+      const matched = keybindsRef.current.filter(
+        (kb) => kb.enabled && kb.keyCombo === combo && kb.actions.length > 0
+      );
+      if (matched.length === 0) return;
+
+      e.preventDefault();
+      const allActions = matched.flatMap((kb) => kb.actions);
+      if (allActions.length === 0) return;
+
+      keyboardActionsRef.current.executeAction(allActions[0]);
+      if (allActions.length > 1) {
+        allActions.slice(1).forEach((act, idx) => {
+          window.setTimeout(() => {
+            keyboardActionsRef.current.executeAction(act);
+          }, (idx + 1) * 24);
+        });
+        showToastMsg(
+          `Macro [${formatKeyComboDisplay(combo)}]: ${matched.map((m) => m.name).join(' + ')}`
+        );
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -13766,24 +13769,163 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
   };
 
+  const executeKeybindCommand = (cmd: StudioKeybindCommand) => {
+    switch (cmd) {
+      case 'undo':
+        handleUndo();
+        break;
+      case 'redo':
+        handleRedo();
+        break;
+      case 'copy':
+        handleCopy();
+        break;
+      case 'paste':
+        handlePaste();
+        break;
+      case 'cut-selection':
+        handleCutSelection();
+        break;
+      case 'deselect':
+        setSelection(null);
+        break;
+      case 'toggle-play':
+        if (!isDrawingOnly && project.frames.length > 1) {
+          setIsPlaying((p) => !p);
+        }
+        break;
+      case 'prev-frame':
+        if (!isDrawingOnly && project.frames.length > 1) {
+          setCurrentFrameIndex((idx) => Math.max(0, idx - 1));
+        }
+        break;
+      case 'next-frame':
+        if (!isDrawingOnly && project.frames.length > 1) {
+          setCurrentFrameIndex((idx) =>
+            Math.min(project.frames.length - 1, idx + 1)
+          );
+        }
+        break;
+      case 'add-frame':
+        if (!isDrawingOnly) handleAddFrame();
+        break;
+      case 'duplicate-frame':
+        if (!isDrawingOnly) handleDuplicateFrame();
+        break;
+      case 'delete-frame':
+        if (!isDrawingOnly) handleDeleteFrame();
+        break;
+      case 'clear-frame':
+        handleClearFrame();
+        break;
+      case 'hold-2':
+        if (!isDrawingOnly) handleHoldDuplicateFrame(2);
+        break;
+      case 'hold-3':
+        if (!isDrawingOnly) handleHoldDuplicateFrame(3);
+        break;
+      case 'add-layer':
+        handleAddLayer();
+        break;
+      case 'duplicate-layer':
+        handleDuplicateLayer(activeLayerId);
+        break;
+      case 'clear-layer':
+        handleClearLayer(activeLayerId, false);
+        break;
+      case 'toggle-layer-visible':
+        handleToggleLayerVisible(activeLayerId);
+        break;
+      case 'toggle-solo-layer':
+        handleToggleSoloLayer(activeLayerId);
+        break;
+      case 'toggle-onion-skin':
+        setOnionSkin((o) => !o);
+        break;
+      case 'toggle-grid':
+        setShowGrid((g) => !g);
+        break;
+      case 'toggle-flip-x':
+        setFlipX((f) => !f);
+        break;
+      case 'toggle-loop':
+        setIsLooping((l) => !l);
+        break;
+      case 'toggle-fullscreen':
+        handleToggleFullscreen();
+        break;
+      case 'toggle-grayscale':
+        setValueCheckGrayscale((v) => !v);
+        break;
+      case 'reset-view':
+        handleResetView();
+        break;
+      case 'zoom-in':
+        applySyncedView(
+          Math.min(8, +(viewRef.current.zoom * 1.2).toFixed(2)),
+          viewRef.current.rotation
+        );
+        break;
+      case 'zoom-out':
+        applySyncedView(
+          Math.max(0.15, +(viewRef.current.zoom / 1.2).toFixed(2)),
+          viewRef.current.rotation
+        );
+        break;
+      case 'rotate-cw':
+        applySyncedView(viewRef.current.zoom, viewRef.current.rotation + 15);
+        break;
+      case 'rotate-ccw':
+        applySyncedView(viewRef.current.zoom, viewRef.current.rotation - 15);
+        break;
+      case 'brush-size-up':
+        updateActiveToolSize(Math.max(1, Math.min(1500, activeToolSize + 4)));
+        break;
+      case 'brush-size-down':
+        updateActiveToolSize(Math.max(1, Math.min(1500, activeToolSize - 4)));
+        break;
+      case 'brush-size-up-big':
+        updateActiveToolSize(Math.max(1, Math.min(1500, activeToolSize + 16)));
+        break;
+      case 'brush-size-down-big':
+        updateActiveToolSize(Math.max(1, Math.min(1500, activeToolSize - 16)));
+        break;
+      case 'opacity-up':
+        setBrushOpacity((o) => Math.min(1, +(o + 0.1).toFixed(2)));
+        break;
+      case 'opacity-down':
+        setBrushOpacity((o) => Math.max(0.05, +(o - 0.1).toFixed(2)));
+        break;
+      case 'export-png':
+        exportFramePng(project, currentFrameIndex);
+        showToastMsg('Fotograma PNG descargado');
+        break;
+      case 'open-materials':
+        setMaterialsOpen(true);
+        break;
+      case 'open-gyx-ai':
+        setGyxAiOpen(true);
+        break;
+      case 'open-3d-studio':
+        setStudio3DOpen(true);
+        break;
+      case 'open-rigging-pro':
+        setRiggingProOpen(true);
+        break;
+      case 'open-novel-mechanics':
+        setNovelMechanicsOpen(true);
+        break;
+    }
+  };
+
   keyboardActionsRef.current = {
-    undo: handleUndo,
-    redo: handleRedo,
-    copy: handleCopy,
-    paste: handlePaste,
     selectTool: handleSelectToolUnified,
-    stepSize: (delta: number) => {
-      updateActiveToolSize(Math.max(2, Math.min(180, activeToolSize + delta)));
-    },
-    stepFrame: (delta: number) => {
-      if (isDrawingOnly || project.frames.length <= 1) return;
-      setCurrentFrameIndex((idx) =>
-        Math.max(0, Math.min(project.frames.length - 1, idx + delta))
-      );
-    },
-    togglePlay: () => {
-      if (!isDrawingOnly && project.frames.length > 1) {
-        setIsPlaying((p) => !p);
+    executeCommand: executeKeybindCommand,
+    executeAction: (action: KeybindAction) => {
+      if (action.kind === 'tool' && action.tool) {
+        handleSelectToolUnified(action.tool);
+      } else if (action.kind === 'command' && action.command) {
+        executeKeybindCommand(action.command);
       }
     },
   };
@@ -24128,6 +24270,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onDuplicateFrameToEnd={handleDuplicateFrameToEnd}
         onOpenNovelMechanics={() => setNovelMechanicsOpen(true)}
         onOpenRiggingPro={() => setRiggingProOpen(true)}
+        keybinds={keybinds}
+        onUpdateKeybinds={handleUpdateKeybinds}
+        onResetKeybinds={handleResetKeybinds}
+        onKeybindCaptureChange={(capturing) => {
+          isCapturingKeybindRef.current = capturing;
+        }}
       />
 
       {/* ANIMATION SPEED & CURVE EDITOR MODAL */}
