@@ -460,6 +460,192 @@
         "claimedCode",
         "unlockedAt"
       ]
+    },
+    "CommunityInvite": {
+      "title": "CommunityInvite",
+      "description": "Creator-exclusive customized community invitation card published globally across the entire server.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Document ID matching path parameter.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "communityName": {
+          "type": "string",
+          "description": "Displayed community name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Displayed community invitation description.",
+          "minLength": 1,
+          "maxLength": 320
+        },
+        "linkUrl": {
+          "type": "string",
+          "description": "External destination URL opened by the blue Abrir button.",
+          "minLength": 8,
+          "maxLength": 400,
+          "pattern": "^https?://.+"
+        },
+        "iconUrl": {
+          "type": "string",
+          "description": "Community icon image URL or compressed raster data URL.",
+          "minLength": 0,
+          "maxLength": 220000
+        },
+        "badgeText": {
+          "type": "string",
+          "description": "Optional header badge label above the community name.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "iconShape": {
+          "type": "string",
+          "enum": ["rounded", "circle", "square"],
+          "description": "Icon avatar frame geometry."
+        },
+        "bgColor1": {
+          "type": "string",
+          "description": "Primary hex background gradient color.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "bgColor2": {
+          "type": "string",
+          "description": "Secondary hex background gradient color.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "gradientAngle": {
+          "type": "number",
+          "description": "Background gradient angle in degrees (0-360)."
+        },
+        "accentColor": {
+          "type": "string",
+          "description": "Accent border, badge, and glow hex color.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "titleColor": {
+          "type": "string",
+          "description": "Community title hex color.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "textColor": {
+          "type": "string",
+          "description": "Description text hex color.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "buttonBlueTone": {
+          "type": "string",
+          "enum": ["electric", "royal", "sky", "neon", "ocean"],
+          "description": "Blue shade variant for the bottom Abrir action button."
+        },
+        "visualEffect": {
+          "type": "string",
+          "enum": ["none", "aurora", "neon-pulse", "sparkles", "holo-foil", "cyber-grid", "confetti-stars", "fire-embers"],
+          "description": "Animated visual effect applied to the card."
+        },
+        "effectIntensity": {
+          "type": "number",
+          "description": "Effect intensity multiplier from 0 to 1."
+        },
+        "borderStyle": {
+          "type": "string",
+          "enum": ["solid", "neon", "double", "glass"],
+          "description": "Card border visual treatment."
+        },
+        "borderRadius": {
+          "type": "number",
+          "description": "Card corner radius in px (8-40)."
+        },
+        "glassBlur": {
+          "type": "number",
+          "description": "Backdrop blur in px (0-32)."
+        },
+        "shadowGlow": {
+          "type": "number",
+          "description": "Outer glow intensity from 0 to 1."
+        },
+        "cardScale": {
+          "type": "number",
+          "description": "Pinch-adjusted card scale factor (0.55 to 1.85)."
+        },
+        "previewOffsetX": {
+          "type": "number",
+          "description": "Creator dragged horizontal offset on screen (-1200 to 1200)."
+        },
+        "previewOffsetY": {
+          "type": "number",
+          "description": "Creator dragged vertical offset on screen (-1200 to 1200)."
+        },
+        "showFloatingBanner": {
+          "type": "boolean",
+          "description": "Whether this invite also renders as a floating screen card at creator position and scale."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the card is visible to all server users."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "communityName",
+        "description",
+        "linkUrl",
+        "iconUrl",
+        "badgeText",
+        "iconShape",
+        "bgColor1",
+        "bgColor2",
+        "gradientAngle",
+        "accentColor",
+        "titleColor",
+        "textColor",
+        "buttonBlueTone",
+        "visualEffect",
+        "effectIntensity",
+        "borderStyle",
+        "borderRadius",
+        "glassBlur",
+        "shadowGlow",
+        "cardScale",
+        "previewOffsetX",
+        "previewOffsetY",
+        "showFloatingBanner",
+        "published",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -485,13 +671,19 @@
       "schema": {
         "$ref": "#/entities/ClaimableCode"
       },
-      "description": "Exact-key claimable theme token index (get-only, list denied)."
+      "description": "Exact-code lookup document synced by the creator so users can redeem a known token code without listing/scraping all tokens."
     },
     "/users/{userId}/unlocked_themes/{themeId}": {
       "schema": {
         "$ref": "#/entities/UserUnlockedTheme"
       },
       "description": "Cloud-synced themes unlocked by a signed-in user via active tokens."
+    },
+    "/community_invites/{inviteId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityInvite"
+      },
+      "description": "Creator-managed community invitation cards displayed across the entire server."
     }
   }
 }

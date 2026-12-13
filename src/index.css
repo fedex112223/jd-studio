@@ -2921,8 +2921,102 @@ button:hover .icon-anim-redo {
   .color-drop-splash,
   .color-drop-ripple,
   .color-btn-bounce,
-  .color-droplet-float {
+  .color-droplet-float,
+  .invite-fx-aurora,
+  .invite-fx-holo,
+  .invite-fx-neon,
+  .invite-fx-spark,
+  .invite-fx-ember,
+  .invite-fx-grid {
     animation: none !important;
   }
+}
+
+/* Creator Community Invitation Card Animated Effects */
+@keyframes inviteAuroraShift {
+  0%, 100% {
+    transform: translate3d(-8%, -6%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(8%, 6%, 0) scale(1.12);
+  }
+}
+
+@keyframes inviteHoloSweep {
+  0% {
+    transform: translateX(-120%) skewX(-18deg);
+  }
+  55%, 100% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+}
+
+@keyframes invitePulseGlow {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes inviteFloatSpark {
+  0%, 100% {
+    opacity: 0.25;
+    transform: translateY(0px) scale(0.85);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translateY(-8px) scale(1.18);
+  }
+}
+
+@keyframes inviteEmberRise {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.7);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-48px) scale(1.2);
+  }
+}
+
+@keyframes inviteGridScroll {
+  0% {
+    background-position: 0 0, 0 0;
+  }
+  100% {
+    background-position: 28px 28px, 28px 28px;
+  }
+}
+
+.invite-fx-aurora {
+  animation: inviteAuroraShift 7s ease-in-out infinite;
+}
+
+.invite-fx-holo {
+  animation: inviteHoloSweep 4.6s ease-in-out infinite;
+}
+
+.invite-fx-neon {
+  animation: invitePulseGlow 2.4s ease-in-out infinite;
+}
+
+.invite-fx-spark {
+  animation: inviteFloatSpark 2.8s ease-in-out infinite;
+}
+
+.invite-fx-ember {
+  animation: inviteEmberRise 3.1s linear infinite;
+}
+
+.invite-fx-grid {
+  animation: inviteGridScroll 5s linear infinite;
 }
 

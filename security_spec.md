@@ -9,6 +9,8 @@
 6. `ThemeToken` documents at `/theme_tokens/{tokenId}` and `ClaimableCode` documents at `/claimable_codes/{codeKey}` can ONLY be listed, created, updated, or deleted by the verified creator (`request.auth.token.email_verified == true && request.auth.token.email == 'jonascapo283@gmail.com'`).
 7. Non-creator clients can never `list` `/claimable_codes` or read `/theme_tokens`; they may only `get` `/claimable_codes/{codeKey}` by exact secret token code (containing zero PII).
 8. `UserUnlockedTheme` documents at `/users/{userId}/unlocked_themes/{themeId}` can only be read/written by `request.auth.uid == userId` with verified email, and writes strictly verify in Firestore Rules that `claimable_codes/{claimedCode}` exists, has `active == true`, and matches `themeId`.
+9. `CommunityInvite` documents at `/community_invites/{inviteId}` can only be created, updated, or deleted by the verified creator (`request.auth.token.email_verified == true && request.auth.token.email == 'jonascapo283@gmail.com'`), enforcing strict key allowlists, `ownerUid == request.auth.uid`, valid `https?://` `linkUrl`, safe `iconUrl` (`https?://` or safe raster `data:image/`), bounded colors/scales/offsets, and server timestamps.
+10. Non-creators can only read/list `CommunityInvite` documents where `published == true` (no draft leakage and zero PII stored).
 
 ## 2. The Adversarial Payloads (Must All Yield PERMISSION_DENIED)
 1. **Unauthenticated Create**: Unauthenticated client attempts `setDoc('/private_vaults/pv-evil-1', ...)`.
@@ -26,3 +28,6 @@
 13. **Non-Creator Token Management**: Any signed-in user other than verified `jonascapo283@gmail.com` attempts read/create/update/delete on `/theme_tokens` or write on `/claimable_codes`.
 14. **Token Scraping / Enumeration**: Non-creator attempts `getDocs(collection(db, 'claimable_codes'))` (`allow list: if false`).
 15. **Forged Theme Unlock**: User attempts writing `/users/{uid}/unlocked_themes/zelda-hyrule` referencing a nonexistent or deactivated (`active == false`) token code.
+16. **Non-Creator Invite Mutation**: Any user other than verified `jonascapo283@gmail.com` attempts create, update, or delete on `/community_invites/{inviteId}`.
+17. **Draft Invite Scraping**: Non-creator attempts reading or listing `/community_invites` documents with `published == false`.
+18. **Unsafe Invite URL / Icon Poisoning**: Creator or client payload with `javascript:` `linkUrl`, SVG `data:image/svg+xml` `iconUrl`, or out-of-range `cardScale`.

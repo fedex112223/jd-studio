@@ -16,4 +16,7 @@ export const DIRTY_DOZEN_PAYLOAD_TESTS = [
   { id: 14, name: 'Enumeration List Query on /claimable_codes', expected: 'PERMISSION_DENIED' },
   { id: 15, name: 'Forged Theme Unlock with Inactive or Fake Token Code', expected: 'PERMISSION_DENIED' },
   { id: 16, name: 'Unknown themeId Rejected by isUnlockableThemeId Allowlist', expected: 'PERMISSION_DENIED' },
+  { id: 17, name: 'Non-Creator Write or Delete on /community_invites', expected: 'PERMISSION_DENIED' },
+  { id: 18, name: 'Unscoped List or Draft Read (published == false) by Non-Creator on /community_invites', expected: 'PERMISSION_DENIED' },
+  { id: 19, name: 'Unsafe linkUrl (javascript:) or Invalid Color/Scale on /community_invites', expected: 'PERMISSION_DENIED' },
 ] as const;

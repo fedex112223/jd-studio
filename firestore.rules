@@ -1,6 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
@@ -283,6 +284,136 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidCommunityInvite(data, inviteId) {
+      return data.keys().hasAll([
+          'id',
+          'communityName',
+          'description',
+          'linkUrl',
+          'iconUrl',
+          'badgeText',
+          'iconShape',
+          'bgColor1',
+          'bgColor2',
+          'gradientAngle',
+          'accentColor',
+          'titleColor',
+          'textColor',
+          'buttonBlueTone',
+          'visualEffect',
+          'effectIntensity',
+          'borderStyle',
+          'borderRadius',
+          'glassBlur',
+          'shadowGlow',
+          'cardScale',
+          'previewOffsetX',
+          'previewOffsetY',
+          'showFloatingBanner',
+          'published',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'communityName',
+          'description',
+          'linkUrl',
+          'iconUrl',
+          'badgeText',
+          'iconShape',
+          'bgColor1',
+          'bgColor2',
+          'gradientAngle',
+          'accentColor',
+          'titleColor',
+          'textColor',
+          'buttonBlueTone',
+          'visualEffect',
+          'effectIntensity',
+          'borderStyle',
+          'borderRadius',
+          'glassBlur',
+          'shadowGlow',
+          'cardScale',
+          'previewOffsetX',
+          'previewOffsetY',
+          'showFloatingBanner',
+          'published',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == inviteId
+        && isValidId(data.id)
+        && data.communityName is string
+        && data.communityName.size() >= 1
+        && data.communityName.size() <= 80
+        && data.description is string
+        && data.description.size() >= 1
+        && data.description.size() <= 320
+        && data.linkUrl is string
+        && data.linkUrl.size() >= 8
+        && data.linkUrl.size() <= 400
+        && data.linkUrl.matches('^https?://.+')
+        && data.iconUrl is string
+        && data.iconUrl.size() <= 220000
+        && (
+          data.iconUrl.size() == 0
+          || data.iconUrl.matches('^https?://.+')
+          || data.iconUrl.matches('^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$')
+        )
+        && data.badgeText is string
+        && data.badgeText.size() <= 40
+        && data.iconShape in ['rounded', 'circle', 'square']
+        && isValidHexColor(data.bgColor1)
+        && isValidHexColor(data.bgColor2)
+        && data.gradientAngle is number
+        && data.gradientAngle >= 0
+        && data.gradientAngle <= 360
+        && isValidHexColor(data.accentColor)
+        && isValidHexColor(data.titleColor)
+        && isValidHexColor(data.textColor)
+        && data.buttonBlueTone in ['electric', 'royal', 'sky', 'neon', 'ocean']
+        && data.visualEffect in ['none', 'aurora', 'neon-pulse', 'sparkles', 'holo-foil', 'cyber-grid', 'confetti-stars', 'fire-embers']
+        && data.effectIntensity is number
+        && data.effectIntensity >= 0
+        && data.effectIntensity <= 1
+        && data.borderStyle in ['solid', 'neon', 'double', 'glass']
+        && data.borderRadius is number
+        && data.borderRadius >= 8
+        && data.borderRadius <= 40
+        && data.glassBlur is number
+        && data.glassBlur >= 0
+        && data.glassBlur <= 32
+        && data.shadowGlow is number
+        && data.shadowGlow >= 0
+        && data.shadowGlow <= 1
+        && data.cardScale is number
+        && data.cardScale >= 0.55
+        && data.cardScale <= 1.85
+        && data.previewOffsetX is number
+        && data.previewOffsetX >= -1200
+        && data.previewOffsetX <= 1200
+        && data.previewOffsetY is number
+        && data.previewOffsetY >= -1200
+        && data.previewOffsetY <= 1200
+        && data.showFloatingBanner is bool
+        && data.published is bool
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1
+        && data.ownerUid.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /theme_tokens/{tokenId} {
       allow get: if isCreator() && isValidId(tokenId);
       allow list: if isCreator();
@@ -436,6 +567,56 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
           && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid;
       }
+    }
+
+    match /community_invites/{inviteId} {
+      allow get: if isValidId(inviteId)
+        && (existing().published == true || isCreator());
+
+      allow list: if existing().published == true || isCreator();
+
+      allow create: if isCreator()
+        && isValidId(inviteId)
+        && isValidCommunityInvite(incoming(), inviteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isCreator()
+        && isValidId(inviteId)
+        && isValidCommunityInvite(incoming(), inviteId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'communityName',
+          'description',
+          'linkUrl',
+          'iconUrl',
+          'badgeText',
+          'iconShape',
+          'bgColor1',
+          'bgColor2',
+          'gradientAngle',
+          'accentColor',
+          'titleColor',
+          'textColor',
+          'buttonBlueTone',
+          'visualEffect',
+          'effectIntensity',
+          'borderStyle',
+          'borderRadius',
+          'glassBlur',
+          'shadowGlow',
+          'cardScale',
+          'previewOffsetX',
+          'previewOffsetY',
+          'showFloatingBanner',
+          'published',
+          'updatedAt'
+        ]);
+
+      allow delete: if isCreator() && isValidId(inviteId);
     }
   }
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Film, Plus, ArrowLeftRight, Trash2, Play, X, Check, Pencil,
@@ -62,6 +62,12 @@ import {
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
 import { useUnlockedThemes } from '../utils/themeTokens';
+import {
+  CommunityInviteRecord,
+  DEFAULT_COMMUNITY_INVITE_DRAFT,
+} from '../utils/communityInvites';
+import { subscribePublishedCommunityInvites } from '../utils/communityInvitesApi';
+import { CommunityInviteCard } from './CommunityInviteCard';
 import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
 import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
 import { CustomThemeImageControl } from './CustomThemeImageControl';
@@ -123,6 +129,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [legalFullscreenOpen, setLegalFullscreenOpen] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [importError, setImportError] = useState('');
+  const importFileInputRef = useRef<HTMLInputElement>(null);
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
@@ -130,6 +137,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   // Private encrypted project folders & creator/unlocked themes state
   const { user: firebaseUser } = useFirebaseAuthState();
   const { creatorMode, isThemeUnlocked } = useUnlockedThemes(firebaseUser);
+  const [publishedInvites, setPublishedInvites] = useState<CommunityInviteRecord[]>([]);
+  const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
   const [syncingVaultId, setSyncingVaultId] = useState<string | null>(null);
   const [privateVaultBannerError, setPrivateVaultBannerError] = useState('');
@@ -260,6 +269,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
       window.clearTimeout(timer);
     };
   }, [privateSearchQuery, firebaseUser?.uid]);
+
+  // Live subscription to creator-published community invitation cards visible across the entire server
+  useEffect(() => {
+    const unsub = subscribePublishedCommunityInvites((invites) => {
+      setPublishedInvites(invites);
+    });
+    return unsub;
+  }, []);
 
   const handleToggleGoogleCloud = async () => {
     setPrivateVaultBannerError('');
@@ -594,28 +611,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
               setGlassMenuOpen(true);
             }}
             className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
-            title="Configuración (Aspecto UI, Reclamar Tokens y Almacenamiento)"
+            title="Configuración (Aspecto UI, Importar .jd / .json, Tokens y Almacenamiento)"
+            aria-label="Configuración (Aspecto UI, Importar .jd / .json, Tokens y Almacenamiento)"
           >
             <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-neutral-200 icon-anim-gear" />
           </button>
 
-          <label
-            className="h-10 sm:h-11 px-3 sm:px-3.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shrink-0 studio-interactive"
-            title="Importar proyecto .jd o respaldo .json"
-          >
-            <Upload className="w-4 h-4 text-neutral-300 icon-anim-home" />
-            <span className="hidden sm:inline">Importar .jd / .json</span>
-            <input
-              type="file"
-              accept=".jd,.json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleImportJdOrJsonFile(file);
-                e.target.value = '';
-              }}
-            />
-          </label>
           <button
             onClick={() => setCreatorOpen(true)}
             className="h-10 sm:h-11 px-3 sm:px-4 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 studio-sheen-btn"
@@ -626,10 +627,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </header>
 
+      {/* Top-Left Circular "!" Invitation Trigger directly below Home top bar */}
+      <div className="sticky top-[62px] sm:top-[70px] z-[45] w-full px-3 sm:px-5 pt-2.5 pointer-events-none flex items-center justify-start">
+        <button
+          type="button"
+          onClick={() => setInviteDrawerOpen((prev) => !prev)}
+          aria-expanded={inviteDrawerOpen}
+          aria-label={
+            publishedInvites.length > 0
+              ? `Ver ${publishedInvites.length} ${publishedInvites.length === 1 ? 'tarjeta' : 'tarjetas'} de invitación`
+              : 'Ver tarjeta de invitación del servidor'
+          }
+          title="Ver tarjetas de invitación"
+          className="pointer-events-auto relative w-11 h-11 rounded-full bg-gradient-to-br from-blue-600 via-blue-500 to-sky-400 hover:brightness-110 active:scale-95 border-2 border-white/85 text-white shadow-[0_6px_22px_rgba(37,99,235,0.68)] flex items-center justify-center transition-transform studio-interactive"
+        >
+          <span className="text-xl font-black leading-none select-none" aria-hidden="true">
+            !
+          </span>
+          {publishedInvites.length > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 border border-neutral-950 text-neutral-950 text-[10px] font-black leading-none flex items-center justify-center shadow">
+              {publishedInvites.length}
+            </span>
+          )}
+        </button>
+      </div>
+
       {/* Main Home Content */}
       <main
         className={`relative z-10 max-w-6xl w-full mx-auto ${
-          screen.isCompactWidth ? 'px-3 py-5 space-y-7' : 'px-4 sm:px-6 md:px-10 py-7 sm:py-8 space-y-9 sm:space-y-10'
+          screen.isCompactWidth ? 'px-3 pt-2.5 pb-6 space-y-7' : 'px-4 sm:px-6 md:px-10 pt-3 sm:pt-4 pb-8 space-y-9 sm:space-y-10'
         } flex-1 safe-pb`}
       >
         {importError && (
@@ -1402,7 +1428,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* How to Use Tools & Effects Visual Guide */}
         <HowToGuideSection onOpenCreator={() => setCreatorOpen(true)} />
 
-        {/* Suggested Community & Invitation Cards */}
+        {/* Suggested Community & Studio Resources */}
         <section className="space-y-4 pb-8">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -1538,6 +1564,95 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
       </main>
+
+      {/* Deployed Creator Invitation Cards Overlay triggered by top-left "!" button */}
+      {inviteDrawerOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setInviteDrawerOpen(false)}
+          onWheel={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-[105] bg-black/70 backdrop-blur-sm flex items-start justify-start p-3 sm:p-6 pt-[74px] sm:pt-[84px] overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Tarjetas de invitación del servidor"
+            className="frosted-matte border border-white/15 rounded-3xl w-full max-w-4xl p-4 sm:p-5 space-y-4 shadow-2xl studio-modal-content"
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-blue-600 border border-white/60 text-white font-black text-sm flex items-center justify-center shrink-0">
+                  !
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                    {publishedInvites.length > 1
+                      ? `Tarjetas de Invitación (${publishedInvites.length})`
+                      : 'Tarjeta de Invitación de la Comunidad'}
+                  </h2>
+                  <p className="text-[11px] text-neutral-300/80 truncate">
+                    Invitaciones oficiales publicadas en el servidor
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                {creatorMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInviteDrawerOpen(false);
+                      window.dispatchEvent(new CustomEvent('jdstudio-open-invite-editor'));
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-400/60 text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Crown className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Editar</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setInviteDrawerOpen(false)}
+                  aria-label="Cerrar tarjetas de invitación"
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              {(publishedInvites.length > 0 ? publishedInvites : [DEFAULT_COMMUNITY_INVITE_DRAFT]).map(
+                (invite, idx) => {
+                  const key =
+                    'id' in invite && typeof invite.id === 'string'
+                      ? invite.id
+                      : `default-invite-${idx}`;
+                  const maxWidthPx = Math.round(
+                    440 * Math.max(0.7, Math.min(1.35, invite.cardScale))
+                  );
+                  return (
+                    <div
+                      key={key}
+                      className={`w-full ${
+                        (publishedInvites.length <= 1) ? 'md:col-span-2 flex justify-center' : ''
+                      }`}
+                    >
+                      <div
+                        className="w-full max-w-full"
+                        style={{ maxWidth: `min(100%, ${maxWidthPx}px)` }}
+                      >
+                        <CommunityInviteCard invite={invite} />
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
 
       {/* Bottom Legal / Copyright Bar */}
       <footer className="relative z-10 border-t border-neutral-800/80 bg-neutral-950/90 safe-pb">
@@ -1885,7 +2000,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-white">Configuración de Inicio</h3>
                   <p className="text-[11px] text-neutral-300/80">
-                    Aspecto de interfaz, almacenamiento real y servidor APK
+                    Aspecto, importar .jd / .json, almacenamiento y servidor APK
                   </p>
                 </div>
               </div>
@@ -2269,11 +2384,35 @@ export const HomeView: React.FC<HomeViewProps> = ({
               )}
             </div>
 
-            <div className="px-4 py-3 border-t border-white/10 frosted-matte-subtle shrink-0">
+            <div className="px-4 py-3 border-t border-white/10 frosted-matte-subtle shrink-0 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => importFileInputRef.current?.click()}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-neutral-100 text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap studio-interactive"
+                title="Importar proyecto .jd o respaldo .json"
+              >
+                <Upload className="w-4 h-4 text-sky-300 shrink-0 icon-anim-home" />
+                <span>Importar .jd / .json</span>
+              </button>
+              <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".jd,.json,application/json"
+                className="hidden"
+                aria-label="Seleccionar archivo .jd o .json para importar"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    handleImportJdOrJsonFile(file);
+                    setGlassMenuOpen(false);
+                  }
+                  e.target.value = '';
+                }}
+              />
               <button
                 type="button"
                 onClick={() => setGlassMenuOpen(false)}
-                className="w-full py-2.5 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 studio-interactive"
+                className="px-5 py-2.5 rounded-xl bg-neutral-200 hover:bg-white text-neutral-950 text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 studio-interactive"
               >
                 <Check className="w-4 h-4" />
                 Listo
