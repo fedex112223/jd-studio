@@ -34,6 +34,7 @@ import {
   useFirebaseAuthState,
 } from '../utils/firebaseClient';
 import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
+import { EditableNumericBadge } from './EditableNumericBadge';
 
 interface CreatePrivateVaultModalProps {
   open: boolean;
@@ -209,7 +210,8 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
     } else {
       const safeW = Math.max(128, Math.min(4096, Number(width) || 1080));
       const safeH = Math.max(128, Math.min(4096, Number(height) || 1920));
-      const frameCount = mode === 'drawing' ? 1 : Math.max(1, initialFrames);
+      const safeFps = Math.max(1, Math.min(60, Math.round(fps) || 12));
+      const frameCount = mode === 'drawing' ? 1 : Math.max(1, Math.round(initialFrames) || 1);
       projectToEncrypt = {
         id: `proj-priv-${Date.now()}`,
         name: cleanName,
@@ -217,7 +219,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
         width: safeW,
         height: safeH,
         dpi: 150,
-        fps,
+        fps: safeFps,
         paperColor,
         updatedAt: Date.now(),
         layers: [
@@ -552,16 +554,27 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
                 </div>
 
                 {mode === 'animation' && (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <span className="text-[11px] text-neutral-400 block mb-1">FPS</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-neutral-400">FPS (1–60)</span>
+                        <EditableNumericBadge
+                          value={fps}
+                          min={1}
+                          max={60}
+                          suffix=" fps"
+                          compact
+                          ariaLabel="FPS del proyecto remoto"
+                          onChange={(val) => setFps(val)}
+                        />
+                      </div>
                       <div className="flex gap-1 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
-                        {[8, 12, 24].map((v) => (
+                        {[8, 12, 24, 60].map((v) => (
                           <button
                             type="button"
                             key={v}
                             onClick={() => setFps(v)}
-                            className={`flex-1 py-1 rounded-lg text-xs font-mono ${
+                            className={`flex-1 py-1 rounded-lg text-xs font-mono tabular-nums ${
                               fps === v ? 'bg-neutral-200 text-neutral-950 font-bold' : 'text-neutral-400'
                             }`}
                           >
@@ -570,15 +583,25 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
                         ))}
                       </div>
                     </div>
-                    <div>
-                      <span className="text-[11px] text-neutral-400 block mb-1">Fotogramas</span>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-neutral-400">Fotogramas</span>
+                        <EditableNumericBadge
+                          value={initialFrames}
+                          min={1}
+                          suffix=" fot."
+                          compact
+                          ariaLabel="Fotogramas iniciales del proyecto remoto"
+                          onChange={(val) => setInitialFrames(val)}
+                        />
+                      </div>
                       <div className="flex gap-1 bg-neutral-900 p-1 rounded-xl border border-neutral-800">
-                        {[2, 4, 8].map((c) => (
+                        {[2, 4, 8, 12].map((c) => (
                           <button
                             type="button"
                             key={c}
                             onClick={() => setInitialFrames(c)}
-                            className={`flex-1 py-1 rounded-lg text-xs font-mono ${
+                            className={`flex-1 py-1 rounded-lg text-xs font-mono tabular-nums ${
                               initialFrames === c ? 'bg-neutral-200 text-neutral-950 font-bold' : 'text-neutral-400'
                             }`}
                           >

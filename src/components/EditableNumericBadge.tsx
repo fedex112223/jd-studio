@@ -17,7 +17,7 @@ export function sliderPosToBrushSize(pos: number, maxSize: number = 1500, expone
 interface EditableNumericBadgeProps {
   value: number;
   min: number;
-  max: number;
+  max?: number;
   suffix?: string;
   onChange: (next: number) => void;
   ariaLabel: string;
@@ -41,7 +41,12 @@ export const EditableNumericBadge: React.FC<EditableNumericBadgeProps> = ({
   onInteractStart,
   onInteractEnd,
 }) => {
-  const roundedValue = Math.max(min, Math.min(max, Math.round(value)));
+  const clampVal = (n: number) => {
+    const floored = Math.max(min, n);
+    return max !== undefined ? Math.min(max, floored) : floored;
+  };
+
+  const roundedValue = clampVal(Math.round(value));
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(String(roundedValue));
 
@@ -62,7 +67,7 @@ export const EditableNumericBadge: React.FC<EditableNumericBadgeProps> = ({
       setDraft(String(roundedValue));
       return;
     }
-    const clamped = Math.max(min, Math.min(max, parsed));
+    const clamped = clampVal(parsed);
     setDraft(String(clamped));
     if (clamped !== roundedValue) {
       onChange(clamped);
@@ -74,13 +79,13 @@ export const EditableNumericBadge: React.FC<EditableNumericBadgeProps> = ({
     setDraft(raw);
     if (!raw) return;
     const parsed = parseInt(raw, 10);
-    if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
+    if (Number.isFinite(parsed) && parsed >= min && (max === undefined || parsed <= max)) {
       onChange(parsed);
     }
   };
 
   const stepBy = (delta: number) => {
-    const next = Math.max(min, Math.min(max, roundedValue + delta));
+    const next = clampVal(roundedValue + delta);
     setDraft(String(next));
     onChange(next);
   };
@@ -104,12 +109,14 @@ export const EditableNumericBadge: React.FC<EditableNumericBadgeProps> = ({
     }
   };
 
+  const rangeHint = max !== undefined ? `${min}–${max}${suffix}` : `${min}+${suffix} (sin límite)`;
+
   if (compact) {
     return (
       <div
         onPointerDown={(e) => e.stopPropagation()}
         onWheel={(e) => e.stopPropagation()}
-        className="inline-flex items-center justify-center bg-neutral-950/90 border border-white/15 focus-within:border-amber-400 rounded-lg px-1 py-0.5 max-w-[54px] transition-colors"
+        className="inline-flex items-center justify-center bg-neutral-950/90 border border-white/15 focus-within:border-amber-400 rounded-lg px-1 py-0.5 max-w-[74px] transition-colors"
       >
         <input
           type="text"
@@ -131,8 +138,8 @@ export const EditableNumericBadge: React.FC<EditableNumericBadgeProps> = ({
           }}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
-          title={`Editar ${ariaLabel} (${min}–${max}${suffix})`}
-          className="w-8 bg-transparent text-center text-[10px] font-mono tabular-nums text-white outline-none selection:bg-amber-400 selection:text-neutral-950"
+          title={`Editar ${ariaLabel} (${rangeHint})`}
+          className="w-10 bg-transparent text-center text-[10px] font-mono tabular-nums text-white outline-none selection:bg-amber-400 selection:text-neutral-950"
         />
         {suffix && (
           <span className="text-[9px] font-mono text-neutral-400 select-none pointer-events-none">
@@ -182,8 +189,8 @@ export const EditableNumericBadge: React.FC<EditableNumericBadgeProps> = ({
           }}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
-          title={`Escribe un número (${min}–${max}${suffix})`}
-          className="w-11 bg-transparent text-right text-xs font-mono tabular-nums text-white outline-none selection:bg-amber-400 selection:text-neutral-950"
+          title={`Escribe un número (${rangeHint})`}
+          className={`${max === undefined ? 'w-14' : 'w-11'} bg-transparent text-right text-xs font-mono tabular-nums text-white outline-none selection:bg-amber-400 selection:text-neutral-950`}
         />
         {suffix && (
           <span className="text-[11px] font-mono text-neutral-400 ml-0.5 select-none pointer-events-none">
@@ -196,7 +203,7 @@ export const EditableNumericBadge: React.FC<EditableNumericBadgeProps> = ({
           type="button"
           tabIndex={tabIndex}
           onClick={(e) => stepBy(e.shiftKey ? 10 : 1)}
-          disabled={roundedValue >= max}
+          disabled={max !== undefined && roundedValue >= max}
           className="w-6 h-6 rounded-lg bg-neutral-800 hover:bg-neutral-700 disabled:opacity-35 border border-neutral-700 text-neutral-200 flex items-center justify-center transition-colors"
           title={`Aumentar (${ariaLabel})`}
           aria-label={`Aumentar ${ariaLabel}`}

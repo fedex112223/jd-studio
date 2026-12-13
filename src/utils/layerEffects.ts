@@ -1,4 +1,5 @@
 import {
+  AtmosphereFilterPresetId,
   CanvasElement,
   EffectLoopConfig,
   LayerEffectsConfig,
@@ -8,6 +9,142 @@ import {
 } from '../types/animation';
 import { drawElement, getCachedBitmap, registerBitmapCanvas } from './canvasRenderer';
 import { captureLayerArtwork } from './transformMesh';
+
+export interface AtmosphereFilterPresetDef {
+  id: AtmosphereFilterPresetId;
+  label: string;
+  description: string;
+  shadowTint: [number, number, number];
+  highlightTint: [number, number, number];
+  brightnessMult: number;
+  contrastMult: number;
+  saturationMult: number;
+  tintMix: number;
+  swatchGradient: string;
+}
+
+export const ATMOSPHERE_FILTER_PRESETS: AtmosphereFilterPresetDef[] = [
+  {
+    id: 'nocturno',
+    label: 'Nocturno',
+    description: 'Azula la capa con tonos nocturnos, baja el brillo y satura un poco',
+    shadowTint: [10, 32, 96],
+    highlightTint: [78, 134, 248],
+    brightnessMult: 0.62,
+    contrastMult: 1.08,
+    saturationMult: 1.18,
+    tintMix: 0.56,
+    swatchGradient: 'linear-gradient(135deg, #0b1d51 0%, #2563eb 100%)',
+  },
+  {
+    id: 'diurno',
+    label: 'Diurno',
+    description: 'Luz diurna limpia, clara y nítida con colores equilibrados',
+    shadowTint: [210, 232, 255],
+    highlightTint: [255, 252, 238],
+    brightnessMult: 1.12,
+    contrastMult: 1.06,
+    saturationMult: 1.12,
+    tintMix: 0.22,
+    swatchGradient: 'linear-gradient(135deg, #7dd3fc 0%, #fef9c3 100%)',
+  },
+  {
+    id: 'amanecer',
+    label: 'Amanecer',
+    description: 'Sombras frescas lavanda y luces rosado-doradas de alba',
+    shadowTint: [92, 82, 152],
+    highlightTint: [255, 186, 146],
+    brightnessMult: 1.04,
+    contrastMult: 1.04,
+    saturationMult: 1.14,
+    tintMix: 0.36,
+    swatchGradient: 'linear-gradient(135deg, #6d597a 0%, #ffb4a2 100%)',
+  },
+  {
+    id: 'manana',
+    label: 'Mañana',
+    description: 'Brisa matinal fresca con tonos celestes y luz suave',
+    shadowTint: [130, 195, 240],
+    highlightTint: [255, 248, 214],
+    brightnessMult: 1.09,
+    contrastMult: 1.05,
+    saturationMult: 1.1,
+    tintMix: 0.28,
+    swatchGradient: 'linear-gradient(135deg, #38bdf8 0%, #fef08a 100%)',
+  },
+  {
+    id: 'mediodia',
+    label: 'Mediodía',
+    description: 'Sol alto, contraste firme y color vibrante de pleno día',
+    shadowTint: [255, 236, 178],
+    highlightTint: [255, 253, 240],
+    brightnessMult: 1.18,
+    contrastMult: 1.16,
+    saturationMult: 1.18,
+    tintMix: 0.24,
+    swatchGradient: 'linear-gradient(135deg, #fde047 0%, #ffffff 100%)',
+  },
+  {
+    id: 'tarde',
+    label: 'Tarde',
+    description: 'Luz cálida ambarina de media tarde con saturación rica',
+    shadowTint: [148, 86, 44],
+    highlightTint: [255, 210, 128],
+    brightnessMult: 0.98,
+    contrastMult: 1.07,
+    saturationMult: 1.15,
+    tintMix: 0.36,
+    swatchGradient: 'linear-gradient(135deg, #b45309 0%, #fcd34d 100%)',
+  },
+  {
+    id: 'atardecer',
+    label: 'Atardecer',
+    description: 'Hora dorada naranja y sombras púrpura de puesta de sol',
+    shadowTint: [110, 38, 92],
+    highlightTint: [255, 138, 66],
+    brightnessMult: 0.88,
+    contrastMult: 1.12,
+    saturationMult: 1.28,
+    tintMix: 0.48,
+    swatchGradient: 'linear-gradient(135deg, #7e22ce 0%, #f97316 100%)',
+  },
+  {
+    id: 'crepusculo',
+    label: 'Crepúsculo',
+    description: 'Hora azul-violeta justo antes de caer la noche',
+    shadowTint: [34, 28, 98],
+    highlightTint: [176, 114, 232],
+    brightnessMult: 0.75,
+    contrastMult: 1.1,
+    saturationMult: 1.2,
+    tintMix: 0.5,
+    swatchGradient: 'linear-gradient(135deg, #1e1b4b 0%, #a855f7 100%)',
+  },
+  {
+    id: 'medianoche',
+    label: 'Medianoche',
+    description: 'Oscuridad cobalto profunda con contraste lunar marcado',
+    shadowTint: [6, 16, 56],
+    highlightTint: [46, 88, 178],
+    brightnessMult: 0.48,
+    contrastMult: 1.18,
+    saturationMult: 1.16,
+    tintMix: 0.64,
+    swatchGradient: 'linear-gradient(135deg, #020617 0%, #1d4ed8 100%)',
+  },
+  {
+    id: 'nublado',
+    label: 'Nublado',
+    description: 'Luz difusa gris-azulada de tormenta suave y tonos contenidos',
+    shadowTint: [78, 94, 118],
+    highlightTint: [198, 212, 228],
+    brightnessMult: 0.91,
+    contrastMult: 0.92,
+    saturationMult: 0.82,
+    tintMix: 0.42,
+    swatchGradient: 'linear-gradient(135deg, #475569 0%, #cbd5e1 100%)',
+  },
+];
 
 export const EFFECT_PADDING = 84;
 
@@ -292,6 +429,15 @@ export function createDefaultEffectsConfig(): LayerEffectsConfig {
     watercolorEdge: { enabled: false, bleed: 4, darkness: 0.55, seed: 1, loop: defaultLoop() },
     goldFoil: { enabled: false, shine: 0.8, contrast: 1.35, hue: 42, loop: defaultLoop() },
     kaleidoMirror: { enabled: false, segments: 6, rotation: 0, mix: 0.85, loop: defaultLoop() },
+    atmosphereFilter: {
+      enabled: false,
+      preset: 'nocturno',
+      intensity: 1.0,
+      brightness: 0,
+      saturation: 1.0,
+      tintStrength: 1.0,
+      loop: defaultLoop(),
+    },
   };
 }
 
@@ -643,6 +789,25 @@ export function resolveAnimatedEffectsConfig(
       config.kaleidoMirror?.enabled && config.kaleidoMirror.loop?.enabled
         ? { ...config.kaleidoMirror, rotation: (config.kaleidoMirror.rotation + speedOf(config.kaleidoMirror) * 65) % 360 }
         : config.kaleidoMirror,
+    atmosphereFilter:
+      config.atmosphereFilter?.enabled && config.atmosphereFilter.loop?.enabled
+        ? {
+            ...config.atmosphereFilter,
+            intensity: Math.max(
+              0.25,
+              Math.min(
+                1.35,
+                config.atmosphereFilter.intensity *
+                  (0.84 + 0.18 * Math.sin(speedOf(config.atmosphereFilter) * 2.6))
+              )
+            ),
+            tintStrength: Math.max(
+              0.2,
+              config.atmosphereFilter.tintStrength *
+                (0.86 + 0.16 * Math.cos(speedOf(config.atmosphereFilter) * 2.6))
+            ),
+          }
+        : config.atmosphereFilter,
   };
 }
 
@@ -1043,6 +1208,23 @@ export function resolvePeriodicEffectsConfig(
       config.kaleidoMirror?.enabled && config.kaleidoMirror.loop?.enabled
         ? { ...config.kaleidoMirror, rotation: (config.kaleidoMirror.rotation + p * 360 * harmOf(config.kaleidoMirror)) % 360 }
         : config.kaleidoMirror,
+    atmosphereFilter:
+      config.atmosphereFilter?.enabled && config.atmosphereFilter.loop?.enabled
+        ? {
+            ...config.atmosphereFilter,
+            intensity: Math.max(
+              0.25,
+              Math.min(
+                1.35,
+                config.atmosphereFilter.intensity * (0.84 + 0.18 * Math.sin(thetaOf(config.atmosphereFilter)))
+              )
+            ),
+            tintStrength: Math.max(
+              0.2,
+              config.atmosphereFilter.tintStrength * (0.86 + 0.16 * Math.cos(thetaOf(config.atmosphereFilter)))
+            ),
+          }
+        : config.atmosphereFilter,
   };
 
   return { config: resolved, heatPhaseRad, kaiokenPhase01, rosePhase01, uiPhase01 };
@@ -1783,7 +1965,8 @@ export function renderEffectsPreview(
     Boolean(config.negativeInvert?.enabled) ||
     Boolean(config.watercolorEdge?.enabled) ||
     Boolean(config.goldFoil?.enabled) ||
-    Boolean(config.kaleidoMirror?.enabled);
+    Boolean(config.kaleidoMirror?.enabled) ||
+    Boolean(config.atmosphereFilter?.enabled);
 
   const hasPixelPasses = hasSpatialWarp || hasHeavyFilterPasses;
 
@@ -2413,6 +2596,66 @@ export function renderEffectsPreview(
       d[i] = Math.max(0, Math.min(255, Math.round(d[i] + n + warm)));
       d[i + 1] = Math.max(0, Math.min(255, Math.round(d[i + 1] + n + warm * 0.35)));
       d[i + 2] = Math.max(0, Math.min(255, Math.round(d[i + 2] + n - warm * 0.4)));
+    }
+    baseCtx.putImageData(img, 0, 0);
+  }
+
+  // Atmospheric Time-of-Day Color Filter (Nocturno, Diurno, Tarde, Amanecer, etc.)
+  if (config.atmosphereFilter?.enabled) {
+    const presetDef =
+      ATMOSPHERE_FILTER_PRESETS.find((p) => p.id === config.atmosphereFilter?.preset) ||
+      ATMOSPHERE_FILTER_PRESETS[0];
+    const w = baseCanvas.width;
+    const h = baseCanvas.height;
+    const img = baseCtx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const mix = Math.max(0, Math.min(1, config.atmosphereFilter.intensity));
+    const brightFactor = Math.max(
+      0.15,
+      Math.min(1.85, presetDef.brightnessMult + (config.atmosphereFilter.brightness || 0))
+    );
+    const satFactor = Math.max(
+      0.1,
+      Math.min(2.4, presetDef.saturationMult * (config.atmosphereFilter.saturation || 1))
+    );
+    const conFactor = presetDef.contrastMult;
+    const tintAmt = Math.max(
+      0,
+      Math.min(0.95, presetDef.tintMix * (config.atmosphereFilter.tintStrength ?? 1))
+    );
+    const [sr, sg, sb] = presetDef.shadowTint;
+    const [hr, hg, hb] = presetDef.highlightTint;
+
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] === 0) continue;
+      const r0 = d[i];
+      const g0 = d[i + 1];
+      const b0 = d[i + 2];
+
+      // 1. Saturation around perceptual luma
+      const luma = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+      let r = luma + (r0 - luma) * satFactor;
+      let g = luma + (g0 - luma) * satFactor;
+      let b = luma + (b0 - luma) * satFactor;
+
+      // 2. Brightness & gentle contrast around mid-point
+      r = (r * brightFactor - 128) * conFactor + 128;
+      g = (g * brightFactor - 128) * conFactor + 128;
+      b = (b * brightFactor - 128) * conFactor + 128;
+
+      // 3. Split-tone atmospheric tint (shadow color -> highlight color)
+      const lumNorm = Math.max(0, Math.min(1, luma / 255));
+      const tr = sr + (hr - sr) * lumNorm;
+      const tg = sg + (hg - sg) * lumNorm;
+      const tb = sb + (hb - sb) * lumNorm;
+
+      const tonedR = r * (1 - tintAmt * 0.55) + (r * tr) / 255 * (tintAmt * 0.85) + tr * (tintAmt * 0.22);
+      const tonedG = g * (1 - tintAmt * 0.55) + (g * tg) / 255 * (tintAmt * 0.85) + tg * (tintAmt * 0.22);
+      const tonedB = b * (1 - tintAmt * 0.55) + (b * tb) / 255 * (tintAmt * 0.85) + tb * (tintAmt * 0.22);
+
+      d[i] = Math.max(0, Math.min(255, Math.round(r0 * (1 - mix) + tonedR * mix)));
+      d[i + 1] = Math.max(0, Math.min(255, Math.round(g0 * (1 - mix) + tonedG * mix)));
+      d[i + 2] = Math.max(0, Math.min(255, Math.round(b0 * (1 - mix) + tonedB * mix)));
     }
     baseCtx.putImageData(img, 0, 0);
   }

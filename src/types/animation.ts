@@ -215,6 +215,18 @@ export interface EffectLoopConfig {
   speed: number;
 }
 
+export type AtmosphereFilterPresetId =
+  | 'nocturno'
+  | 'diurno'
+  | 'amanecer'
+  | 'manana'
+  | 'mediodia'
+  | 'tarde'
+  | 'atardecer'
+  | 'crepusculo'
+  | 'medianoche'
+  | 'nublado';
+
 export interface LayerEffectsConfig {
   outerGlow: {
     enabled: boolean;
@@ -547,6 +559,15 @@ export interface LayerEffectsConfig {
     segments: number;
     rotation: number;
     mix: number;
+    loop?: EffectLoopConfig;
+  };
+  atmosphereFilter?: {
+    enabled: boolean;
+    preset: AtmosphereFilterPresetId;
+    intensity: number;
+    brightness: number;
+    saturation: number;
+    tintStrength: number;
     loop?: EffectLoopConfig;
   };
 }

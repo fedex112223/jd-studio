@@ -43,7 +43,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { EffectLoopConfig, FrameScopeMode, LayerEffectsConfig } from '../types/animation';
-import { createDefaultEffectsConfig, hasAnyLoopingEffect } from '../utils/layerEffects';
+import {
+  ATMOSPHERE_FILTER_PRESETS,
+  createDefaultEffectsConfig,
+  hasAnyLoopingEffect,
+} from '../utils/layerEffects';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 
 const GLOW_SWATCHES = ['#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#a78bfa', '#ef4444', '#ffffff', '#0f172a'];
@@ -91,7 +95,8 @@ type EffectTabId =
   | 'godRays'
   | 'watercolorEdge'
   | 'goldFoil'
-  | 'kaleidoMirror';
+  | 'kaleidoMirror'
+  | 'atmosphereFilter';
 
 interface EffectsPanelProps {
   config: LayerEffectsConfig;
@@ -194,6 +199,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     enabled: boolean;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
+    { id: 'atmosphereFilter', label: 'Filtros', enabled: Boolean(config.atmosphereFilter?.enabled), icon: Moon },
     { id: 'outerGlow', label: 'Resp. Exterior', enabled: config.outerGlow.enabled, icon: Sun },
     { id: 'electricAura', label: 'Borde Eléctrico', enabled: config.electricAura.enabled, icon: Zap },
     { id: 'fireAura', label: 'Aura de Fuego', enabled: config.fireAura.enabled, icon: Flame },
@@ -452,14 +458,25 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     return `${customFrames.length} ${customFrames.length === 1 ? 'keyframe elegido' : 'keyframes elegidos'}`;
   };
 
+  const defaultAtmosphereFilter =
+    createDefaultEffectsConfig().atmosphereFilter!;
+
+  const getTabEntry = (tabId: EffectTabId) => {
+    if (tabId === 'atmosphereFilter') {
+      return config.atmosphereFilter ?? defaultAtmosphereFilter;
+    }
+    return config[tabId];
+  };
+
   const toggleTabEnabled = (tabId: EffectTabId) => {
     const next = { ...config };
-    next[tabId] = { ...next[tabId], enabled: !next[tabId].enabled } as never;
+    const currentEntry = getTabEntry(tabId);
+    next[tabId] = { ...currentEntry, enabled: !currentEntry.enabled } as never;
     onChangeConfig(next);
   };
 
   const getTabLoop = (tabId: EffectTabId): EffectLoopConfig => {
-    const entry = config[tabId] as { loop?: EffectLoopConfig };
+    const entry = getTabEntry(tabId) as { loop?: EffectLoopConfig };
     return {
       enabled: Boolean(entry?.loop?.enabled),
       speed: typeof entry?.loop?.speed === 'number' ? entry.loop.speed : 1,
@@ -473,8 +490,9 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
       speed: patch.speed ?? prevLoop.speed,
     };
     const next = { ...config };
+    const currentEntry = getTabEntry(tabId);
     next[tabId] = {
-      ...next[tabId],
+      ...currentEntry,
       ...(autoEnable && nextLoop.enabled ? { enabled: true } : {}),
       loop: nextLoop,
     } as never;
@@ -484,17 +502,20 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   const anyLoopActive = hasAnyLoopingEffect(config);
 
   const toggleAllActiveLoops = () => {
-    const enabledKeys = (Object.keys(config) as EffectTabId[]).filter((k) => config[k].enabled);
+    const enabledKeys = (Object.keys(config) as EffectTabId[]).filter(
+      (k) => Boolean(config[k]?.enabled)
+    );
     if (enabledKeys.length === 0) {
       updateTabLoop(activeTab, { enabled: true }, true);
       return;
     }
-    const allLooping = enabledKeys.every((k) => Boolean(config[k].loop?.enabled));
+    const allLooping = enabledKeys.every((k) => Boolean(config[k]?.loop?.enabled));
     const next = { ...config };
     enabledKeys.forEach((k) => {
       const prevLoop = getTabLoop(k);
+      const currentEntry = getTabEntry(k);
       next[k] = {
-        ...next[k],
+        ...currentEntry,
         loop: { ...prevLoop, enabled: !allLooping },
       } as never;
     });
@@ -694,6 +715,26 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             >
               <InfinityIcon className="w-3.5 h-3.5 icon-anim-spark" /> Bucle en Activos
             </button>
+            <button
+              onClick={() => {
+                setActiveTab('atmosphereFilter');
+                const curAtmo = config.atmosphereFilter ?? defaultAtmosphereFilter;
+                if (!curAtmo.enabled) {
+                  onChangeConfig({
+                    ...config,
+                    atmosphereFilter: { ...curAtmo, enabled: true },
+                  });
+                }
+              }}
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 min-h-[34px] flex items-center gap-1 studio-interactive ${
+                config.atmosphereFilter?.enabled || activeTab === 'atmosphereFilter'
+                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                  : 'bg-neutral-800 border-neutral-700 text-neutral-200 hover:bg-neutral-700'
+              }`}
+              title="Abrir los 10 filtros de ambiente (Nocturno, Diurno, Tarde, Amanecer, etc.)"
+            >
+              <Moon className="w-3.5 h-3.5 text-sky-300" /> Filtros (10)
+            </button>
             {(
               [
                 { id: 'kaiokenLive', label: 'Dual Carmesí Vivo' },
@@ -802,12 +843,12 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 <button
                   onClick={() => toggleTabEnabled(activeTab)}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold min-h-[32px] ${
-                    config[activeTab].enabled
+                    getTabEntry(activeTab).enabled
                       ? 'bg-neutral-700 text-white'
                       : 'bg-neutral-800 text-neutral-400'
                   }`}
                 >
-                  {config[activeTab].enabled ? 'Activado' : 'Desactivado'}
+                  {getTabEntry(activeTab).enabled ? 'Activado' : 'Desactivado'}
                 </button>
               </div>
             </div>
@@ -4342,6 +4383,160 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {activeTab === 'atmosphereFilter' && (() => {
+              const atmo = config.atmosphereFilter ?? defaultAtmosphereFilter;
+              return (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    {ATMOSPHERE_FILTER_PRESETS.map((preset) => {
+                      const selected = atmo.preset === preset.id && atmo.enabled;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() =>
+                            onChangeConfig({
+                              ...config,
+                              atmosphereFilter: {
+                                ...atmo,
+                                enabled: true,
+                                preset: preset.id,
+                              },
+                            })
+                          }
+                          title={preset.description}
+                          className={`p-2 rounded-xl border text-left transition-colors min-h-[54px] flex flex-col justify-between gap-1.5 ${
+                            selected
+                              ? 'bg-neutral-800 border-sky-400 text-white shadow-sm'
+                              : 'bg-neutral-900/90 hover:bg-neutral-800 border-neutral-800 text-neutral-300'
+                          }`}
+                        >
+                          <span
+                            className="w-full h-3 rounded-md border border-white/15 block"
+                            style={{ background: preset.swatchGradient }}
+                          />
+                          <span className="text-[11px] font-semibold leading-none truncate">
+                            {preset.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div>
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span className="text-neutral-300">Intensidad</span>
+                        <span className="font-mono tabular-nums text-neutral-300">
+                          {Math.round(atmo.intensity * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        value={atmo.intensity}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            atmosphereFilter: {
+                              ...atmo,
+                              enabled: true,
+                              intensity: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="w-full studio-slider"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span className="text-neutral-300">Brillo</span>
+                        <span className="font-mono tabular-nums text-neutral-300">
+                          {atmo.brightness >= 0 ? '+' : ''}
+                          {Math.round(atmo.brightness * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-0.45}
+                        max={0.45}
+                        step={0.03}
+                        value={atmo.brightness}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            atmosphereFilter: {
+                              ...atmo,
+                              enabled: true,
+                              brightness: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="w-full studio-slider"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span className="text-neutral-300">Saturación</span>
+                        <span className="font-mono tabular-nums text-neutral-300">
+                          {Math.round(atmo.saturation * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={1.8}
+                        step={0.05}
+                        value={atmo.saturation}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            atmosphereFilter: {
+                              ...atmo,
+                              enabled: true,
+                              saturation: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="w-full studio-slider"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span className="text-neutral-300">Tinte Color</span>
+                        <span className="font-mono tabular-nums text-neutral-300">
+                          {Math.round(atmo.tintStrength * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.2}
+                        max={1.5}
+                        step={0.05}
+                        value={atmo.tintStrength}
+                        onChange={(e) =>
+                          onChangeConfig({
+                            ...config,
+                            atmosphereFilter: {
+                              ...atmo,
+                              enabled: true,
+                              tintStrength: Number(e.target.value),
+                            },
+                          })
+                        }
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

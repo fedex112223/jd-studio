@@ -23,6 +23,7 @@ import {
   CreatePrivateVaultModal,
   UnlockPrivateVaultModal,
 } from './PrivateVaultModals';
+import { EditableNumericBadge } from './EditableNumericBadge';
 import { LegalInfoFullscreenModal } from './LegalInfoFullscreenModal';
 import { searchPrivateVaults, syncLocalVaultToCloud } from '../utils/privateVaultApi';
 import {
@@ -448,15 +449,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const safeW = Math.max(128, Math.min(4096, Number(width) || 1080));
     const safeH = Math.max(128, Math.min(4096, Number(height) || 1920));
     const defaultTitle = projectMode === 'drawing' ? 'Nuevo Dibujo' : 'Nueva Animación';
+    const safeFps = Math.max(1, Math.min(60, Math.round(fps) || 12));
+    const safeInitialFrames = Math.max(1, Math.round(initialFrames) || 1);
     onCreateProject({
       name: projectName.trim() || defaultTitle,
       mode: projectMode,
       width: safeW,
       height: safeH,
       dpi,
-      fps,
+      fps: safeFps,
       paperColor,
-      initialFrames: projectMode === 'drawing' ? 1 : initialFrames,
+      initialFrames: projectMode === 'drawing' ? 1 : safeInitialFrames,
       folderId: activeFolderId,
     });
     setCreatorOpen(false);
@@ -1731,12 +1734,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 {projectMode !== 'drawing' && (
-                  <div>
-                    <label className="block text-xs font-semibold text-neutral-300 mb-2">
-                      Velocidad (FPS)
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-neutral-300">
+                        Velocidad (FPS · 1–60)
+                      </label>
+                      <EditableNumericBadge
+                        value={fps}
+                        min={1}
+                        max={60}
+                        suffix=" fps"
+                        showSteppers
+                        ariaLabel="Velocidad inicial en FPS (1 a 60)"
+                        onChange={(val) => setFps(val)}
+                      />
+                    </div>
                     <div className="flex gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
-                      {[8, 12, 24, 30].map((val) => (
+                      {[8, 12, 24, 30, 60].map((val) => (
                         <button
                           type="button"
                           key={val}
@@ -1795,12 +1809,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </div>
 
                 {projectMode !== 'drawing' && (
-                  <div>
-                    <label className="block text-xs font-semibold text-neutral-300 mb-2">
-                      Fotogramas iniciales
-                    </label>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-neutral-300">
+                        Fotogramas iniciales
+                      </label>
+                      <EditableNumericBadge
+                        value={initialFrames}
+                        min={1}
+                        suffix=" fot."
+                        showSteppers
+                        ariaLabel="Cantidad de fotogramas iniciales (ilimitado)"
+                        onChange={(val) => setInitialFrames(val)}
+                      />
+                    </div>
                     <div className="flex gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
-                      {[1, 3, 6, 12].map((count) => (
+                      {[1, 3, 6, 12, 24].map((count) => (
                         <button
                           type="button"
                           key={count}
