@@ -14,8 +14,9 @@ import {
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon, CircleDot,
   Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route, Loader2,
-  Triangle, ArrowUpRight, Cloud
+  Triangle, ArrowUpRight, Cloud, Gauge
 } from 'lucide-react';
+import { clampGlobalSpeedMultiplier } from '../utils/speedTiming';
 import {
   ANIMATION_STYLE_PRESETS,
   BRUSH_PRESETS,
@@ -42,6 +43,11 @@ import {
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
 import { BrushStrokePreview } from './BrushStrokePreview';
+import {
+  EditableNumericBadge,
+  brushSizeToSliderPos,
+  sliderPosToBrushSize,
+} from './EditableNumericBadge';
 import { apiUrl } from '../utils/apiBase';
 
 const GyxAiIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -218,8 +224,9 @@ interface GearMenuModalProps {
   onUpdateLayerMeta?: (id: string, patch: Partial<LayerMeta>) => void;
   onOpenGyxAi?: () => void;
   // 30 New Studio Options Props
-  playbackSpeed?: 0.5 | 1 | 1.5 | 2;
-  onChangePlaybackSpeed?: (speed: 0.5 | 1 | 1.5 | 2) => void;
+  playbackSpeed?: number;
+  onChangePlaybackSpeed?: (speed: number) => void;
+  onOpenSpeedEditor?: () => void;
   valueCheckGrayscale?: boolean;
   onToggleValueCheckGrayscale?: () => void;
   onFitCanvasToScreen?: () => void;
@@ -395,6 +402,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onDuplicateFrameToEnd,
   onOpenNovelMechanics,
   onOpenRiggingPro,
+  onOpenSpeedEditor,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
   const [glassMode, setGlassMode] = useUiGlassMode();
@@ -1055,34 +1063,53 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
                   <div className="flex-1 space-y-3">
                     <div>
-                      <div className="flex items-center justify-between text-xs mb-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
                         <span className="font-semibold text-neutral-200">
                           {selectedTool === 'eraser' ? 'Tamaño de goma' : 'Tamaño de pincel'}
                         </span>
-                        <span className="font-mono tabular-nums text-neutral-300">{currentSize} px</span>
+                        <EditableNumericBadge
+                          value={currentSize}
+                          min={1}
+                          max={1500}
+                          suffix="px"
+                          showSteppers
+                          ariaLabel={selectedTool === 'eraser' ? 'Tamaño de goma' : 'Tamaño de pincel'}
+                          onChange={onChangeToolSize}
+                        />
                       </div>
                       <input
                         type="range"
-                        min={1}
-                        max={1500}
-                        value={currentSize}
-                        onChange={(e) => onChangeToolSize(Number(e.target.value))}
+                        min={0}
+                        max={1000}
+                        step={1}
+                        value={brushSizeToSliderPos(currentSize, 1500, 2.4)}
+                        onChange={(e) =>
+                          onChangeToolSize(sliderPosToBrushSize(Number(e.target.value), 1500, 2.4))
+                        }
                         className="w-full studio-slider"
                       />
                     </div>
 
                     <div>
-                      <div className="flex items-center justify-between text-xs mb-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
                         <span className="font-semibold text-neutral-200">Opacidad</span>
-                        <span className="font-mono tabular-nums text-neutral-300">
-                          {Math.round(brushOpacity * 100)}%
-                        </span>
+                        <EditableNumericBadge
+                          value={Math.round(brushOpacity * 100)}
+                          min={1}
+                          max={100}
+                          suffix="%"
+                          showSteppers
+                          ariaLabel="Opacidad del pincel"
+                          onChange={(pct) =>
+                            onChangeBrushOpacity(Math.max(0.01, Math.min(1, pct / 100)))
+                          }
+                        />
                       </div>
                       <input
                         type="range"
-                        min={0.04}
+                        min={0.01}
                         max={1}
-                        step={0.02}
+                        step={0.01}
                         value={brushOpacity}
                         onChange={(e) => onChangeBrushOpacity(Number(e.target.value))}
                         className="w-full studio-slider"
@@ -3099,27 +3126,54 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   >
                     {isLooping ? 'Bucle Activado' : 'Una vez'}
                   </button>
-                  {onChangePlaybackSpeed && (
-                    <div className="mt-2">
-                      <span className="block text-[10px] text-neutral-400 mb-1">
-                        Multiplicador de Reproducción
-                      </span>
-                      <div className="grid grid-cols-4 gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
-                        {([0.5, 1, 1.5, 2] as const).map((sp) => (
-                          <button
-                            key={sp}
-                            type="button"
-                            onClick={() => onChangePlaybackSpeed(sp)}
-                            className={`py-1.5 rounded-lg text-[11px] font-mono font-semibold ${
-                              playbackSpeed === sp
-                                ? 'bg-neutral-700 text-white'
-                                : 'text-neutral-400 hover:text-neutral-200'
-                            }`}
-                          >
-                            {sp}x
-                          </button>
-                        ))}
-                      </div>
+                  {(onChangePlaybackSpeed || onOpenSpeedEditor) && (
+                    <div className="mt-2.5 space-y-2">
+                      {onChangePlaybackSpeed && (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] text-neutral-400">
+                              Velocidad Global
+                            </span>
+                            <EditableNumericBadge
+                              value={Math.round(playbackSpeed * 100)}
+                              min={10}
+                              max={400}
+                              suffix="%"
+                              compact
+                              ariaLabel="Multiplicador global de velocidad"
+                              onChange={(pct) =>
+                                onChangePlaybackSpeed(clampGlobalSpeedMultiplier(pct / 100))
+                              }
+                            />
+                          </div>
+                          <div className="grid grid-cols-4 gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
+                            {([0.5, 1, 1.5, 2] as const).map((sp) => (
+                              <button
+                                key={sp}
+                                type="button"
+                                onClick={() => onChangePlaybackSpeed(sp)}
+                                className={`py-1.5 rounded-lg text-[11px] font-mono tabular-nums font-semibold ${
+                                  Math.abs(playbackSpeed - sp) < 0.02
+                                    ? 'bg-neutral-700 text-white'
+                                    : 'text-neutral-400 hover:text-neutral-200'
+                                }`}
+                              >
+                                {sp}x
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                      {onOpenSpeedEditor && (
+                        <button
+                          type="button"
+                          onClick={onOpenSpeedEditor}
+                          className="w-full py-2.5 px-3 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/40 text-amber-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors min-h-[42px]"
+                        >
+                          <Gauge className="w-4 h-4 text-amber-300" />
+                          <span>Abrir Editor de Velocidad y Curvas</span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

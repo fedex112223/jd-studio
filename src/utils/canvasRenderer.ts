@@ -25,6 +25,7 @@ import {
 import { Muxer, ArrayBufferTarget } from 'webm-muxer';
 import { drawDynamicBackground, preloadCustomDynamicBgImage } from './dynamicBackgrounds';
 import { evaluateCameraAtFrame } from './audioSync';
+import { computeTimelineTiming, findFrameIndexAtTime } from './speedTiming';
 import type { EllipseGuideSession } from './proBrushAndCanvasTools';
 import {
   CelShadeSession,
@@ -7301,6 +7302,13 @@ export async function exportAnimationWebM(
   const exportFps =
     fpsPreset === 60 ? 60 : fpsPreset === 30 ? 30 : Math.max(1, Math.min(60, projectFps));
 
+  const timing = computeTimelineTiming(
+    project.frames,
+    projectFps,
+    project.playbackSpeedMultiplier ?? 1
+  );
+  const loopDurationSec = Math.max(0.05, timing.totalDurationSec);
+
   const totalLoops =
     options?.loops ??
     (project.audio?.dataUrl && project.audio.syncToAudio
@@ -7308,7 +7316,7 @@ export async function exportAnimationWebM(
       : project.frames.length <= 24
       ? 2
       : 1);
-  const durationSec = Math.max(0.15, (project.frames.length * totalLoops) / projectFps);
+  const durationSec = Math.max(0.15, loopDurationSec * totalLoops);
   const totalSteps = Math.max(1, Math.round(durationSec * exportFps));
   const bitrate = resolveVideoBitrate(outW, outH, exportFps);
 
@@ -7366,7 +7374,8 @@ export async function exportAnimationWebM(
 
   const drawExportStep = (stepIdx: number) => {
     const tSec = stepIdx / exportFps;
-    const frameIdx = Math.floor(tSec * projectFps) % Math.max(1, project.frames.length);
+    const loopedTime = tSec % loopDurationSec;
+    const frameIdx = findFrameIndexAtTime(timing, loopedTime);
     const cam = useCamera ? evaluateCameraAtFrame(project, frameIdx) : null;
 
     ctx.save();

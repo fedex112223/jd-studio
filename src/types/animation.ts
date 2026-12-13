@@ -818,6 +818,18 @@ export interface MasterControllerPreset {
   valueY: number;
 }
 
+export type SpeedCurvePresetId =
+  | 'constant'
+  | 'ease-in'
+  | 'ease-out'
+  | 'ease-in-out'
+  | 'impact-hitstop'
+  | 'flash-burst'
+  | 'pulse'
+  | 'twos'
+  | 'alternating-1-2'
+  | 'custom';
+
 export interface Frame {
   id: string;
   elements: CanvasElement[];
@@ -826,6 +838,8 @@ export interface Frame {
   rigLayerIds?: string[];
   rigCutLinesByLayer?: Record<string, MeshCutLine[]>;
   liveEffectsByLayer?: Record<string, LayerEffectsConfig | null>;
+  /** Relative frame exposure units (1 = normal 1s, 2 = 2s hold, 0.5 = 2x faster). */
+  exposure?: number;
 }
 
 export interface ProjectAudioConfig {
@@ -961,6 +975,8 @@ export interface Project {
   multiplaneCamera?: MultiplaneCameraConfig;
   masterControllers?: MasterControllerPreset[];
   dynamicBackground?: DynamicBackgroundConfig | null;
+  playbackSpeedMultiplier?: number;
+  speedCurvePreset?: SpeedCurvePresetId;
 }
 
 export interface StudioInteractionSettings {

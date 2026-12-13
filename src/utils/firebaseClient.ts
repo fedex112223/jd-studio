@@ -85,6 +85,75 @@ async function testConnection() {
 }
 void testConnection();
 
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+export const FIREBASE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+
+export interface FormattedFirebaseAuthError {
+  code: string;
+  message: string;
+  unauthorizedDomain: string | null;
+  cancelled: boolean;
+}
+
+export function formatFirebaseAuthError(err: unknown): FormattedFirebaseAuthError {
+  const code = String((err as any)?.code || '');
+  const rawMessage = String((err as any)?.message || err || '');
+
+  if (
+    code.includes('popup-closed-by-user') ||
+    code.includes('cancelled-popup-request')
+  ) {
+    return {
+      code,
+      message: 'Se cerró la ventana de inicio de sesión de Google.',
+      unauthorizedDomain: null,
+      cancelled: true,
+    };
+  }
+
+  if (
+    code.includes('unauthorized-domain') ||
+    rawMessage.includes('auth/unauthorized-domain')
+  ) {
+    const hostname =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : 'este dominio';
+    return {
+      code: 'auth/unauthorized-domain',
+      message: `El dominio "${hostname}" aún no está autorizado en Firebase Authentication. Agrégalo en Firebase Console → Authentication → Settings → Authorized domains para conectar tu cuenta Google aquí.`,
+      unauthorizedDomain: hostname,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('popup-blocked')) {
+    return {
+      code,
+      message:
+        'El navegador bloqueó la ventana emergente de Google. Permite las ventanas emergentes para este sitio e inténtalo de nuevo.',
+      unauthorizedDomain: null,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('network-request-failed')) {
+    return {
+      code,
+      message: 'Error de red al conectar con Google. Verifica tu conexión a internet.',
+      unauthorizedDomain: null,
+      cancelled: false,
+    };
+  }
+
+  return {
+    code,
+    message: rawMessage || 'No se pudo conectar la cuenta de Google.',
+    unauthorizedDomain: null,
+    cancelled: false,
+  };
+}
+
 export async function signInWithGoogle(): Promise<User> {
   const cred = await signInWithPopup(auth, googleProvider);
   return cred.user;

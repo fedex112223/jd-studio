@@ -29,9 +29,11 @@ import {
   unlockPrivateVault,
 } from '../utils/privateVaultApi';
 import {
+  formatFirebaseAuthError,
   signInWithGoogle,
   useFirebaseAuthState,
 } from '../utils/firebaseClient';
+import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
 
 interface CreatePrivateVaultModalProps {
   open: boolean;
@@ -79,10 +81,12 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
   const [authLoading, setAuthLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setUnauthorizedDomain(null);
     if (preselectedSourceProjectId) {
       const found = existingProjects.find((p) => p.id === preselectedSourceProjectId);
       if (found) {
@@ -138,35 +142,39 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
 
   const handleConnectGoogle = async () => {
     setError('');
+    setUnauthorizedDomain(null);
     setAuthLoading(true);
     try {
       await signInWithGoogle();
     } catch (err: any) {
-      const code = String(err?.code || '');
-      if (!code.includes('popup-closed-by-user') && !code.includes('cancelled-popup-request')) {
-        setError(err?.message || 'No se pudo conectar la cuenta de Google.');
+      const formatted = formatFirebaseAuthError(err);
+      if (formatted.unauthorizedDomain) {
+        setUnauthorizedDomain(formatted.unauthorizedDomain);
+      } else if (!formatted.cancelled) {
+        setError(formatted.message);
       }
     } finally {
       setAuthLoading(false);
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-
+  const buildValidatedProject = (): {
+    cleanName: string;
+    projectToEncrypt: Project;
+    removeSourceProjectId?: string;
+  } | null => {
     const cleanName = publicName.trim();
     if (!cleanName) {
       setError('Ingresa un nombre público para poder buscar este proyecto.');
-      return;
+      return null;
     }
     if (password.length < 4) {
       setError('La contraseña debe tener al menos 4 caracteres.');
-      return;
+      return null;
     }
     if (password !== confirmPassword) {
       setError('Las contraseñas no coinciden.');
-      return;
+      return null;
     }
 
     let projectToEncrypt: Project;
@@ -176,7 +184,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
       const source = existingProjects.find((p) => p.id === selectedExistingId);
       if (!source) {
         setError('Selecciona un proyecto existente válido.');
-        return;
+        return null;
       }
       projectToEncrypt = {
         ...JSON.parse(JSON.stringify(source)),
@@ -190,7 +198,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
     } else if (sourceType === 'import') {
       if (!importedJsonProject) {
         setError('Sube un archivo .json de animación o dibujo para cifrarlo.');
-        return;
+        return null;
       }
       projectToEncrypt = {
         ...JSON.parse(JSON.stringify(importedJsonProject)),
@@ -223,21 +231,38 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
       };
     }
 
+    return { cleanName, projectToEncrypt, removeSourceProjectId };
+  };
+
+  const executeCreateVault = async (skipGooglePrompt: boolean) => {
+    setError('');
+    setUnauthorizedDomain(null);
+    const built = buildValidatedProject();
+    if (!built) return;
+
     setSubmitting(true);
     try {
-      if (!firebaseUser || !firebaseUser.emailVerified) {
+      if (!skipGooglePrompt && (!firebaseUser || !firebaseUser.emailVerified)) {
         try {
           await signInWithGoogle();
-        } catch {
-          // If popup cancelled or blocked, createPrivateVault still tries backend server or reports clear error
+        } catch (authErr: any) {
+          const formatted = formatFirebaseAuthError(authErr);
+          if (formatted.unauthorizedDomain) {
+            setUnauthorizedDomain(formatted.unauthorizedDomain);
+            return;
+          }
+          if (!formatted.cancelled) {
+            setError(formatted.message);
+            return;
+          }
         }
       }
 
       const { session } = await createPrivateVault({
-        publicName: cleanName,
+        publicName: built.cleanName,
         ownerAlias,
         password,
-        project: projectToEncrypt,
+        project: built.projectToEncrypt,
       });
 
       setPassword('');
@@ -245,13 +270,21 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
       setPublicName('');
       setOwnerAlias('');
       setImportedJsonProject(null);
-      onCreated(session, { openImmediately, removeSourceProjectId });
+      onCreated(session, {
+        openImmediately,
+        removeSourceProjectId: built.removeSourceProjectId,
+      });
       onClose();
     } catch (err: any) {
       setError(err?.message || 'No se pudo cifrar y crear el proyecto remoto cifrado.');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executeCreateVault(false);
   };
 
   return createPortal(
@@ -295,6 +328,18 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
             <div className="bg-rose-950/70 border border-rose-500/50 text-rose-200 rounded-xl px-3.5 py-2.5 text-xs">
               {error}
             </div>
+          )}
+
+          {unauthorizedDomain && (
+            <UnauthorizedDomainNotice
+              domain={unauthorizedDomain}
+              onDismiss={() => setUnauthorizedDomain(null)}
+              extraAction={{
+                label: 'Guardar solo en este servidor',
+                disabled: submitting,
+                onClick: () => void executeCreateVault(true),
+              }}
+            />
           )}
 
           {/* Cloud Publishing Status */}
@@ -695,11 +740,13 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
   const [loading, setLoading] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [error, setError] = useState('');
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
 
   useEffect(() => {
     if (vault) {
       setPassword('');
       setError('');
+      setUnauthorizedDomain(null);
       setShowPassword(false);
     }
   }, [vault?.id, mode]);
@@ -816,6 +863,13 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
             </div>
           )}
 
+          {unauthorizedDomain && (
+            <UnauthorizedDomainNotice
+              domain={unauthorizedDomain}
+              onDismiss={() => setUnauthorizedDomain(null)}
+            />
+          )}
+
           {isDelete ? (
             isCloudOwnedByOther ? (
               <div className="bg-amber-950/45 border border-amber-500/40 rounded-2xl p-3.5 text-xs text-amber-100 space-y-2.5">
@@ -827,11 +881,18 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
                     type="button"
                     disabled={authLoading}
                     onClick={async () => {
+                      setError('');
+                      setUnauthorizedDomain(null);
                       setAuthLoading(true);
                       try {
                         await signInWithGoogle();
                       } catch (err: any) {
-                        setError(err?.message || 'No se pudo iniciar sesión con Google.');
+                        const formatted = formatFirebaseAuthError(err);
+                        if (formatted.unauthorizedDomain) {
+                          setUnauthorizedDomain(formatted.unauthorizedDomain);
+                        } else if (!formatted.cancelled) {
+                          setError(formatted.message);
+                        }
                       } finally {
                         setAuthLoading(false);
                       }

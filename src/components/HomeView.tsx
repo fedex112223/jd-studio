@@ -26,10 +26,12 @@ import {
 import { LegalInfoFullscreenModal } from './LegalInfoFullscreenModal';
 import { searchPrivateVaults, syncLocalVaultToCloud } from '../utils/privateVaultApi';
 import {
+  formatFirebaseAuthError,
   signInWithGoogle,
   signOutFirebase,
   useFirebaseAuthState,
 } from '../utils/firebaseClient';
+import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
 import {
   DeviceStorageDiagnostics,
   exportProjectToDeviceDocuments,
@@ -122,6 +124,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
   const [syncingVaultId, setSyncingVaultId] = useState<string | null>(null);
   const [privateVaultBannerError, setPrivateVaultBannerError] = useState('');
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
   const [privateSearchQuery, setPrivateSearchQuery] = useState('');
   const [privateVaults, setPrivateVaults] = useState<PrivateProjectPublicSummary[]>([]);
   const [privateSearchLoading, setPrivateSearchLoading] = useState(false);
@@ -251,6 +254,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleToggleGoogleCloud = async () => {
     setPrivateVaultBannerError('');
+    setUnauthorizedDomain(null);
     setCloudAuthBusy(true);
     try {
       if (firebaseUser) {
@@ -260,11 +264,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       }
       await refreshPrivateVaults(privateSearchQuery, true);
     } catch (err: any) {
-      const code = String(err?.code || '');
-      if (!code.includes('popup-closed-by-user') && !code.includes('cancelled-popup-request')) {
-        setPrivateVaultBannerError(
-          err?.message || 'No se pudo cambiar la sesión de Google en la nube.'
-        );
+      const formatted = formatFirebaseAuthError(err);
+      if (formatted.unauthorizedDomain) {
+        setUnauthorizedDomain(formatted.unauthorizedDomain);
+      } else if (!formatted.cancelled) {
+        setPrivateVaultBannerError(formatted.message);
       }
     } finally {
       setCloudAuthBusy(false);
@@ -273,6 +277,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const handleSyncVaultToCloud = async (vault: PrivateProjectPublicSummary) => {
     setPrivateVaultBannerError('');
+    setUnauthorizedDomain(null);
     setSyncingVaultId(vault.id);
     try {
       if (!firebaseUser || !firebaseUser.emailVerified) {
@@ -281,11 +286,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       await syncLocalVaultToCloud(vault);
       await refreshPrivateVaults(privateSearchQuery, true);
     } catch (err: any) {
-      const code = String(err?.code || '');
-      if (!code.includes('popup-closed-by-user') && !code.includes('cancelled-popup-request')) {
-        setPrivateVaultBannerError(
-          err?.message || 'No se pudo subir este proyecto a la nube compartida.'
-        );
+      const formatted = formatFirebaseAuthError(err);
+      if (formatted.unauthorizedDomain) {
+        setUnauthorizedDomain(formatted.unauthorizedDomain);
+      } else if (!formatted.cancelled) {
+        setPrivateVaultBannerError(formatted.message);
       }
     } finally {
       setSyncingVaultId(null);
@@ -1214,6 +1219,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
+          )}
+
+          {unauthorizedDomain && (
+            <UnauthorizedDomainNotice
+              domain={unauthorizedDomain}
+              onDismiss={() => setUnauthorizedDomain(null)}
+            />
           )}
 
           {/* Search Public Name Input + Manual Cloud Refresh */}

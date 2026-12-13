@@ -16,8 +16,19 @@ import {
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon,
   Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair, Route, Loader2,
-  Triangle, ArrowUpRight, Cloud, CircleDot, Link2
+  Triangle, ArrowUpRight, Cloud, CircleDot, Link2, Gauge
 } from 'lucide-react';
+import {
+  EditableNumericBadge,
+  brushSizeToSliderPos,
+  sliderPosToBrushSize,
+} from './EditableNumericBadge';
+import {
+  clampFrameExposure,
+  clampGlobalSpeedMultiplier,
+  computeTimelineTiming,
+  findFrameIndexAtTime,
+} from '../utils/speedTiming';
 import {
   AnimationStyleId,
   AnimationStylePreset,
@@ -69,6 +80,7 @@ import {
   ScatterKind,
   SelectionState,
   SmartLightMode,
+  SpeedCurvePresetId,
   StudioInteractionSettings,
   SymmetryMode,
   TextBubbleStyle,
@@ -435,6 +447,7 @@ import { GearMenuModal } from './GearMenuModal';
 import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
 import { RiggingProModal } from './RiggingProModal';
+import { AnimationSpeedEditorModal } from './AnimationSpeedEditorModal';
 
 import {
   detectLayerMaterial,
@@ -606,7 +619,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [currentFrameIndex, setCurrentFrameIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 1.5 | 2>(1);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(() =>
+    clampGlobalSpeedMultiplier(project.playbackSpeedMultiplier ?? 1)
+  );
+  const [speedEditorOpen, setSpeedEditorOpen] = useState<boolean>(false);
   const [isLooping, setIsLooping] = useState<boolean>(true);
   const [onionSkin, setOnionSkin] = useState<boolean>(true);
   const [timelineVisible, setTimelineVisible] = useState<boolean>(true);
@@ -1970,6 +1986,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   ]);
 
   useEffect(() => {
+    setPlaybackSpeed(clampGlobalSpeedMultiplier(project.playbackSpeedMultiplier ?? 1));
+  }, [project.id, project.playbackSpeedMultiplier]);
+
+  const frameExposureSignature = useMemo(
+    () => project.frames.map((f) => f.exposure ?? 1).join(','),
+    [project.frames]
+  );
+
+  useEffect(() => {
     if (!isPlaying || isDrawingOnly) {
       if (audioElRef.current && !audioElRef.current.paused) {
         audioElRef.current.pause();
@@ -1979,30 +2004,33 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     const audio = project.audio;
     const audioEl = audioElRef.current;
-    const effectiveFps = Math.max(1, project.fps * playbackSpeed);
+    const totalFrames = Math.max(1, project.frames.length);
+    const startFrame = currentFrameIndex >= totalFrames - 1 ? 0 : currentFrameIndex;
 
     if (audio?.dataUrl && audio.syncToAudio && audioEl) {
+      const baseTiming = computeTimelineTiming(project.frames, project.fps, 1);
       const offset = Math.max(0, audio.offsetSeconds || 0);
-      const totalFrames = Math.max(1, project.frames.length);
-      const startFrame = currentFrameIndex >= totalFrames - 1 ? 0 : currentFrameIndex;
+      const startTimeSec = baseTiming.frameStartTimesSec[startFrame] ?? 0;
+      const safeAudioRate = Math.max(0.25, Math.min(4, playbackSpeed));
       try {
-        audioEl.playbackRate = playbackSpeed;
-        audioEl.currentTime = offset + startFrame / effectiveFps;
+        audioEl.playbackRate = safeAudioRate;
+        audioEl.currentTime = offset + startTimeSec;
         audioEl.play().catch(() => {});
       } catch {
         // ignore seek error
       }
 
       let rafId = 0;
-      let fallbackStart = performance.now() - (startFrame / effectiveFps) * 1000;
+      let fallbackStart = performance.now() - (startTimeSec / playbackSpeed) * 1000;
+      let lastIdx = startFrame;
 
       const tick = () => {
         const elapsed =
           !audioEl.paused && Number.isFinite(audioEl.currentTime)
             ? Math.max(0, audioEl.currentTime - offset)
-            : Math.max(0, (performance.now() - fallbackStart) / 1000);
-        const target = Math.floor(elapsed * effectiveFps);
-        if (target >= totalFrames) {
+            : Math.max(0, ((performance.now() - fallbackStart) / 1000) * playbackSpeed);
+
+        if (elapsed >= baseTiming.totalDurationSec) {
           if (isLooping) {
             try {
               audioEl.currentTime = offset;
@@ -2011,15 +2039,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               // ignore
             }
             fallbackStart = performance.now();
-            setCurrentFrameIndex(0);
+            if (lastIdx !== 0) {
+              lastIdx = 0;
+              setCurrentFrameIndex(0);
+            }
           } else {
             audioEl.pause();
-            setCurrentFrameIndex(totalFrames - 1);
+            if (lastIdx !== totalFrames - 1) {
+              lastIdx = totalFrames - 1;
+              setCurrentFrameIndex(totalFrames - 1);
+            }
             setIsPlaying(false);
             return;
           }
         } else {
-          setCurrentFrameIndex(target);
+          const target = findFrameIndexAtTime(baseTiming, elapsed);
+          if (target !== lastIdx) {
+            lastIdx = target;
+            setCurrentFrameIndex(target);
+          }
         }
         rafId = requestAnimationFrame(tick);
       };
@@ -2031,23 +2069,51 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       };
     }
 
-    const timer = setInterval(() => {
-      setCurrentFrameIndex((prev) => {
-        if (prev >= project.frames.length - 1) {
-          if (isLooping) return 0;
+    const timing = computeTimelineTiming(project.frames, project.fps, playbackSpeed);
+    const totalDur = Math.max(0.01, timing.totalDurationSec);
+    const startSec = timing.frameStartTimesSec[startFrame] ?? 0;
+    let startWall = performance.now() - startSec * 1000;
+    let lastIdx = startFrame;
+    let rafId = 0;
+
+    const tick = () => {
+      const elapsedSec = Math.max(0, (performance.now() - startWall) / 1000);
+      if (elapsedSec >= totalDur) {
+        if (isLooping) {
+          const wrapped = elapsedSec % totalDur;
+          startWall = performance.now() - wrapped * 1000;
+          const target = findFrameIndexAtTime(timing, wrapped);
+          if (target !== lastIdx) {
+            lastIdx = target;
+            setCurrentFrameIndex(target);
+          }
+        } else {
+          if (lastIdx !== totalFrames - 1) {
+            lastIdx = totalFrames - 1;
+            setCurrentFrameIndex(totalFrames - 1);
+          }
           setIsPlaying(false);
-          return prev;
+          return;
         }
-        return prev + 1;
-      });
-    }, 1000 / effectiveFps);
-    return () => clearInterval(timer);
+      } else {
+        const target = findFrameIndexAtTime(timing, elapsedSec);
+        if (target !== lastIdx) {
+          lastIdx = target;
+          setCurrentFrameIndex(target);
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, [
     isPlaying,
     isDrawingOnly,
     project.fps,
     playbackSpeed,
     project.frames.length,
+    frameExposureSignature,
     project.audio?.dataUrl,
     project.audio?.syncToAudio,
     project.audio?.offsetSeconds,
@@ -4284,6 +4350,40 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     commitFrames(nextFrames);
     setCurrentFrameIndex(currentFrameIndex + extraCopies);
     showToastMsg(`Exposición en ${count}s aplicada (+${extraCopies} copias)`);
+  };
+
+  const handleChangePlaybackSpeed = (nextSpeed: number) => {
+    const clamped = clampGlobalSpeedMultiplier(nextSpeed);
+    setPlaybackSpeed(clamped);
+    commitProjectChange({
+      ...projectRef.current,
+      playbackSpeedMultiplier: clamped,
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleUpdateProjectSpeed = (patch: {
+    frames?: Frame[];
+    fps?: number;
+    playbackSpeedMultiplier?: number;
+    speedCurvePreset?: SpeedCurvePresetId;
+  }) => {
+    const latest = projectRef.current;
+    const nextMultiplier =
+      patch.playbackSpeedMultiplier !== undefined
+        ? clampGlobalSpeedMultiplier(patch.playbackSpeedMultiplier)
+        : latest.playbackSpeedMultiplier;
+    if (nextMultiplier !== undefined) {
+      setPlaybackSpeed(nextMultiplier);
+    }
+    commitProjectChange({
+      ...latest,
+      ...(patch.frames ? { frames: patch.frames } : {}),
+      ...(patch.fps !== undefined ? { fps: patch.fps } : {}),
+      ...(nextMultiplier !== undefined ? { playbackSpeedMultiplier: nextMultiplier } : {}),
+      ...(patch.speedCurvePreset !== undefined ? { speedCurvePreset: patch.speedCurvePreset } : {}),
+      updatedAt: Date.now(),
+    });
   };
 
   const handleUpdateOnionSkinConfig = (patch: Partial<OnionSkinConfig>) => {
@@ -9250,10 +9350,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const activeToolSize = selectedTool === 'eraser' ? eraserSize : brushSize;
 
   const updateActiveToolSize = (newSize: number) => {
+    const clamped = Math.max(1, Math.min(1500, Math.round(newSize)));
     if (selectedTool === 'eraser') {
-      setEraserSize(newSize);
+      setEraserSize(clamped);
     } else {
-      setBrushSize(newSize);
+      setBrushSize(clamped);
     }
   };
 
@@ -13762,6 +13863,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 >
                   <Film className="w-4 h-4 icon-anim-spark" />
                 </button>
+
+                <button
+                  onClick={() => setSpeedEditorOpen(true)}
+                  className={`px-2.5 h-9 rounded-xl text-xs font-mono tabular-nums font-semibold flex items-center gap-1.5 shrink-0 border studio-interactive ${
+                    Math.abs(playbackSpeed - 1) > 0.01 ||
+                    project.frames.some((f) => Math.abs(clampFrameExposure(f.exposure) - 1) > 0.01)
+                      ? 'bg-amber-400/15 border-amber-400/50 text-amber-200 hover:bg-amber-400/25'
+                      : 'bg-neutral-800/80 border-neutral-700/80 text-neutral-300 hover:text-white hover:bg-neutral-700'
+                  }`}
+                  title="Abrir Editor de Velocidad, Curvas y Exposición por Fotograma"
+                >
+                  <Gauge className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {Math.abs(playbackSpeed - 1) > 0.01 ? `${playbackSpeed.toFixed(1)}×` : `${project.fps}fps`}
+                  </span>
+                </button>
               </div>
             ) : (
               <div className="flex items-center gap-1.5 shrink-0">
@@ -13979,35 +14096,61 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <PanelLeftClose className="w-4 h-4" />
               </button>
               <div className="w-full h-px bg-white/10" />
-              <div className="flex flex-col items-center gap-1">
+              <div className="flex flex-col items-center gap-1.5">
                 <span className="text-[9px] font-mono text-neutral-400">Tamaño</span>
                 <input
                   type="range"
-                  min={2}
-                  max={180}
-                  value={activeToolSize}
+                  min={0}
+                  max={1000}
+                  step={1}
+                  value={brushSizeToSliderPos(Math.min(300, activeToolSize), 300, 2.0)}
                   tabIndex={sizeOpacityBarOpen ? 0 : -1}
-                  onChange={(e) => updateActiveToolSize(Number(e.target.value))}
+                  onPointerDown={() => setIsAdjustingSize(true)}
+                  onPointerUp={() => setIsAdjustingSize(false)}
+                  onPointerCancel={() => setIsAdjustingSize(false)}
+                  onChange={(e) =>
+                    updateActiveToolSize(sliderPosToBrushSize(Number(e.target.value), 300, 2.0))
+                  }
                   className="h-24 sm:h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
                   title={`Tamaño: ${activeToolSize}px`}
                 />
-                <span className="text-[10px] font-mono text-white">{activeToolSize}</span>
+                <EditableNumericBadge
+                  compact
+                  value={activeToolSize}
+                  min={1}
+                  max={1500}
+                  suffix="px"
+                  ariaLabel="Tamaño del pincel"
+                  tabIndex={sizeOpacityBarOpen ? 0 : -1}
+                  onChange={updateActiveToolSize}
+                  onInteractStart={() => setIsAdjustingSize(true)}
+                  onInteractEnd={() => setIsAdjustingSize(false)}
+                />
               </div>
               <div className="w-full h-px bg-white/10" />
-              <div className="flex flex-col items-center gap-1">
+              <div className="flex flex-col items-center gap-1.5">
                 <span className="text-[9px] font-mono text-neutral-400">Opacidad</span>
                 <input
                   type="range"
-                  min={0.05}
+                  min={0.01}
                   max={1}
-                  step={0.05}
+                  step={0.01}
                   value={brushOpacity}
                   tabIndex={sizeOpacityBarOpen ? 0 : -1}
                   onChange={(e) => setBrushOpacity(Number(e.target.value))}
                   className="h-24 sm:h-28 [writing-mode:vertical-lr] [direction:rtl] accent-amber-500 cursor-pointer studio-slider"
                   title={`Opacidad: ${Math.round(brushOpacity * 100)}%`}
                 />
-                <span className="text-[10px] font-mono text-white">{Math.round(brushOpacity * 100)}%</span>
+                <EditableNumericBadge
+                  compact
+                  value={Math.round(brushOpacity * 100)}
+                  min={1}
+                  max={100}
+                  suffix="%"
+                  ariaLabel="Opacidad del pincel"
+                  tabIndex={sizeOpacityBarOpen ? 0 : -1}
+                  onChange={(pct) => setBrushOpacity(Math.max(0.01, Math.min(1, pct / 100)))}
+                />
               </div>
             </div>
           </div>
@@ -22356,17 +22499,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               {project.frames.map((frame, idx) => {
                 const active = idx === currentFrameIndex;
                 const hasCamKf = project.cameraKeyframes?.some((k) => k.frameIndex === idx);
+                const exp = clampFrameExposure(frame.exposure);
+                const hasCustomExp = Math.abs(exp - 1) > 0.02;
                 return (
                   <button
                     key={frame.id}
                     onClick={() => setCurrentFrameIndex(idx)}
-                    className={`relative min-w-[44px] h-[40px] px-2.5 rounded-xl border text-xs font-mono tabular-nums font-semibold shrink-0 flex items-center justify-center studio-interactive ${
+                    className={`relative min-w-[44px] h-[40px] px-2.5 rounded-xl border text-xs font-mono tabular-nums font-semibold shrink-0 flex flex-col items-center justify-center leading-tight studio-interactive ${
                       active
                         ? 'bg-neutral-700 border-neutral-400 text-white shadow-md shadow-black/40'
+                        : hasCustomExp
+                        ? 'bg-neutral-950 border-amber-400/40 text-amber-200 hover:text-white'
                         : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
                     }`}
+                    title={
+                      hasCustomExp
+                        ? `Fotograma ${idx + 1} · Exposición ${exp.toFixed(2)}f`
+                        : `Fotograma ${idx + 1}`
+                    }
                   >
-                    {idx + 1}
+                    <span>{idx + 1}</span>
+                    {hasCustomExp && (
+                      <span className="text-[9px] font-mono tabular-nums text-amber-300 leading-none">
+                        {exp.toFixed(1)}f
+                      </span>
+                    )}
                     {hasCamKf && (
                       <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-neutral-700" />
                     )}
@@ -22383,6 +22540,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 title="Fotograma siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setSpeedEditorOpen(true)}
+                className="px-2.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-amber-400/35 text-amber-200 text-[11px] font-semibold min-h-[40px] flex items-center justify-center gap-1 studio-interactive"
+                title="Editor de Velocidad y Curvas"
+              >
+                <Gauge className="w-3.5 h-3.5 text-amber-300" />
+                <span className="hidden sm:inline">Velocidad</span>
               </button>
               <button
                 onClick={() => handleHoldDuplicateFrame(2)}
@@ -22922,21 +23087,34 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </div>
 
                 <div className="flex-1">
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="font-semibold text-neutral-200">
+                  <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                    <span className="font-semibold text-neutral-200 truncate">
                       {selectedTool === 'eraser' ? 'Tamaño de goma' : currentBrushName}
                     </span>
-                    <span className="font-mono tabular-nums text-neutral-300">{activeToolSize} px</span>
+                    <EditableNumericBadge
+                      value={activeToolSize}
+                      min={1}
+                      max={1500}
+                      suffix="px"
+                      showSteppers
+                      ariaLabel={selectedTool === 'eraser' ? 'Tamaño de goma' : 'Tamaño de pincel'}
+                      onChange={updateActiveToolSize}
+                      onInteractStart={() => setIsAdjustingSize(true)}
+                      onInteractEnd={() => setIsAdjustingSize(false)}
+                    />
                   </div>
                   <input
                     type="range"
-                    min={1}
-                    max={1500}
-                    value={activeToolSize}
+                    min={0}
+                    max={1000}
+                    step={1}
+                    value={brushSizeToSliderPos(activeToolSize, 1500, 2.4)}
                     onPointerDown={() => setIsAdjustingSize(true)}
                     onPointerUp={() => setIsAdjustingSize(false)}
                     onPointerCancel={() => setIsAdjustingSize(false)}
-                    onChange={(e) => updateActiveToolSize(Number(e.target.value))}
+                    onChange={(e) =>
+                      updateActiveToolSize(sliderPosToBrushSize(Number(e.target.value), 1500, 2.4))
+                    }
                     className="w-full studio-slider"
                   />
                 </div>
@@ -22994,17 +23172,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center justify-between text-xs mb-1">
+                <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
                   <span className="font-semibold text-neutral-200">Opacidad</span>
-                  <span className="font-mono tabular-nums text-neutral-300">
-                    {Math.round(brushOpacity * 100)}%
-                  </span>
+                  <EditableNumericBadge
+                    value={Math.round(brushOpacity * 100)}
+                    min={1}
+                    max={100}
+                    suffix="%"
+                    showSteppers
+                    ariaLabel="Opacidad del pincel"
+                    onChange={(pct) => setBrushOpacity(Math.max(0.01, Math.min(1, pct / 100)))}
+                  />
                 </div>
                 <input
                   type="range"
-                  min={0.04}
+                  min={0.01}
                   max={1}
-                  step={0.02}
+                  step={0.01}
                   value={brushOpacity}
                   onChange={(e) => setBrushOpacity(Number(e.target.value))}
                   className="w-full studio-slider"
@@ -23891,7 +24075,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onUpdateLayerMeta={handleUpdateLayerMeta}
         onOpenGyxAi={() => setGyxAiOpen(true)}
         playbackSpeed={playbackSpeed}
-        onChangePlaybackSpeed={setPlaybackSpeed}
+        onChangePlaybackSpeed={handleChangePlaybackSpeed}
+        onOpenSpeedEditor={() => {
+          setGearOpen(false);
+          setSpeedEditorOpen(true);
+        }}
         valueCheckGrayscale={valueCheckGrayscale}
         onToggleValueCheckGrayscale={() => setValueCheckGrayscale((v) => !v)}
         onFitCanvasToScreen={handleFitCanvasToScreen}
@@ -23912,6 +24100,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onDuplicateFrameToEnd={handleDuplicateFrameToEnd}
         onOpenNovelMechanics={() => setNovelMechanicsOpen(true)}
         onOpenRiggingPro={() => setRiggingProOpen(true)}
+      />
+
+      {/* ANIMATION SPEED & CURVE EDITOR MODAL */}
+      <AnimationSpeedEditorModal
+        open={speedEditorOpen}
+        onClose={() => setSpeedEditorOpen(false)}
+        project={project}
+        currentFrameIndex={currentFrameIndex}
+        onSelectFrame={setCurrentFrameIndex}
+        isPlaying={isPlaying}
+        onTogglePlay={() => setIsPlaying((p) => !p)}
+        isLooping={isLooping}
+        onToggleLoop={() => setIsLooping((l) => !l)}
+        playbackSpeed={playbackSpeed}
+        onChangePlaybackSpeed={handleChangePlaybackSpeed}
+        onChangeFps={(fps) =>
+          commitProjectChange({ ...projectRef.current, fps, updatedAt: Date.now() })
+        }
+        onUpdateProjectSpeed={handleUpdateProjectSpeed}
       />
 
       {/* 30 NOVEL ANIMATION MECHANICS MODAL */}
