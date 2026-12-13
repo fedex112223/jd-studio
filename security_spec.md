@@ -10,6 +10,7 @@
 7. `ThemeToken` documents at `/theme_tokens/{tokenId}` and `ClaimableCode` documents at `/claimable_codes/{codeKey}` can ONLY be listed, created, updated, or deleted by the verified creator (`request.auth.token.email_verified == true && request.auth.token.email == 'jonascapo283@gmail.com'`).
 8. Non-creator clients can never `list` `/claimable_codes` or read `/theme_tokens`; they may only `get` `/claimable_codes/{codeKey}` by exact secret token code (containing zero PII).
 9. `UserUnlockedTheme` documents at `/users/{userId}/unlocked_themes/{themeId}` can only be read/written by `request.auth.uid == userId` with verified email, and writes strictly verify in Firestore Rules that `claimable_codes/{claimedCode}` exists, has `active == true`, and matches `themeId`.
+10. `CommunityInvite` documents at `/community_invites/{inviteId}` can only be created, updated, deleted, or listed when unpublished by the verified creator (`jonascapo283@gmail.com`). Public clients may only `get` or `list` invites where `published == true`.
 
 ## 2. The Adversarial Payloads (Must All Yield PERMISSION_DENIED)
 1. **Unauthenticated Create**: Unauthenticated client attempts `setDoc('/private_vaults/pv-evil-1', ...)`.
@@ -28,3 +29,5 @@
 14. **Non-Creator Token Management**: Any signed-in user other than verified `jonascapo283@gmail.com` attempts read/create/update/delete on `/theme_tokens` or write on `/claimable_codes`.
 15. **Token Scraping / Enumeration**: Non-creator attempts `getDocs(collection(db, 'claimable_codes'))` (`allow list: if false`).
 16. **Forged Theme Unlock**: User attempts writing `/users/{uid}/unlocked_themes/zelda-hyrule` referencing a nonexistent or deactivated (`active == false`) token code.
+17. **Non-Creator Community Invite Write / Draft Read**: Non-creator attempts creating/updating/deleting `/community_invites/{id}` or reading unpublished invite cards.
+18. **Malicious Invite Link / Oversized Icon**: Creator or client attempts writing `linkUrl: "javascript:alert(1)"` or `iconUrl.size() > 220000` in `/community_invites/{id}`.
