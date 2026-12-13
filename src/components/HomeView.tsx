@@ -5,7 +5,7 @@ import {
   ExternalLink, Copy, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
   FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, RefreshCw,
   Folder, FolderPlus, FolderInput, FolderOpen, ArrowLeft, ChevronRight, Edit3,
-  Cloud, LogIn, LogOut, UploadCloud
+  Cloud, LogIn, LogOut, UploadCloud, Crown
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import {
@@ -48,16 +48,21 @@ import {
   setApiBaseUrl,
 } from '../utils/apiBase';
 import {
+  CREATOR_TOP_THEMES,
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
   UI_GLASS_COLOR_PRESETS,
   UI_GLASS_MODES,
   getGlassModePreviewStyle,
   isFlatUiGlassMode,
+  isUnlockableThemeId,
+  UnlockableThemeId,
   useUiGlassBlur,
   useUiGlassColor,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
+import { useUnlockedThemes } from '../utils/themeTokens';
+import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 
 const DISCORD_INVITE_URL = 'https://discord.gg/4XWZmVvm3';
@@ -120,8 +125,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
 
-  // Private encrypted project folders state
+  // Private encrypted project folders & creator/unlocked themes state
   const { user: firebaseUser } = useFirebaseAuthState();
+  const { creatorMode, isThemeUnlocked } = useUnlockedThemes(firebaseUser);
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
   const [syncingVaultId, setSyncingVaultId] = useState<string | null>(null);
   const [privateVaultBannerError, setPrivateVaultBannerError] = useState('');
@@ -495,7 +501,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           ? 'radial-gradient(circle, rgba(220,38,38,0.32) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)'
                           : glassMode === 'newyear2027'
                             ? 'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(244,114,182,0.1) 48%, transparent 74%)'
-                            : 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
+                            : glassMode === 'zelda-hyrule'
+                              ? 'radial-gradient(circle, rgba(16,185,129,0.28) 0%, rgba(234,179,8,0.12) 48%, transparent 74%)'
+                              : glassMode === 'cyberpunk-edgerunners'
+                                ? 'radial-gradient(circle, rgba(250,204,21,0.24) 0%, rgba(6,182,212,0.14) 48%, transparent 74%)'
+                                : glassMode === 'jjk-infinity'
+                                  ? 'radial-gradient(circle, rgba(168,85,247,0.3) 0%, rgba(56,189,248,0.12) 48%, transparent 74%)'
+                                  : glassMode === 'stranger-upside'
+                                    ? 'radial-gradient(circle, rgba(239,68,68,0.3) 0%, rgba(153,27,27,0.14) 48%, transparent 74%)'
+                                    : glassMode === 'solo-monarch'
+                                      ? 'radial-gradient(circle, rgba(139,92,246,0.3) 0%, rgba(96,165,250,0.12) 48%, transparent 74%)'
+                                      : glassMode === 'onepiece-sun'
+                                        ? 'radial-gradient(circle, rgba(249,115,22,0.28) 0%, rgba(251,191,36,0.12) 48%, transparent 74%)'
+                                        : glassMode === 'elden-erdtree'
+                                          ? 'radial-gradient(circle, rgba(245,158,11,0.28) 0%, rgba(253,224,71,0.1) 48%, transparent 74%)'
+                                          : glassMode === 'arcane-hextech'
+                                            ? 'radial-gradient(circle, rgba(45,212,191,0.28) 0%, rgba(236,72,153,0.12) 48%, transparent 74%)'
+                                            : glassMode === 'kimetsu-sun'
+                                              ? 'radial-gradient(circle, rgba(20,184,166,0.28) 0%, rgba(244,63,94,0.12) 48%, transparent 74%)'
+                                              : glassMode === 'persona-phantom'
+                                                ? 'radial-gradient(circle, rgba(220,38,38,0.34) 0%, rgba(248,250,252,0.08) 48%, transparent 74%)'
+                                                : 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
             }}
           />
           <div
@@ -517,7 +543,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           ? 'radial-gradient(circle, rgba(255,255,255,0.26) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)'
                           : glassMode === 'newyear2027'
                             ? 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, rgba(167,139,250,0.1) 48%, transparent 74%)'
-                            : 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
+                            : glassMode === 'cyberpunk-edgerunners'
+                              ? 'radial-gradient(circle, rgba(6,182,212,0.26) 0%, transparent 70%)'
+                              : glassMode === 'jjk-infinity'
+                                ? 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, transparent 70%)'
+                                : glassMode === 'arcane-hextech'
+                                  ? 'radial-gradient(circle, rgba(236,72,153,0.24) 0%, transparent 70%)'
+                                  : glassMode === 'kimetsu-sun'
+                                    ? 'radial-gradient(circle, rgba(244,63,94,0.26) 0%, transparent 70%)'
+                                    : glassMode === 'onepiece-sun'
+                                      ? 'radial-gradient(circle, rgba(14,165,233,0.26) 0%, transparent 70%)'
+                                      : 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
             }}
           />
           <div
@@ -539,7 +575,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           ? 'radial-gradient(circle, rgba(22,163,74,0.28) 0%, transparent 70%)'
                           : glassMode === 'newyear2027'
                             ? 'radial-gradient(circle, rgba(244,114,182,0.22) 0%, transparent 70%)'
-                            : 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
+                            : glassMode === 'zelda-hyrule'
+                              ? 'radial-gradient(circle, rgba(234,179,8,0.24) 0%, transparent 70%)'
+                              : glassMode === 'solo-monarch'
+                                ? 'radial-gradient(circle, rgba(96,165,250,0.24) 0%, transparent 70%)'
+                                : glassMode === 'stranger-upside'
+                                  ? 'radial-gradient(circle, rgba(220,38,38,0.24) 0%, transparent 70%)'
+                                  : 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
             }}
           />
         </div>
@@ -577,6 +619,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={cloudAuthBusy}
+            onClick={handleToggleGoogleCloud}
+            className={`h-10 sm:h-11 px-2.5 sm:px-3 border text-xs font-semibold rounded-xl flex items-center gap-1.5 shrink-0 studio-interactive ${
+              creatorMode
+                ? 'bg-amber-400/20 hover:bg-amber-400/30 border-amber-400/55 text-amber-200'
+                : firebaseUser && firebaseUser.emailVerified
+                  ? 'bg-neutral-900 hover:bg-neutral-800 border-emerald-500/40 text-emerald-200'
+                  : 'bg-neutral-900 hover:bg-neutral-800 border-sky-500/40 text-sky-200'
+            }`}
+            title={
+              firebaseUser && firebaseUser.emailVerified
+                ? `Conectado como ${firebaseUser.email} (clic para cerrar sesión)`
+                : 'Conectar cuenta Google (o cuenta creadora)'
+            }
+          >
+            {creatorMode ? (
+              <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+            ) : firebaseUser && firebaseUser.emailVerified ? (
+              <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <LogIn className="w-4 h-4 text-sky-400 shrink-0" />
+            )}
+            <span className="hidden md:inline max-w-[130px] truncate">
+              {cloudAuthBusy
+                ? 'Conectando...'
+                : creatorMode
+                  ? 'Creador'
+                  : firebaseUser && firebaseUser.emailVerified
+                    ? firebaseUser.displayName || firebaseUser.email
+                    : 'Conectar Google'}
+            </span>
+          </button>
           <PWAInstallButton />
           <button
             type="button"
@@ -585,7 +661,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               setGlassMenuOpen(true);
             }}
             className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
-            title="Configuración (Aspecto UI y Almacenamiento)"
+            title="Configuración (Aspecto UI, Reclamar Tokens y Almacenamiento)"
           >
             <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-neutral-200 icon-anim-gear" />
           </button>
@@ -1923,9 +1999,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="p-4 space-y-4 touch-scroll-y flex-1 min-h-0">
               {settingsTab === 'appearance' ? (
                 <>
+              <RedeemThemeTokenBox />
+
               <div className="space-y-2.5">
-                {UI_GLASS_MODES.map((g) => {
+                {UI_GLASS_MODES.filter(
+                  (g) => !isUnlockableThemeId(g.id) || isThemeUnlocked(g.id as UnlockableThemeId)
+                ).map((g) => {
                   const active = glassMode === g.id;
+                  const unlockedSpecial = isUnlockableThemeId(g.id);
                   const previewStyle = getGlassModePreviewStyle(g.id, glassColor, glassBlur);
                   return (
                     <button
@@ -1953,10 +2034,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         </span>
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="text-xs sm:text-sm font-semibold text-white">
-                          {g.label}
+                        <div className="text-xs sm:text-sm font-semibold text-white flex items-center gap-1.5 flex-wrap">
+                          <span>{g.label}</span>
+                          {unlockedSpecial && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/45 text-[10px] font-bold text-amber-200">
+                              {creatorMode ? 'Creador' : 'Reclamado'}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-neutral-300/80 leading-snug mt-0.5">
+                          {g.franchise ? `${g.franchise} · ` : ''}
                           {g.description}
                         </div>
                       </div>
@@ -1969,6 +2056,44 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   );
                 })}
               </div>
+
+              {(() => {
+                const lockedThemes = CREATOR_TOP_THEMES.filter((t) => !isThemeUnlocked(t.id));
+                if (lockedThemes.length === 0) return null;
+                return (
+                  <div className="pt-2 border-t border-white/10 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-neutral-300 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-amber-300" />
+                        Temas Top desbloqueables por token ({lockedThemes.length})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {lockedThemes.map((t) => (
+                        <div
+                          key={t.id}
+                          className="rounded-xl border border-white/10 bg-black/30 p-2 flex items-center gap-2 opacity-75"
+                        >
+                          <div
+                            className="w-8 h-8 rounded-lg border shrink-0 flex items-center justify-center"
+                            style={getGlassModePreviewStyle(t.id, DEFAULT_UI_GLASS_COLOR, DEFAULT_UI_GLASS_BLUR)}
+                          >
+                            <Lock className="w-3.5 h-3.5 text-white drop-shadow" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-semibold text-neutral-200 truncate">
+                              {t.label}
+                            </div>
+                            <div className="text-[10px] text-neutral-400 truncate">
+                              {t.franchise}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Glass Blur Intensity */}
               <div className="pt-3 border-t border-white/10 space-y-2.5">

@@ -32,16 +32,22 @@ import {
 import { GYX_AI_ICON_SRC } from '../utils/gyxDirector';
 import { getFrameLayerLiveEffects } from '../utils/layerEffects';
 import {
+  CREATOR_TOP_THEMES,
   DEFAULT_UI_GLASS_BLUR,
   DEFAULT_UI_GLASS_COLOR,
   UI_GLASS_COLOR_PRESETS,
   UI_GLASS_MODES,
+  UnlockableThemeId,
   getGlassModePreviewStyle,
   isFlatUiGlassMode,
+  isUnlockableThemeId,
   useUiGlassBlur,
   useUiGlassColor,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
+import { useFirebaseAuthState } from '../utils/firebaseClient';
+import { useUnlockedThemes } from '../utils/themeTokens';
+import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
 import { BrushStrokePreview } from './BrushStrokePreview';
 import {
   EditableNumericBadge,
@@ -419,6 +425,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
+  const { user: firebaseUser } = useFirebaseAuthState();
+  const { creatorMode, isThemeUnlocked } = useUnlockedThemes(firebaseUser);
   const [brushCategory, setBrushCategory] = useState<'Todas' | BrushCategory>('Todas');
   const [brushQuery, setBrushQuery] = useState<string>('');
   const [toolQuery, setToolQuery] = useState<string>('');
@@ -1782,12 +1790,18 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     Aspecto y Temas de la UI
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-0.5">
-                    Cambia en tiempo real entre estilos de vidrio, Clásico Plano, Dorado, Silver, Diamante, Nocturno, Navidad Nevada y Año Nuevo 2027.
+                    Cambia en tiempo real entre estilos de vidrio, Clásico Plano, Dorado, Silver, Diamante, Nocturno, Navidad Nevada, Año Nuevo 2027 y temas reclamables por token.
                   </p>
                 </div>
+
+                <RedeemThemeTokenBox compact />
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {UI_GLASS_MODES.map((g) => {
+                  {UI_GLASS_MODES.filter(
+                    (g) => !isUnlockableThemeId(g.id) || isThemeUnlocked(g.id as UnlockableThemeId)
+                  ).map((g) => {
                     const active = glassMode === g.id;
+                    const unlockedSpecial = isUnlockableThemeId(g.id);
                     const previewStyle = getGlassModePreviewStyle(g.id, glassColor, glassBlur);
                     return (
                       <button
@@ -1806,7 +1820,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                         >
                           <span
                             className={`text-[10px] font-bold tracking-wide ${
-                              g.id === 'diamond' ? 'text-slate-900' : 'text-white/95'
+                              g.id === 'diamond' ? 'text-slate-900' : 'text-white/95 drop-shadow'
                             }`}
                           >
                             {g.shortLabel}
@@ -1820,8 +1834,16 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           )}
                         </div>
                         <div>
-                          <div className="text-xs font-semibold text-white">{g.label}</div>
+                          <div className="text-xs font-semibold text-white flex items-center gap-1.5 flex-wrap">
+                            <span>{g.label}</span>
+                            {unlockedSpecial && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/45 text-[9px] font-bold text-amber-200">
+                                {creatorMode ? 'Creador' : 'Reclamado'}
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[10px] text-neutral-400 leading-snug mt-0.5">
+                            {g.franchise ? `${g.franchise} · ` : ''}
                             {g.description}
                           </div>
                         </div>
@@ -1829,6 +1851,44 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     );
                   })}
                 </div>
+
+                {(() => {
+                  const lockedThemes = CREATOR_TOP_THEMES.filter((t) => !isThemeUnlocked(t.id));
+                  if (lockedThemes.length === 0) return null;
+                  return (
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-neutral-300 flex items-center gap-1.5">
+                          <Lock className="w-3.5 h-3.5 text-amber-300" />
+                          Temas Top desbloqueables por token ({lockedThemes.length})
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {lockedThemes.map((t) => (
+                          <div
+                            key={t.id}
+                            className="rounded-xl border border-white/10 bg-black/30 p-2 flex items-center gap-2 opacity-75"
+                          >
+                            <div
+                              className="w-8 h-8 rounded-lg border shrink-0 flex items-center justify-center"
+                              style={getGlassModePreviewStyle(t.id, DEFAULT_UI_GLASS_COLOR, DEFAULT_UI_GLASS_BLUR)}
+                            >
+                              <Lock className="w-3.5 h-3.5 text-white drop-shadow" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-semibold text-neutral-200 truncate">
+                                {t.label}
+                              </div>
+                              <div className="text-[10px] text-neutral-400 truncate">
+                                {t.franchise}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Blur slider */}
                 <div className="pt-3 border-t border-white/10 space-y-2">

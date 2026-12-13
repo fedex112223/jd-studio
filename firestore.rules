@@ -21,12 +21,107 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isCreator() {
+      return isVerifiedUser()
+        && 'email' in request.auth.token
+        && request.auth.token.email == 'jonascapo283@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 4 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function isValidChunkId(id) {
       return id is string && id.size() >= 1 && id.size() <= 8 && id.matches('^[0-9]+$');
+    }
+
+    function isValidTokenCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 40 && code.matches('^[A-Z0-9_-]+$');
+    }
+
+    function isUnlockableThemeId(themeId) {
+      return themeId in [
+        'zelda-hyrule',
+        'cyberpunk-edgerunners',
+        'jjk-infinity',
+        'stranger-upside',
+        'solo-monarch',
+        'onepiece-sun',
+        'elden-erdtree',
+        'arcane-hextech',
+        'kimetsu-sun',
+        'persona-phantom'
+      ];
+    }
+
+    function isValidThemeToken(data, tokenId) {
+      return data.keys().hasAll([
+          'id',
+          'code',
+          'themeId',
+          'active',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'code',
+          'themeId',
+          'active',
+          'label',
+          'ownerUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == tokenId
+        && isValidId(data.id)
+        && isValidTokenCode(data.code)
+        && isUnlockableThemeId(data.themeId)
+        && data.active is bool
+        && (!('label' in data) || (data.label is string && data.label.size() <= 80))
+        && data.ownerUid is string
+        && data.ownerUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClaimableCode(data, codeKey) {
+      return data.keys().hasAll([
+          'code',
+          'tokenId',
+          'themeId',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code',
+          'tokenId',
+          'themeId',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.code is string
+        && data.code == codeKey
+        && isValidTokenCode(data.code)
+        && isValidId(data.tokenId)
+        && isUnlockableThemeId(data.themeId)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUnlockedTheme(data, themeId) {
+      return data.keys().hasAll(['themeId', 'claimedCode', 'unlockedAt'])
+        && data.keys().hasOnly(['themeId', 'claimedCode', 'unlockedAt'])
+        && data.themeId is string
+        && data.themeId == themeId
+        && isUnlockableThemeId(data.themeId)
+        && isValidTokenCode(data.claimedCode)
+        && data.unlockedAt is timestamp;
     }
 
     function isValidPrivateVault(data, vaultId) {
@@ -150,6 +245,76 @@ service cloud.firestore {
         && data.data.size() >= 1
         && data.data.size() <= 700000
         && data.createdAt is timestamp;
+    }
+
+    match /theme_tokens/{tokenId} {
+      allow get: if isCreator() && isValidId(tokenId);
+      allow list: if isCreator();
+
+      allow create: if isCreator()
+        && isValidId(tokenId)
+        && isValidThemeToken(incoming(), tokenId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isCreator()
+        && isValidId(tokenId)
+        && isValidThemeToken(incoming(), tokenId)
+        && incoming().id == existing().id
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code',
+          'themeId',
+          'active',
+          'label',
+          'updatedAt'
+        ]);
+
+      allow delete: if isCreator() && isValidId(tokenId);
+    }
+
+    match /claimable_codes/{codeKey} {
+      allow get: if isValidTokenCode(codeKey);
+      allow list: if false;
+
+      allow create: if isCreator()
+        && isValidTokenCode(codeKey)
+        && isValidClaimableCode(incoming(), codeKey)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isCreator()
+        && isValidTokenCode(codeKey)
+        && isValidClaimableCode(incoming(), codeKey)
+        && incoming().code == existing().code
+        && incoming().tokenId == existing().tokenId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'themeId',
+          'active',
+          'updatedAt'
+        ]);
+
+      allow delete: if isCreator() && isValidTokenCode(codeKey);
+    }
+
+    match /users/{userId}/unlocked_themes/{themeId} {
+      allow get, list: if isVerifiedUser()
+        && request.auth.uid == userId;
+
+      allow create, update: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isUnlockableThemeId(themeId)
+        && isValidUnlockedTheme(incoming(), themeId)
+        && incoming().unlockedAt == request.time
+        && exists(/databases/$(database)/documents/claimable_codes/$(incoming().claimedCode))
+        && get(/databases/$(database)/documents/claimable_codes/$(incoming().claimedCode)).data.active == true
+        && get(/databases/$(database)/documents/claimable_codes/$(incoming().claimedCode)).data.themeId == themeId;
+
+      allow delete: if isVerifiedUser() && request.auth.uid == userId;
     }
 
     match /private_vaults/{vaultId} {

@@ -12,4 +12,7 @@ export const DIRTY_DOZEN_PAYLOAD_TESTS = [
   { id: 10, name: 'Unscoped List Query without isSearchable/ownerUid guard', expected: 'PERMISSION_DENIED' },
   { id: 11, name: 'Value Poisoning / Oversized Chunk (>700KB)', expected: 'PERMISSION_DENIED' },
   { id: 12, name: 'Orphan or Cross-Owner Chunk Write on /chunks', expected: 'PERMISSION_DENIED' },
+  { id: 13, name: 'Non-Creator Write or Read on /theme_tokens', expected: 'PERMISSION_DENIED' },
+  { id: 14, name: 'Enumeration List Query on /claimable_codes', expected: 'PERMISSION_DENIED' },
+  { id: 15, name: 'Forged Theme Unlock with Inactive or Fake Token Code', expected: 'PERMISSION_DENIED' },
 ] as const;

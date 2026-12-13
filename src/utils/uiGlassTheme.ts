@@ -1,5 +1,17 @@
 import React, { useEffect, useState } from 'react';
 
+export type UnlockableThemeId =
+  | 'zelda-hyrule'
+  | 'cyberpunk-edgerunners'
+  | 'jjk-infinity'
+  | 'stranger-upside'
+  | 'solo-monarch'
+  | 'onepiece-sun'
+  | 'elden-erdtree'
+  | 'arcane-hextech'
+  | 'kimetsu-sun'
+  | 'persona-phantom';
+
 export type UiGlassMode =
   | 'matte'
   | 'frosted'
@@ -10,7 +22,8 @@ export type UiGlassMode =
   | 'diamond'
   | 'nocturnal'
   | 'christmas'
-  | 'newyear2027';
+  | 'newyear2027'
+  | UnlockableThemeId;
 
 export const UI_GLASS_STORAGE_KEY = 'jdstudio_ui_glass_mode_v1';
 export const UI_GLASS_COLOR_STORAGE_KEY = 'jdstudio_ui_glass_color_v1';
@@ -21,6 +34,19 @@ export const DEFAULT_UI_GLASS_BLUR = 24;
 const GLASS_CHANGE_EVENT = 'jdstudio-glass-change';
 const GLASS_COLOR_CHANGE_EVENT = 'jdstudio-glass-color-change';
 const GLASS_BLUR_CHANGE_EVENT = 'jdstudio-glass-blur-change';
+
+export const UNLOCKABLE_THEME_IDS: readonly UnlockableThemeId[] = [
+  'zelda-hyrule',
+  'cyberpunk-edgerunners',
+  'jjk-infinity',
+  'stranger-upside',
+  'solo-monarch',
+  'onepiece-sun',
+  'elden-erdtree',
+  'arcane-hextech',
+  'kimetsu-sun',
+  'persona-phantom',
+];
 
 const VALID_MODES: readonly UiGlassMode[] = [
   'matte',
@@ -33,10 +59,15 @@ const VALID_MODES: readonly UiGlassMode[] = [
   'nocturnal',
   'christmas',
   'newyear2027',
+  ...UNLOCKABLE_THEME_IDS,
 ];
 
 export function isValidUiGlassMode(val: unknown): val is UiGlassMode {
   return typeof val === 'string' && (VALID_MODES as readonly string[]).includes(val);
+}
+
+export function isUnlockableThemeId(val: unknown): val is UnlockableThemeId {
+  return typeof val === 'string' && (UNLOCKABLE_THEME_IDS as readonly string[]).includes(val);
 }
 
 export function isFlatUiGlassMode(mode: UiGlassMode): boolean {
@@ -50,7 +81,8 @@ export function isSignatureUiTheme(mode: UiGlassMode): boolean {
     mode === 'diamond' ||
     mode === 'nocturnal' ||
     mode === 'christmas' ||
-    mode === 'newyear2027'
+    mode === 'newyear2027' ||
+    isUnlockableThemeId(mode)
   );
 }
 
@@ -59,6 +91,21 @@ export interface UiGlassModeMeta {
   label: string;
   shortLabel: string;
   description: string;
+  unlockable?: boolean;
+  franchise?: string;
+  category?: 'Videojuego' | 'Serie' | 'Videojuego / Serie';
+  accentHex?: string;
+  secondaryHex?: string;
+}
+
+export interface CreatorTopThemeMeta extends UiGlassModeMeta {
+  id: UnlockableThemeId;
+  unlockable: true;
+  franchise: string;
+  category: 'Videojuego' | 'Serie' | 'Videojuego / Serie';
+  accentHex: string;
+  secondaryHex: string;
+  suggestedCode: string;
 }
 
 export interface UiGlassColorPreset {
@@ -79,7 +126,130 @@ export const UI_GLASS_COLOR_PRESETS: UiGlassColorPreset[] = [
   { label: 'Carmesí', hex: '#dc2626' },
 ];
 
-export const UI_GLASS_MODES: UiGlassModeMeta[] = [
+export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
+  {
+    id: 'zelda-hyrule',
+    label: 'Hyrule Triforce',
+    shortLabel: 'Hyrule',
+    franchise: 'The Legend of Zelda',
+    category: 'Videojuego',
+    description: 'Esmeralda real del bosque de Hyrule con biseles dorados de la Trifuerza y runas sagradas',
+    unlockable: true,
+    accentHex: '#eab308',
+    secondaryHex: '#10b981',
+    suggestedCode: 'HYRULE2026',
+  },
+  {
+    id: 'cyberpunk-edgerunners',
+    label: 'Night City Edgerunners',
+    shortLabel: 'Cyber 77',
+    franchise: 'Cyberpunk 2077 / Edgerunners',
+    category: 'Videojuego / Serie',
+    description: 'Neón amarillo de Night City, cian holográfico y retícula oscura de cromo cibernético',
+    unlockable: true,
+    accentHex: '#facc15',
+    secondaryHex: '#06b6d4',
+    suggestedCode: 'NIGHTCITY77',
+  },
+  {
+    id: 'jjk-infinity',
+    label: 'Vacío Infinito',
+    shortLabel: 'Infinito',
+    franchise: 'Jujutsu Kaisen',
+    category: 'Serie',
+    description: 'Índigo abisal con energía Púrpura Vacío y destellos celestes de los Seis Ojos',
+    unlockable: true,
+    accentHex: '#a855f7',
+    secondaryHex: '#38bdf8',
+    suggestedCode: 'GOJO_INFINITO',
+  },
+  {
+    id: 'stranger-upside',
+    label: 'Upside Down 84',
+    shortLabel: 'Hawkins 84',
+    franchise: 'Stranger Things',
+    category: 'Serie',
+    description: 'Obsidiana del Mundo del Revés con neón carmesí retro de los 80 y esporas flotantes',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#991b1b',
+    suggestedCode: 'HAWKINS84',
+  },
+  {
+    id: 'solo-monarch',
+    label: 'Monarca de Sombras',
+    shortLabel: 'Monarca',
+    franchise: 'Solo Leveling',
+    category: 'Serie',
+    description: 'Aura abisal de las sombras en violeta oscuro eléctrico y azul espectral "Arise"',
+    unlockable: true,
+    accentHex: '#8b5cf6',
+    secondaryHex: '#60a5fa',
+    suggestedCode: 'ARISE_SOMBRA',
+  },
+  {
+    id: 'onepiece-sun',
+    label: 'Sol Nika & Grand Line',
+    shortLabel: 'Grand Line',
+    franchise: 'One Piece',
+    category: 'Serie',
+    description: 'Nubes nacaradas Gear 5 con azul océano Grand Line, oro pirata y fuego solar',
+    unlockable: true,
+    accentHex: '#fbbf24',
+    secondaryHex: '#0ea5e9',
+    suggestedCode: 'GEAR5_SOL',
+  },
+  {
+    id: 'elden-erdtree',
+    label: 'Gracia del Árbol Áureo',
+    shortLabel: 'Erdtree',
+    franchise: 'Elden Ring',
+    category: 'Videojuego',
+    description: 'Bronce oscuro medieval de las Tierras Intermedias con luz dorada de la Gracia',
+    unlockable: true,
+    accentHex: '#f59e0b',
+    secondaryHex: '#fde047',
+    suggestedCode: 'ELDEN_GRACIA',
+  },
+  {
+    id: 'arcane-hextech',
+    label: 'Hextech & Shimmer',
+    shortLabel: 'Hextech',
+    franchise: 'Arcane (League of Legends)',
+    category: 'Serie',
+    description: 'Cristal azul-turquesa Hextech de Piltover fusionado con energía magenta Shimmer de Zaun',
+    unlockable: true,
+    accentHex: '#2dd4bf',
+    secondaryHex: '#ec4899',
+    suggestedCode: 'HEXTECH_ZAUN',
+  },
+  {
+    id: 'kimetsu-sun',
+    label: 'Respiración Solar',
+    shortLabel: 'Nichirin',
+    franchise: 'Kimetsu no Yaiba',
+    category: 'Serie',
+    description: 'Acero oscuro Nichirin con patrón verde-esmeralda y ascuas carmesí de la Danza del Sol',
+    unlockable: true,
+    accentHex: '#f43f5e',
+    secondaryHex: '#14b8a6',
+    suggestedCode: 'NICHIRIN_SOL',
+  },
+  {
+    id: 'persona-phantom',
+    label: 'Velvet Phantom',
+    shortLabel: 'Phantom 5',
+    franchise: 'Persona 5',
+    category: 'Videojuego',
+    description: 'Contraste audaz Phantom Thieves en escarlata intenso, negro carbón y filos blanco puro',
+    unlockable: true,
+    accentHex: '#dc2626',
+    secondaryHex: '#f8fafc',
+    suggestedCode: 'PHANTOM_HEART',
+  },
+];
+
+export const BASE_UI_GLASS_MODES: UiGlassModeMeta[] = [
   {
     id: 'matte',
     label: 'Esmerilado Mate',
@@ -142,6 +312,15 @@ export const UI_GLASS_MODES: UiGlassModeMeta[] = [
   },
 ];
 
+export const UI_GLASS_MODES: UiGlassModeMeta[] = [
+  ...BASE_UI_GLASS_MODES,
+  ...CREATOR_TOP_THEMES,
+];
+
+export function getCreatorThemeMeta(id: string): CreatorTopThemeMeta | undefined {
+  return CREATOR_TOP_THEMES.find((t) => t.id === id);
+}
+
 // Seamless SVG data URIs for Diamond, Nocturnal, Christmas & New Year 2027 previews
 const DIAMOND_PREVIEW_SVG = encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="0,0 32,0 18,28" fill="#ffffff" fill-opacity="0.45"/><polygon points="32,0 64,0 44,24" fill="#cbd5e1" fill-opacity="0.32"/><polygon points="64,0 96,0 78,30" fill="#ffffff" fill-opacity="0.5"/><polygon points="0,0 18,28 0,42" fill="#e2e8f0" fill-opacity="0.38"/><polygon points="18,28 44,24 34,54" fill="#ffffff" fill-opacity="0.28"/><polygon points="44,24 78,30 58,64" fill="#bae6fd" fill-opacity="0.25"/><polygon points="0,42 18,28 34,54 0,64" fill="#f8fafc" fill-opacity="0.42"/><polygon points="78,30 96,0 96,64 58,64" fill="#e2e8f0" fill-opacity="0.35"/><path d="M0,0 L18,28 L0,42 M32,0 L18,28 L44,24 L64,0 M44,24 L34,54 L58,64 L78,30 L96,0 M18,28 L34,54 L0,64 M78,30 L96,64" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="0.9"/><path d="M56,0 L46,20 L58,28 L42,46 L52,64" fill="none" stroke="rgba(100,116,139,0.55)" stroke-width="2.2" stroke-linejoin="miter"/><path d="M55,0 L45,20 L57,28 L41,46 L51,64" fill="none" stroke="#ffffff" stroke-width="1.1" stroke-linejoin="miter"/></svg>`
@@ -157,6 +336,46 @@ const CHRISTMAS_PREVIEW_SVG = encodeURIComponent(
 
 const NEWYEAR_2027_PREVIEW_SVG = encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="14" cy="12" r="2.2" fill="#fde047" fill-opacity="0.9"/><circle cx="32" cy="9" r="1.8" fill="#38bdf8" fill-opacity="0.85"/><circle cx="64" cy="10" r="2" fill="#f472b6" fill-opacity="0.85"/><circle cx="82" cy="13" r="2.2" fill="#fde047" fill-opacity="0.9"/><path d="M18 46l1 3 3 1-3 1-1 3-1-3-3-1 3-1z" fill="#fef08a" fill-opacity="0.85"/><path d="M78 44l1.2 3.2 3.2 1.2-3.2 1.2-1.2 3.2-1.2-3.2-3.2-1.2 3.2-1.2z" fill="#38bdf8" fill-opacity="0.85"/><circle cx="48" cy="52" r="1.4" fill="#f472b6" fill-opacity="0.8"/></svg>`
+);
+
+const ZELDA_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,8 60,28 36,28" fill="#facc15" fill-opacity="0.78"/><polygon points="36,28 48,48 24,48" fill="#eab308" fill-opacity="0.78"/><polygon points="60,28 72,48 48,48" fill="#eab308" fill-opacity="0.78"/><path d="M12 56h72" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.5"/></svg>`
+);
+
+const CYBERPUNK_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M0 14h26l8-6h62M0 52h58l8-8h30" fill="none" stroke="#06b6d4" stroke-opacity="0.75" stroke-width="1.5"/><rect x="10" y="22" width="22" height="5" fill="#facc15" fill-opacity="0.88"/><circle cx="80" cy="24" r="5" fill="none" stroke="#ec4899" stroke-width="1.6"/></svg>`
+);
+
+const JJK_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="38" cy="32" r="14" fill="#a855f7" fill-opacity="0.45" stroke="#c084fc" stroke-width="1.4"/><circle cx="58" cy="32" r="14" fill="#38bdf8" fill-opacity="0.38" stroke="#7dd3fc" stroke-width="1.4"/><circle cx="48" cy="32" r="4" fill="#ffffff" fill-opacity="0.85"/></svg>`
+);
+
+const STRANGER_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M8 16h80M14 48h68" stroke="#ef4444" stroke-opacity="0.78" stroke-width="1.8"/><circle cx="24" cy="28" r="1.4" fill="#fca5a5"/><circle cx="70" cy="22" r="1.8" fill="#ef4444"/><circle cx="52" cy="40" r="1.2" fill="#fca5a5"/><circle cx="80" cy="38" r="1.3" fill="#fecaca"/></svg>`
+);
+
+const SOLO_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M48 8 L58 28 L48 56 L38 28 Z" fill="#8b5cf6" fill-opacity="0.65" stroke="#60a5fa" stroke-width="1.4"/><circle cx="20" cy="20" r="2" fill="#a78bfa"/><circle cx="76" cy="44" r="2.2" fill="#60a5fa"/></svg>`
+);
+
+const ONEPIECE_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="28" r="13" fill="#fbbf24" fill-opacity="0.78"/><path d="M4 48 Q26 38 48 48 T92 48" fill="none" stroke="#38bdf8" stroke-width="2.4"/><path d="M12 18 Q24 10 34 18" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="2"/></svg>`
+);
+
+const ELDEN_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="30" r="14" fill="none" stroke="#f59e0b" stroke-width="2"/><circle cx="40" cy="36" r="10" fill="none" stroke="#fde047" stroke-opacity="0.75" stroke-width="1.4"/><circle cx="56" cy="36" r="10" fill="none" stroke="#fde047" stroke-opacity="0.75" stroke-width="1.4"/><path d="M48 8v48" stroke="#fde047" stroke-opacity="0.75" stroke-width="1.5"/></svg>`
+);
+
+const ARCANE_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,10 62,32 48,54 34,32" fill="#2dd4bf" fill-opacity="0.52" stroke="#5eead4" stroke-width="1.4"/><path d="M10 46 Q30 22 48 32 T86 18" fill="none" stroke="#ec4899" stroke-opacity="0.78" stroke-width="2"/></svg>`
+);
+
+const KIMETSU_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="8" y="10" width="12" height="12" fill="#14b8a6" fill-opacity="0.58"/><rect x="20" y="22" width="12" height="12" fill="#14b8a6" fill-opacity="0.58"/><path d="M26 52 Q52 24 84 18" fill="none" stroke="#f43f5e" stroke-width="2.8" stroke-linecap="round"/><path d="M36 54 Q62 34 86 30" fill="none" stroke="#fb923c" stroke-width="1.8" stroke-linecap="round"/></svg>`
+);
+
+const PERSONA_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="0,0 56,0 38,64 0,64" fill="#dc2626" fill-opacity="0.88"/><polygon points="48,8 84,22 72,54 36,42" fill="#09090b" stroke="#ffffff" stroke-width="1.8"/><polygon points="64,18 68,26 76,26 70,31 72,39 64,34 56,39 58,31 52,26 60,26" fill="#ffffff" fill-opacity="0.9"/></svg>`
 );
 
 function normalizeHex(hex: unknown): string {
@@ -309,6 +528,96 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
       border: 'rgba(251, 191, 36, 0.48)',
     };
   }
+  if (mode === 'zelda-hyrule') {
+    return {
+      bg: 'rgba(10, 44, 30, 0.84)',
+      subtleBg: 'rgba(7, 30, 21, 0.78)',
+      chipBg: 'rgba(16, 68, 46, 0.82)',
+      activeBg: 'rgba(202, 138, 4, 0.9)',
+      border: 'rgba(250, 204, 21, 0.56)',
+    };
+  }
+  if (mode === 'cyberpunk-edgerunners') {
+    return {
+      bg: 'rgba(16, 17, 30, 0.84)',
+      subtleBg: 'rgba(10, 11, 22, 0.78)',
+      chipBg: 'rgba(28, 32, 54, 0.84)',
+      activeBg: 'rgba(234, 179, 8, 0.92)',
+      border: 'rgba(250, 204, 21, 0.64)',
+    };
+  }
+  if (mode === 'jjk-infinity') {
+    return {
+      bg: 'rgba(18, 12, 42, 0.84)',
+      subtleBg: 'rgba(12, 8, 30, 0.78)',
+      chipBg: 'rgba(38, 22, 78, 0.82)',
+      activeBg: 'rgba(147, 51, 234, 0.9)',
+      border: 'rgba(168, 85, 247, 0.58)',
+    };
+  }
+  if (mode === 'stranger-upside') {
+    return {
+      bg: 'rgba(28, 8, 13, 0.86)',
+      subtleBg: 'rgba(18, 5, 9, 0.8)',
+      chipBg: 'rgba(54, 14, 22, 0.84)',
+      activeBg: 'rgba(220, 38, 38, 0.92)',
+      border: 'rgba(239, 68, 68, 0.62)',
+    };
+  }
+  if (mode === 'solo-monarch') {
+    return {
+      bg: 'rgba(14, 10, 32, 0.86)',
+      subtleBg: 'rgba(9, 6, 22, 0.8)',
+      chipBg: 'rgba(30, 22, 66, 0.84)',
+      activeBg: 'rgba(124, 58, 237, 0.92)',
+      border: 'rgba(139, 92, 246, 0.62)',
+    };
+  }
+  if (mode === 'onepiece-sun') {
+    return {
+      bg: 'rgba(14, 34, 62, 0.84)',
+      subtleBg: 'rgba(10, 24, 46, 0.78)',
+      chipBg: 'rgba(24, 56, 98, 0.82)',
+      activeBg: 'rgba(245, 158, 11, 0.92)',
+      border: 'rgba(251, 191, 36, 0.6)',
+    };
+  }
+  if (mode === 'elden-erdtree') {
+    return {
+      bg: 'rgba(28, 20, 10, 0.86)',
+      subtleBg: 'rgba(18, 13, 6, 0.8)',
+      chipBg: 'rgba(52, 37, 16, 0.84)',
+      activeBg: 'rgba(217, 119, 6, 0.92)',
+      border: 'rgba(245, 158, 11, 0.58)',
+    };
+  }
+  if (mode === 'arcane-hextech') {
+    return {
+      bg: 'rgba(10, 28, 38, 0.84)',
+      subtleBg: 'rgba(8, 20, 28, 0.78)',
+      chipBg: 'rgba(18, 52, 68, 0.82)',
+      activeBg: 'rgba(20, 184, 166, 0.9)',
+      border: 'rgba(45, 212, 191, 0.56)',
+    };
+  }
+  if (mode === 'kimetsu-sun') {
+    return {
+      bg: 'rgba(14, 36, 34, 0.84)',
+      subtleBg: 'rgba(26, 12, 18, 0.78)',
+      chipBg: 'rgba(22, 58, 54, 0.82)',
+      activeBg: 'rgba(225, 29, 72, 0.9)',
+      border: 'rgba(244, 63, 94, 0.58)',
+    };
+  }
+  if (mode === 'persona-phantom') {
+    return {
+      bg: 'rgba(38, 8, 12, 0.88)',
+      subtleBg: 'rgba(14, 14, 18, 0.84)',
+      chipBg: 'rgba(72, 14, 20, 0.86)',
+      activeBg: 'rgba(220, 38, 38, 0.95)',
+      border: 'rgba(248, 250, 252, 0.78)',
+    };
+  }
   if (mode === 'frosted') {
     const fScale = lum > 0.48 ? 0.42 : 0.78;
     const fr = clampByte(rawR * fScale);
@@ -376,12 +685,12 @@ function computeBlurFilterStrings(mode: UiGlassMode, blurPx: number): { main: st
       subtle: `blur(${csub}px) saturate(124%)`,
     };
   }
-  if (mode === 'newyear2027') {
+  if (mode === 'newyear2027' || isUnlockableThemeId(mode)) {
     const nb = Math.max(0, Math.round(b * 0.72));
     const nsub = Math.max(0, Math.round(b * 0.5));
     return {
-      main: `blur(${nb}px) saturate(138%) contrast(1.06)`,
-      subtle: `blur(${nsub}px) saturate(126%)`,
+      main: `blur(${nb}px) saturate(136%) contrast(1.06)`,
+      subtle: `blur(${nsub}px) saturate(124%)`,
     };
   }
   if (mode === 'frosted') {
@@ -489,6 +798,106 @@ export function getGlassModePreviewStyle(
       backdropFilter: blurFilters.main,
     };
   }
+  if (mode === 'zelda-hyrule') {
+    return {
+      backgroundColor: '#0b3222',
+      backgroundImage: `url("data:image/svg+xml,${ZELDA_PREVIEW_SVG}"), linear-gradient(135deg, rgba(16,185,129,0.28) 0%, rgba(10,44,30,0.92) 60%, rgba(234,179,8,0.24) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(234, 179, 8, 0.35), inset 0 1px 1px rgba(254, 240, 138, 0.45)',
+      borderColor: 'rgba(250, 204, 21, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'cyberpunk-edgerunners') {
+    return {
+      backgroundColor: '#101222',
+      backgroundImage: `url("data:image/svg+xml,${CYBERPUNK_PREVIEW_SVG}"), linear-gradient(135deg, rgba(250,204,21,0.24) 0%, rgba(16,17,30,0.94) 55%, rgba(6,182,212,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(250, 204, 21, 0.36), inset 0 1px 1px rgba(6, 182, 212, 0.5)',
+      borderColor: 'rgba(250, 204, 21, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'jjk-infinity') {
+    return {
+      backgroundColor: '#120c2c',
+      backgroundImage: `url("data:image/svg+xml,${JJK_PREVIEW_SVG}"), radial-gradient(circle at 30% 30%, rgba(168,85,247,0.34), rgba(18,12,42,0.94) 65%, rgba(56,189,248,0.24))`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(168, 85, 247, 0.42), inset 0 1px 1px rgba(125, 211, 252, 0.45)',
+      borderColor: 'rgba(168, 85, 247, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'stranger-upside') {
+    return {
+      backgroundColor: '#1a060a',
+      backgroundImage: `url("data:image/svg+xml,${STRANGER_PREVIEW_SVG}"), linear-gradient(150deg, rgba(239,68,68,0.32) 0%, rgba(20,5,8,0.95) 60%, rgba(153,27,27,0.4) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(239, 68, 68, 0.4), inset 0 1px 1px rgba(252, 165, 165, 0.4)',
+      borderColor: 'rgba(239, 68, 68, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'solo-monarch') {
+    return {
+      backgroundColor: '#0e0a20',
+      backgroundImage: `url("data:image/svg+xml,${SOLO_PREVIEW_SVG}"), radial-gradient(circle at 50% 45%, rgba(139,92,246,0.35), rgba(9,6,22,0.96) 72%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(139, 92, 246, 0.42), inset 0 1px 1px rgba(96, 165, 250, 0.45)',
+      borderColor: 'rgba(139, 92, 246, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'onepiece-sun') {
+    return {
+      backgroundColor: '#0e223e',
+      backgroundImage: `url("data:image/svg+xml,${ONEPIECE_PREVIEW_SVG}"), linear-gradient(135deg, rgba(249,115,22,0.3) 0%, rgba(14,34,62,0.9) 55%, rgba(14,165,233,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(251, 191, 36, 0.35), inset 0 1px 1px rgba(254, 240, 138, 0.5)',
+      borderColor: 'rgba(251, 191, 36, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'elden-erdtree') {
+    return {
+      backgroundColor: '#1a1308',
+      backgroundImage: `url("data:image/svg+xml,${ELDEN_PREVIEW_SVG}"), linear-gradient(145deg, rgba(245,158,11,0.32) 0%, rgba(24,17,7,0.94) 58%, rgba(253,224,71,0.22) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(245, 158, 11, 0.38), inset 0 1px 1px rgba(254, 240, 138, 0.48)',
+      borderColor: 'rgba(245, 158, 11, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'arcane-hextech') {
+    return {
+      backgroundColor: '#0a1c26',
+      backgroundImage: `url("data:image/svg+xml,${ARCANE_PREVIEW_SVG}"), linear-gradient(135deg, rgba(45,212,191,0.3) 0%, rgba(10,28,38,0.94) 55%, rgba(236,72,153,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(45, 212, 191, 0.36), inset 0 1px 1px rgba(244, 114, 182, 0.45)',
+      borderColor: 'rgba(45, 212, 191, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'kimetsu-sun') {
+    return {
+      backgroundColor: '#0e2422',
+      backgroundImage: `url("data:image/svg+xml,${KIMETSU_PREVIEW_SVG}"), linear-gradient(135deg, rgba(20,184,166,0.32) 0%, rgba(18,16,22,0.94) 55%, rgba(244,63,94,0.34) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(244, 63, 94, 0.35), inset 0 1px 1px rgba(94, 234, 212, 0.45)',
+      borderColor: 'rgba(244, 63, 94, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'persona-phantom') {
+    return {
+      backgroundColor: '#26080c',
+      backgroundImage: `url("data:image/svg+xml,${PERSONA_PREVIEW_SVG}"), linear-gradient(135deg, rgba(220,38,38,0.65) 0%, rgba(14,14,18,0.96) 68%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(220, 38, 38, 0.45), inset 0 1px 1px rgba(248, 250, 252, 0.68)',
+      borderColor: 'rgba(248, 250, 252, 0.85)',
+      backdropFilter: blurFilters.main,
+    };
+  }
   if (mode === 'matte') {
     return {
       backgroundColor: tokens ? tokens.bg : 'rgba(28, 28, 32, 0.78)',
@@ -532,7 +941,7 @@ export function applyUiGlassModeToDom(
   document.body.classList.add('studio-matte-ui');
 
   const normColor = normalizeHex(colorHex ?? getStoredUiGlassColor());
-  if (normColor === DEFAULT_UI_GLASS_COLOR) {
+  if (normColor === DEFAULT_UI_GLASS_COLOR || isSignatureUiTheme(mode)) {
     root.style.removeProperty('--glass-bg');
     root.style.removeProperty('--glass-subtle-bg');
     root.style.removeProperty('--glass-chip-bg');
@@ -559,8 +968,6 @@ export function applyUiGlassModeToDom(
 }
 
 export function setStoredUiGlassMode(mode: UiGlassMode): void {
-  // When switching to a signature theme (Gold, Silver, Diamond, Nocturnal),
-  // restore default neutral tint so the signature metallic/diamond/nocturnal palette applies cleanly.
   if (isSignatureUiTheme(mode) && typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(UI_GLASS_COLOR_STORAGE_KEY, DEFAULT_UI_GLASS_COLOR);

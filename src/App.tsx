@@ -12,6 +12,7 @@ import { HomeView } from './components/HomeView';
 import { AnimationStudio } from './components/AnimationStudio';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalThemeOverlay } from './components/SeasonalThemeOverlay';
+import { CreatorThemePanels } from './components/CreatorThemePanels';
 import { useUiGlassMode } from './utils/uiGlassTheme';
 import { updatePrivateVaultContent } from './utils/privateVaultApi';
 import {
@@ -377,6 +378,7 @@ export default function App() {
             isExiting: privateClosing,
           }}
         />
+        <CreatorThemePanels />
         <OfflineIndicator />
       </>
     );
@@ -391,6 +393,7 @@ export default function App() {
           onUpdateProject={handleUpdateProject}
           onGoHome={() => setActiveProjectId(null)}
         />
+        <CreatorThemePanels />
         <OfflineIndicator />
       </>
     );
@@ -420,6 +423,7 @@ export default function App() {
           setUnlockedPrivateSession(session);
         }}
       />
+      <CreatorThemePanels />
       <SeasonalThemeOverlay glassMode={glassMode} />
       <OfflineIndicator />
     </>

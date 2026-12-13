@@ -181,6 +181,177 @@
         "data",
         "createdAt"
       ]
+    },
+    "ThemeToken": {
+      "title": "ThemeToken",
+      "description": "Editable theme claim token managed exclusively by the creator account (jonascapo283@gmail.com).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Immutable token record ID matching path parameter.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "code": {
+          "type": "string",
+          "description": "Normalized claimable token code written/edited by the creator.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9_-]+$"
+        },
+        "themeId": {
+          "type": "string",
+          "enum": [
+            "zelda-hyrule",
+            "cyberpunk-edgerunners",
+            "jjk-infinity",
+            "stranger-upside",
+            "solo-monarch",
+            "onepiece-sun",
+            "elden-erdtree",
+            "arcane-hextech",
+            "kimetsu-sun",
+            "persona-phantom"
+          ],
+          "description": "Unlockable top game/series UI theme ID granted when claiming this token."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the token is currently active (true) or deactivated (false)."
+        },
+        "label": {
+          "type": "string",
+          "description": "Optional creator note or description for the token.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "code",
+        "themeId",
+        "active",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClaimableCode": {
+      "title": "ClaimableCode",
+      "description": "Exact-code lookup document synced by the creator so users can redeem a known token code without listing/scraping all tokens.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Exact normalized claimable token code matching document ID.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9_-]+$"
+        },
+        "tokenId": {
+          "type": "string",
+          "description": "Associated creator ThemeToken ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "themeId": {
+          "type": "string",
+          "enum": [
+            "zelda-hyrule",
+            "cyberpunk-edgerunners",
+            "jjk-infinity",
+            "stranger-upside",
+            "solo-monarch",
+            "onepiece-sun",
+            "elden-erdtree",
+            "arcane-hextech",
+            "kimetsu-sun",
+            "persona-phantom"
+          ],
+          "description": "Unlockable top game/series UI theme ID."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether this token code is active and redeemable."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "code",
+        "tokenId",
+        "themeId",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserUnlockedTheme": {
+      "title": "UserUnlockedTheme",
+      "description": "Per-user record of a theme unlocked by redeeming an active creator token.",
+      "type": "object",
+      "properties": {
+        "themeId": {
+          "type": "string",
+          "enum": [
+            "zelda-hyrule",
+            "cyberpunk-edgerunners",
+            "jjk-infinity",
+            "stranger-upside",
+            "solo-monarch",
+            "onepiece-sun",
+            "elden-erdtree",
+            "arcane-hextech",
+            "kimetsu-sun",
+            "persona-phantom"
+          ],
+          "description": "Unlocked theme ID matching path parameter."
+        },
+        "claimedCode": {
+          "type": "string",
+          "description": "Active token code used to unlock this theme.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9_-]+$"
+        },
+        "unlockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the theme was unlocked."
+        }
+      },
+      "required": [
+        "themeId",
+        "claimedCode",
+        "unlockedAt"
+      ]
     }
   },
   "firestore": {
@@ -195,6 +366,24 @@
         "$ref": "#/entities/PrivateVaultChunk"
       },
       "description": "AES-GCM-256 encrypted payload chunks for a searchable remote project."
+    },
+    "/theme_tokens/{tokenId}": {
+      "schema": {
+        "$ref": "#/entities/ThemeToken"
+      },
+      "description": "Creator-only editable theme tokens directory."
+    },
+    "/claimable_codes/{codeKey}": {
+      "schema": {
+        "$ref": "#/entities/ClaimableCode"
+      },
+      "description": "Exact-key claimable theme token index (get-only, list denied)."
+    },
+    "/users/{userId}/unlocked_themes/{themeId}": {
+      "schema": {
+        "$ref": "#/entities/UserUnlockedTheme"
+      },
+      "description": "Cloud-synced themes unlocked by a signed-in user via active tokens."
     }
   }
 }
