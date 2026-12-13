@@ -20,7 +20,11 @@ import {
   Tv,
   X,
 } from 'lucide-react';
-import { useFirebaseAuthState } from '../utils/firebaseClient';
+import {
+  FIREBASE_DATABASE_ID,
+  FIREBASE_PROJECT_ID,
+  useFirebaseAuthState,
+} from '../utils/firebaseClient';
 import {
   CREATOR_TOP_THEMES,
   DEFAULT_UI_GLASS_BLUR,
@@ -35,11 +39,36 @@ import {
   createCreatorThemeToken,
   deleteCreatorThemeToken,
   isCreatorUser,
+  isPermissionDeniedError,
   normalizeTokenCode,
   subscribeCreatorThemeTokens,
   ThemeTokenRecord,
   updateCreatorThemeToken,
 } from '../utils/themeTokens';
+
+function formatCreatorTokenError(err: unknown, fallback: string): { text: string; permissionDenied: boolean } {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  const denied = isPermissionDeniedError(err);
+  if (denied) {
+    let opDetail = '';
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed?.operationType && parsed?.path) {
+        opDetail = ` (${parsed.operationType} en ${parsed.path})`;
+      }
+    } catch {
+      // plain string error
+    }
+    return {
+      permissionDenied: true,
+      text: `Permiso denegado en Firestore${opDetail}. Publica firestore.rules en el proyecto "${FIREBASE_PROJECT_ID}", base de datos "${FIREBASE_DATABASE_ID}".`,
+    };
+  }
+  return {
+    permissionDenied: false,
+    text: raw || fallback,
+  };
+}
 
 interface TokenRowEditorProps {
   token: ThemeTokenRecord;
@@ -326,8 +355,10 @@ export const CreatorThemePanels: React.FC = () => {
       );
       setNewCode(generateRandomCodeForTheme(newThemeId));
       setNewLabel('');
-    } catch (err: any) {
-      showToast('error', err?.message || 'No se pudo añadir el token.');
+    } catch (err: unknown) {
+      const formatted = formatCreatorTokenError(err, 'No se pudo añadir el token.');
+      if (formatted.permissionDenied) setRulesWarning(formatted.text);
+      showToast('error', formatted.text);
     } finally {
       setCreatingToken(false);
     }
@@ -341,8 +372,10 @@ export const CreatorThemePanels: React.FC = () => {
     try {
       await updateCreatorThemeToken(user, token, patch);
       showToast('ok', `Token "${patch.code}" actualizado.`);
-    } catch (err: any) {
-      showToast('error', err?.message || 'No se pudo actualizar el token.');
+    } catch (err: unknown) {
+      const formatted = formatCreatorTokenError(err, 'No se pudo actualizar el token.');
+      if (formatted.permissionDenied) setRulesWarning(formatted.text);
+      showToast('error', formatted.text);
     } finally {
       setBusyTokenId(null);
     }
@@ -358,8 +391,10 @@ export const CreatorThemePanels: React.FC = () => {
           ? `Token "${token.code}" activado para reclamos.`
           : `Token "${token.code}" dado de baja.`
       );
-    } catch (err: any) {
-      showToast('error', err?.message || 'No se pudo cambiar el estado del token.');
+    } catch (err: unknown) {
+      const formatted = formatCreatorTokenError(err, 'No se pudo cambiar el estado del token.');
+      if (formatted.permissionDenied) setRulesWarning(formatted.text);
+      showToast('error', formatted.text);
     } finally {
       setBusyTokenId(null);
     }
@@ -370,8 +405,10 @@ export const CreatorThemePanels: React.FC = () => {
     try {
       await deleteCreatorThemeToken(user, token);
       showToast('ok', `Token "${token.code}" eliminado.`);
-    } catch (err: any) {
-      showToast('error', err?.message || 'No se pudo eliminar el token.');
+    } catch (err: unknown) {
+      const formatted = formatCreatorTokenError(err, 'No se pudo eliminar el token.');
+      if (formatted.permissionDenied) setRulesWarning(formatted.text);
+      showToast('error', formatted.text);
     } finally {
       setBusyTokenId(null);
     }
@@ -402,8 +439,10 @@ export const CreatorThemePanels: React.FC = () => {
             'ok',
             `Tema "${themeMeta?.label || themeId}" asignado al token "${targetToken.code}".`
           );
-        } catch (err: any) {
-          showToast('error', err?.message || 'No se pudo asignar el tema al token.');
+        } catch (err: unknown) {
+          const formatted = formatCreatorTokenError(err, 'No se pudo asignar el tema al token.');
+          if (formatted.permissionDenied) setRulesWarning(formatted.text);
+          showToast('error', formatted.text);
         } finally {
           setBusyTokenId(null);
         }
@@ -497,6 +536,9 @@ export const CreatorThemePanels: React.FC = () => {
             <span>Reglas Firestore pendientes de publicar</span>
           </div>
           <p className="leading-snug text-amber-100/90">{rulesWarning}</p>
+          <p className="text-[10px] font-mono text-amber-200/80 break-all">
+            DB: {FIREBASE_PROJECT_ID} / {FIREBASE_DATABASE_ID}
+          </p>
         </div>
       )}
 
