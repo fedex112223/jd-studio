@@ -501,10 +501,14 @@ import {
   UI_GLASS_MODES,
   getGlassModePreviewStyle,
   isFlatUiGlassMode,
+  isUnlockableThemeId,
+  UnlockableThemeId,
   useUiGlassBlur,
   useUiGlassColor,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
+import { useFirebaseAuthState } from '../utils/firebaseClient';
+import { useUnlockedThemes } from '../utils/themeTokens';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 import { SeasonalThemeOverlay } from './SeasonalThemeOverlay';
 import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
@@ -749,6 +753,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [marchingAntsOffset, setMarchingAntsOffset] = useState<number>(0);
 
   const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'brush' | 'view' | 'layers'>('none');
+  const { user: firebaseUser } = useFirebaseAuthState();
+  const { isThemeUnlocked } = useUnlockedThemes(firebaseUser);
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
@@ -8240,6 +8246,44 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg(`Temblor de cámara aplicado (${shakeDuration}f)`);
   };
 
+  const finalizeLayerMergeUpdate = (
+    cur: Project,
+    res: {
+      nextLayers: LayerMeta[];
+      nextFrames: Frame[];
+      nextActiveLayerId: string;
+      nextCompositorNodes?: CompositorNode[];
+    },
+    toastMsg: string
+  ) => {
+    clearLiveLayerEffectsCache();
+    setSelection(null);
+    setFloatingPasteId(null);
+    setEffectsSession(null);
+    setTransformSession(null);
+    if (soloRestoreVisibilityRef.current) {
+      const nextIds = new Set(res.nextLayers.map((l) => l.id));
+      const pruned: Record<string, boolean> = {};
+      Object.entries(soloRestoreVisibilityRef.current).forEach(([id, vis]) => {
+        if (nextIds.has(id)) pruned[id] = vis;
+      });
+      soloRestoreVisibilityRef.current = pruned;
+    }
+    commitProjectChange(
+      {
+        ...cur,
+        layers: res.nextLayers,
+        frames: res.nextFrames,
+        ...(res.nextCompositorNodes !== undefined
+          ? { compositorNodes: res.nextCompositorNodes }
+          : {}),
+        updatedAt: Date.now(),
+      },
+      { activeLayerId: res.nextActiveLayerId }
+    );
+    showToastMsg(toastMsg);
+  };
+
   const handleMergeLayerDown = (allFrames: boolean) => {
     const cur = projectRef.current;
     const res = mergeLayerDownInFrames(
@@ -8248,22 +8292,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       cur.layers,
       cur.frames,
       activeLayerIdRef.current,
-      allFrames ? 'all' : currentFrameIndexRef.current
+      allFrames ? 'all' : currentFrameIndexRef.current,
+      cur.compositorNodes
     );
     if (!res) {
       showToastMsg('No hay una capa inferior para fusionar');
       return;
     }
-    commitProjectChange(
-      {
-        ...cur,
-        layers: res.nextLayers,
-        frames: res.nextFrames,
-        updatedAt: Date.now(),
-      },
-      { activeLayerId: res.nextActiveLayerId }
-    );
-    showToastMsg('Capas fusionadas en una sola capa');
+    finalizeLayerMergeUpdate(cur, res, 'Capas fusionadas en una sola capa');
   };
 
   const handleMergeLayerUp = (allFrames: boolean) => {
@@ -8274,22 +8310,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       cur.layers,
       cur.frames,
       activeLayerIdRef.current,
-      allFrames ? 'all' : currentFrameIndexRef.current
+      allFrames ? 'all' : currentFrameIndexRef.current,
+      cur.compositorNodes
     );
     if (!res) {
       showToastMsg('No hay una capa superior para fusionar');
       return;
     }
-    commitProjectChange(
-      {
-        ...cur,
-        layers: res.nextLayers,
-        frames: res.nextFrames,
-        updatedAt: Date.now(),
-      },
-      { activeLayerId: res.nextActiveLayerId }
-    );
-    showToastMsg('Capas fusionadas en una sola capa');
+    finalizeLayerMergeUpdate(cur, res, 'Capas fusionadas en una sola capa');
   };
 
   const handleFlattenLayers = (allFrames: boolean) => {
@@ -8299,18 +8327,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       cur.height,
       cur.layers,
       cur.frames,
-      allFrames ? 'all' : currentFrameIndexRef.current
+      allFrames ? 'all' : currentFrameIndexRef.current,
+      cur.compositorNodes
     );
-    commitProjectChange(
-      {
-        ...cur,
-        layers: res.nextLayers,
-        frames: res.nextFrames,
-        updatedAt: Date.now(),
-      },
-      { activeLayerId: res.nextActiveLayerId }
-    );
-    showToastMsg('Capas visibles aplanadas en una sola');
+    finalizeLayerMergeUpdate(cur, res, 'Capas visibles aplanadas en una sola');
   };
 
   const handleTapTempoBpm = () => {
@@ -20830,59 +20850,79 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         )}
 
         {/* 18. FUSIONAR Y APLANAR CAPAS */}
-        {selectedTool === 'layer-merge-flatten' && !isPlaying && (
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
-          >
-            <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
-              <Merge className="w-4 h-4" />
-              <span className="hidden sm:inline">Fusionar Capas</span>
-            </span>
-            <button
-              onClick={() => handleMergeLayerUp(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+        {selectedTool === 'layer-merge-flatten' && !isPlaying && (() => {
+          const activeIdx = project.layers.findIndex((l) => l.id === activeLayerId);
+          const canMergeUp = activeIdx >= 0 && activeIdx < project.layers.length - 1;
+          const canMergeDown = activeIdx > 0;
+          const canFlatten = project.layers.length >= 2;
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
             >
-              Unir Arriba (1F)
-            </button>
-            <button
-              onClick={() => handleMergeLayerUp(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
-            >
-              Unir Arriba (Todos)
-            </button>
-            <button
-              onClick={() => handleMergeLayerDown(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
-            >
-              Unir Abajo (1F)
-            </button>
-            <button
-              onClick={() => handleMergeLayerDown(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
-            >
-              Unir Abajo (Todos)
-            </button>
-            <button
-              onClick={() => handleFlattenLayers(false)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
-            >
-              Aplanar 1F
-            </button>
-            <button
-              onClick={() => handleFlattenLayers(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
-            >
-              Aplanar Todo
-            </button>
-            <button
-              onClick={() => setSelectedTool('pencil')}
-              className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px]"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+              <span className="flex items-center gap-1 text-xs font-semibold text-neutral-300 whitespace-nowrap px-1">
+                <Merge className="w-4 h-4" />
+                <span className="hidden sm:inline">Fusionar Capas</span>
+              </span>
+              <button
+                type="button"
+                disabled={!canMergeUp}
+                onClick={() => handleMergeLayerUp(false)}
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 disabled:opacity-35 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Unir Arriba (1F)
+              </button>
+              <button
+                type="button"
+                disabled={!canMergeUp}
+                onClick={() => handleMergeLayerUp(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 disabled:opacity-35 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Unir Arriba (Todos)
+              </button>
+              <button
+                type="button"
+                disabled={!canMergeDown}
+                onClick={() => handleMergeLayerDown(false)}
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 disabled:opacity-35 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Unir Abajo (1F)
+              </button>
+              <button
+                type="button"
+                disabled={!canMergeDown}
+                onClick={() => handleMergeLayerDown(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 disabled:opacity-35 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Unir Abajo (Todos)
+              </button>
+              <button
+                type="button"
+                disabled={!canFlatten}
+                onClick={() => handleFlattenLayers(false)}
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-35 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Aplanar 1F
+              </button>
+              <button
+                type="button"
+                disabled={!canFlatten}
+                onClick={() => handleFlattenLayers(true)}
+                className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 disabled:opacity-35 text-white text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              >
+                Aplanar Todo
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedTool('pencil')}
+                className="px-2 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px]"
+                aria-label="Cerrar fusionar capas"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })()}
 
         {/* 19. RITMO BPM */}
         {selectedTool === 'frame-pace-timer' && !isPlaying && (
@@ -23002,7 +23042,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   Aspecto de la UI (Temas / Vidrio)
                 </span>
                 <div className="grid grid-cols-2 gap-1">
-                  {UI_GLASS_MODES.map((g) => {
+                  {UI_GLASS_MODES.filter(
+                    (g) => !isUnlockableThemeId(g.id) || isThemeUnlocked(g.id as UnlockableThemeId)
+                  ).map((g) => {
                     const previewStyle = getGlassModePreviewStyle(g.id, glassColor, glassBlur);
                     const isActive = glassMode === g.id;
                     return (
@@ -23572,40 +23614,59 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-1">
-                <button
-                  type="button"
-                  onClick={() => handleMergeLayerUp(true)}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
-                  title="Fusionar con capa superior en una sola"
-                >
-                  <Merge className="w-3 h-3" /> ↑
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleMergeLayerDown(true)}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
-                  title="Fusionar con capa inferior en una sola"
-                >
-                  <Merge className="w-3 h-3 rotate-180" /> ↓
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDuplicateLayer(activeLayerId)}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
-                  title="Duplicar capa actual"
-                >
-                  <CopyPlus className="w-3 h-3" /> Dup
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleClearLayer(activeLayerId, false)}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-1"
-                  title="Limpiar capa actual"
-                >
-                  <Eraser className="w-3 h-3" /> Limp
-                </button>
-              </div>
+              {(() => {
+                const activeIdx = project.layers.findIndex((l) => l.id === activeLayerId);
+                const canMergeUp = activeIdx >= 0 && activeIdx < project.layers.length - 1;
+                const canMergeDown = activeIdx > 0;
+                const canFlatten = project.layers.length >= 2;
+                return (
+                  <div className="grid grid-cols-5 gap-1">
+                    <button
+                      type="button"
+                      disabled={!canMergeUp}
+                      onClick={() => handleMergeLayerUp(true)}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                      title="Fusionar con capa superior en una sola (2 = 1)"
+                    >
+                      <Merge className="w-3 h-3" /> ↑
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canMergeDown}
+                      onClick={() => handleMergeLayerDown(true)}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                      title="Fusionar con capa inferior en una sola (2 = 1)"
+                    >
+                      <Merge className="w-3 h-3 rotate-180" /> ↓
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canFlatten}
+                      onClick={() => handleFlattenLayers(true)}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                      title="Aplanar capas visibles en una sola"
+                    >
+                      <Layers className="w-3 h-3" /> Todo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicateLayer(activeLayerId)}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                      title="Duplicar capa actual"
+                    >
+                      <CopyPlus className="w-3 h-3" /> Dup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleClearLayer(activeLayerId, false)}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                      title="Limpiar capa actual"
+                    >
+                      <Eraser className="w-3 h-3" /> Limp
+                    </button>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-3 gap-1">
                 <button

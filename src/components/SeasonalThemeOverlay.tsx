@@ -1,5 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { UiGlassMode } from '../utils/uiGlassTheme';
+import {
+  AMBIENT_THEME_PRESETS,
+  type AmbientBurstKind,
+  type AmbientParticleShape,
+  getThemeParticleShapes,
+} from '../utils/themeAmbientEffects';
+import { ThemeMiscellaneousOrnaments } from './ThemeMiscellaneousOrnaments';
 
 interface SeasonalThemeOverlayProps {
   glassMode: UiGlassMode;
@@ -30,16 +37,33 @@ interface LightParticle {
   kind: 'bokeh' | 'spark';
 }
 
-type AmbientParticleShape = 'orb' | 'diamond' | 'square' | 'streak' | 'star' | 'ember';
-
-interface AmbientEffectPreset {
-  colors: string[];
+interface AmbientParticle {
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+  phase: number;
+  rot: number;
+  rotSpeed: number;
+  color: string;
+  secondaryColor: string;
+  alpha: number;
   shape: AmbientParticleShape;
-  direction: 'up' | 'down' | 'drift' | 'rain';
-  speed: number;
-  count: number;
-  glow: number;
-  rimGradient?: string;
+}
+
+interface ActiveBurst {
+  kind: AmbientBurstKind;
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  secondaryColor: string;
+  maxRadius: number;
+  angle: number;
 }
 
 const CHRISTMAS_ORNAMENTS = [
@@ -53,228 +77,541 @@ const CHRISTMAS_ORNAMENTS = [
 
 const NEWYEAR_COLORS = ['#fde047', '#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fbbf24'];
 
-const AMBIENT_THEME_PRESETS: Partial<Record<UiGlassMode, AmbientEffectPreset>> = {
-  gold: {
-    colors: ['#fef08a', '#facc15', '#fbbf24', '#ffffff'],
-    shape: 'diamond',
-    direction: 'up',
-    speed: 0.42,
-    count: 26,
-    glow: 10,
-  },
-  silver: {
-    colors: ['#ffffff', '#e2e8f0', '#cbd5e1', '#94a3b8'],
-    shape: 'diamond',
-    direction: 'drift',
-    speed: 0.34,
-    count: 22,
-    glow: 9,
-  },
-  diamond: {
-    colors: ['#ffffff', '#bae6fd', '#e0f2fe', '#ddd6fe'],
-    shape: 'diamond',
-    direction: 'drift',
-    speed: 0.32,
-    count: 28,
-    glow: 12,
-  },
-  nocturnal: {
-    colors: ['#e0f2fe', '#93c5fd', '#bae6fd', '#60a5fa'],
-    shape: 'star',
-    direction: 'drift',
-    speed: 0.22,
-    count: 34,
-    glow: 10,
-  },
-  'custom-image': {
-    colors: ['#bae6fd', '#ffffff', '#ddd6fe', '#7dd3fc'],
-    shape: 'orb',
-    direction: 'up',
-    speed: 0.28,
-    count: 24,
-    glow: 10,
-  },
-  'zelda-hyrule': {
-    colors: ['#fde047', '#34d399', '#fef08a', '#10b981'],
-    shape: 'diamond',
-    direction: 'up',
-    speed: 0.48,
-    count: 30,
-    glow: 11,
-    rimGradient: 'linear-gradient(90deg, rgba(16,185,129,0.55) 0%, rgba(250,204,21,0.8) 50%, rgba(16,185,129,0.55) 100%)',
-  },
-  'cyberpunk-edgerunners': {
-    colors: ['#facc15', '#06b6d4', '#ec4899', '#fef08a'],
-    shape: 'square',
-    direction: 'rain',
-    speed: 1.4,
-    count: 34,
-    glow: 10,
-    rimGradient: 'linear-gradient(90deg, rgba(250,204,21,0.85) 0%, rgba(6,182,212,0.85) 50%, rgba(236,72,153,0.85) 100%)',
-  },
-  'jjk-infinity': {
-    colors: ['#a855f7', '#38bdf8', '#e9d5ff', '#f472b6'],
-    shape: 'orb',
-    direction: 'drift',
-    speed: 0.45,
-    count: 30,
-    glow: 14,
-    rimGradient: 'linear-gradient(90deg, rgba(168,85,247,0.8) 0%, rgba(56,189,248,0.85) 50%, rgba(244,114,182,0.75) 100%)',
-  },
-  'stranger-upside': {
-    colors: ['#fca5a5', '#ef4444', '#e2e8f0', '#b91c1c'],
-    shape: 'ember',
-    direction: 'drift',
-    speed: 0.36,
-    count: 38,
-    glow: 8,
-    rimGradient: 'linear-gradient(90deg, rgba(153,27,27,0.85) 0%, rgba(239,68,68,0.9) 50%, rgba(153,27,27,0.85) 100%)',
-  },
-  'solo-monarch': {
-    colors: ['#8b5cf6', '#60a5fa', '#c4b5fd', '#a78bfa'],
-    shape: 'ember',
-    direction: 'up',
-    speed: 0.72,
-    count: 34,
-    glow: 13,
-    rimGradient: 'linear-gradient(90deg, rgba(124,58,237,0.85) 0%, rgba(96,165,250,0.85) 50%, rgba(139,92,246,0.85) 100%)',
-  },
-  'onepiece-sun': {
-    colors: ['#fef08a', '#fbbf24', '#38bdf8', '#fb923c'],
-    shape: 'orb',
-    direction: 'up',
-    speed: 0.46,
-    count: 28,
-    glow: 11,
-    rimGradient: 'linear-gradient(90deg, rgba(249,115,22,0.8) 0%, rgba(251,191,36,0.85) 50%, rgba(14,165,233,0.8) 100%)',
-  },
-  'elden-erdtree': {
-    colors: ['#fde047', '#f59e0b', '#fef3c7', '#fbbf24'],
-    shape: 'ember',
-    direction: 'down',
-    speed: 0.56,
-    count: 34,
-    glow: 12,
-    rimGradient: 'linear-gradient(90deg, rgba(217,119,6,0.75) 0%, rgba(253,224,71,0.9) 50%, rgba(217,119,6,0.75) 100%)',
-  },
-  'arcane-hextech': {
-    colors: ['#2dd4bf', '#5eead4', '#ec4899', '#f472b6'],
-    shape: 'diamond',
-    direction: 'up',
-    speed: 0.55,
-    count: 30,
-    glow: 12,
-    rimGradient: 'linear-gradient(90deg, rgba(45,212,191,0.85) 0%, rgba(236,72,153,0.85) 100%)',
-  },
-  'kimetsu-sun': {
-    colors: ['#fb923c', '#f43f5e', '#fde047', '#2dd4bf'],
-    shape: 'ember',
-    direction: 'up',
-    speed: 0.78,
-    count: 34,
-    glow: 12,
-    rimGradient: 'linear-gradient(90deg, rgba(20,184,166,0.8) 0%, rgba(244,63,94,0.85) 55%, rgba(251,146,60,0.85) 100%)',
-  },
-  'persona-phantom': {
-    colors: ['#ffffff', '#ef4444', '#fca5a5', '#dc2626'],
-    shape: 'star',
-    direction: 'drift',
-    speed: 0.62,
-    count: 28,
-    glow: 10,
-    rimGradient: 'linear-gradient(90deg, rgba(220,38,38,0.95) 0%, rgba(255,255,255,0.9) 50%, rgba(220,38,38,0.95) 100%)',
-  },
-  'dragonball-saiyan': {
-    colors: ['#facc15', '#38bdf8', '#fef08a', '#ffffff'],
-    shape: 'ember',
-    direction: 'up',
-    speed: 1.05,
-    count: 38,
-    glow: 14,
-    rimGradient: 'linear-gradient(90deg, rgba(56,189,248,0.85) 0%, rgba(250,204,21,0.95) 50%, rgba(56,189,248,0.85) 100%)',
-  },
-  'hollow-hallownest': {
-    colors: ['#f8fafc', '#bae6fd', '#cbd5e1', '#e2e8f0'],
-    shape: 'orb',
-    direction: 'drift',
-    speed: 0.28,
-    count: 32,
-    glow: 13,
-    rimGradient: 'linear-gradient(90deg, rgba(148,163,184,0.45) 0%, rgba(248,250,252,0.85) 50%, rgba(148,163,184,0.45) 100%)',
-  },
-  'minecraft-nether': {
-    colors: ['#e879f9', '#c026d3', '#fb923c', '#f0abfc'],
-    shape: 'square',
-    direction: 'up',
-    speed: 0.65,
-    count: 34,
-    glow: 11,
-    rimGradient: 'linear-gradient(90deg, rgba(168,85,247,0.85) 0%, rgba(232,121,249,0.9) 50%, rgba(251,146,60,0.85) 100%)',
-  },
-  'aot-scouts': {
-    colors: ['#4ade80', '#fde68a', '#fb923c', '#e2e8f0'],
-    shape: 'ember',
-    direction: 'drift',
-    speed: 0.64,
-    count: 28,
-    glow: 9,
-    rimGradient: 'linear-gradient(90deg, rgba(34,197,94,0.75) 0%, rgba(212,163,115,0.85) 50%, rgba(248,250,252,0.75) 100%)',
-  },
-  'spiderverse-glitch': {
-    colors: ['#22d3ee', '#f43f5e', '#facc15', '#ffffff'],
-    shape: 'square',
-    direction: 'drift',
-    speed: 0.85,
-    count: 34,
-    glow: 11,
-    rimGradient: 'linear-gradient(90deg, rgba(244,63,94,0.9) 0%, rgba(250,204,21,0.85) 50%, rgba(34,211,238,0.9) 100%)',
-  },
-  'naruto-sage': {
-    colors: ['#fb923c', '#f97316', '#fde047', '#ef4444'],
-    shape: 'ember',
-    direction: 'up',
-    speed: 0.82,
-    count: 34,
-    glow: 13,
-    rimGradient: 'linear-gradient(90deg, rgba(249,115,22,0.9) 0%, rgba(254,240,138,0.85) 50%, rgba(220,38,38,0.85) 100%)',
-  },
-  'witcher-wolf': {
-    colors: ['#fbbf24', '#f59e0b', '#e2e8f0', '#fb923c'],
-    shape: 'ember',
-    direction: 'up',
-    speed: 0.52,
-    count: 28,
-    glow: 10,
-    rimGradient: 'linear-gradient(90deg, rgba(148,163,184,0.65) 0%, rgba(245,158,11,0.85) 50%, rgba(148,163,184,0.65) 100%)',
-  },
-  'godofwar-ragnarok': {
-    colors: ['#38bdf8', '#bae6fd', '#f97316', '#fde047'],
-    shape: 'diamond',
-    direction: 'drift',
-    speed: 0.58,
-    count: 34,
-    glow: 12,
-    rimGradient: 'linear-gradient(90deg, rgba(56,189,248,0.88) 0%, rgba(248,250,252,0.75) 50%, rgba(249,115,22,0.88) 100%)',
-  },
-  'gotham-knight': {
-    colors: ['#94a3b8', '#cbd5e1', '#facc15', '#64748b'],
-    shape: 'streak',
-    direction: 'rain',
-    speed: 2.2,
-    count: 38,
-    glow: 6,
-    rimGradient: 'linear-gradient(90deg, rgba(30,41,59,0.8) 0%, rgba(234,179,8,0.82) 50%, rgba(30,41,59,0.8) 100%)',
-  },
-  'chainsaw-devil': {
-    colors: ['#fb923c', '#ef4444', '#fde047', '#ffffff'],
-    shape: 'ember',
-    direction: 'up',
-    speed: 0.96,
-    count: 36,
-    glow: 12,
-    rimGradient: 'linear-gradient(90deg, rgba(220,38,38,0.9) 0%, rgba(251,146,60,0.95) 50%, rgba(220,38,38,0.9) 100%)',
-  },
+const THEME_EDGE_AURA: Partial<Record<UiGlassMode, string>> = {
+  'zelda-hyrule': 'radial-gradient(circle at 92% 14%, rgba(250,204,21,0.14), transparent 34%)',
+  'cyberpunk-edgerunners': 'radial-gradient(circle at 8% 88%, rgba(6,182,212,0.16), transparent 36%)',
+  'jjk-infinity': 'radial-gradient(circle at 88% 18%, rgba(168,85,247,0.16), transparent 36%)',
+  'stranger-upside': 'radial-gradient(circle at 12% 86%, rgba(239,68,68,0.16), transparent 36%)',
+  'solo-monarch': 'radial-gradient(circle at 88% 84%, rgba(139,92,246,0.16), transparent 36%)',
+  'onepiece-sun': 'radial-gradient(circle at 12% 16%, rgba(251,191,36,0.16), transparent 36%)',
+  'elden-erdtree': 'radial-gradient(circle at 88% 18%, rgba(245,158,11,0.16), transparent 36%)',
+  'arcane-hextech': 'radial-gradient(circle at 12% 85%, rgba(45,212,191,0.16), transparent 36%)',
+  'kimetsu-sun': 'radial-gradient(circle at 90% 84%, rgba(244,63,94,0.16), transparent 36%)',
+  'persona-phantom': 'radial-gradient(circle at 12% 16%, rgba(220,38,38,0.18), transparent 36%)',
+  'dragonball-saiyan': 'radial-gradient(circle at 88% 18%, rgba(250,204,21,0.16), transparent 36%)',
+  'hollow-hallownest': 'radial-gradient(circle at 14% 84%, rgba(186,230,253,0.14), transparent 36%)',
+  'minecraft-nether': 'radial-gradient(circle at 88% 82%, rgba(217,70,239,0.16), transparent 36%)',
+  'aot-scouts': 'radial-gradient(circle at 12% 18%, rgba(34,197,94,0.14), transparent 36%)',
+  'spiderverse-glitch': 'radial-gradient(circle at 88% 18%, rgba(34,211,238,0.16), transparent 36%)',
+  'naruto-sage': 'radial-gradient(circle at 12% 84%, rgba(249,115,22,0.16), transparent 36%)',
+  'witcher-wolf': 'radial-gradient(circle at 88% 82%, rgba(245,158,11,0.14), transparent 36%)',
+  'godofwar-ragnarok': 'radial-gradient(circle at 12% 18%, rgba(56,189,248,0.15), transparent 36%)',
+  'gotham-knight': 'radial-gradient(circle at 88% 16%, rgba(234,179,8,0.14), transparent 36%)',
+  'chainsaw-devil': 'radial-gradient(circle at 14% 84%, rgba(251,146,60,0.16), transparent 36%)',
+  'simpsons-springfield': 'radial-gradient(circle at 12% 16%, rgba(250,204,21,0.18), transparent 38%), radial-gradient(circle at 90% 86%, rgba(244,114,182,0.16), transparent 38%)',
+  'spongebob-bikinibottom': 'radial-gradient(circle at 14% 86%, rgba(45,212,191,0.18), transparent 40%), radial-gradient(circle at 88% 16%, rgba(253,224,71,0.16), transparent 38%)',
+  'adventuretime-ooo': 'radial-gradient(circle at 12% 16%, rgba(56,189,248,0.18), transparent 38%), radial-gradient(circle at 88% 84%, rgba(244,114,182,0.16), transparent 38%)',
+  'gravityfalls-mystery': 'radial-gradient(circle at 88% 18%, rgba(234,179,8,0.18), transparent 38%), radial-gradient(circle at 12% 84%, rgba(34,197,94,0.16), transparent 38%)',
+  'rickmorty-portal': 'radial-gradient(circle at 12% 16%, rgba(74,222,128,0.2), transparent 40%), radial-gradient(circle at 90% 84%, rgba(34,211,238,0.16), transparent 38%)',
+  'ben10-omnitrix': 'radial-gradient(circle at 12% 16%, rgba(34,197,94,0.2), transparent 38%), radial-gradient(circle at 90% 84%, rgba(74,222,128,0.14), transparent 36%)',
+  'avatar-elements': 'radial-gradient(circle at 12% 16%, rgba(56,189,248,0.18), transparent 38%), radial-gradient(circle at 88% 84%, rgba(251,146,60,0.18), transparent 38%)',
+  'evangelion-eva01': 'radial-gradient(circle at 88% 16%, rgba(168,85,247,0.2), transparent 38%), radial-gradient(circle at 12% 86%, rgba(74,222,128,0.18), transparent 38%)',
+  'bleach-bankai': 'radial-gradient(circle at 88% 18%, rgba(239,68,68,0.2), transparent 38%), radial-gradient(circle at 12% 84%, rgba(56,189,248,0.14), transparent 38%)',
+  'myhero-plusultra': 'radial-gradient(circle at 12% 16%, rgba(45,212,191,0.2), transparent 38%), radial-gradient(circle at 88% 84%, rgba(239,68,68,0.16), transparent 38%)',
+  'jojo-bizarre': 'radial-gradient(circle at 14% 16%, rgba(192,132,252,0.2), transparent 38%), radial-gradient(circle at 88% 84%, rgba(250,204,21,0.18), transparent 38%)',
+  'hunter-nen': 'radial-gradient(circle at 12% 84%, rgba(16,185,129,0.18), transparent 38%), radial-gradient(circle at 88% 16%, rgba(96,165,250,0.18), transparent 38%)',
+  'deathnote-shinigami': 'radial-gradient(circle at 12% 16%, rgba(220,38,38,0.18), transparent 38%), radial-gradient(circle at 88% 84%, rgba(148,163,184,0.12), transparent 38%)',
+  'fma-alchemist': 'radial-gradient(circle at 88% 84%, rgba(251,191,36,0.18), transparent 38%), radial-gradient(circle at 12% 16%, rgba(239,68,68,0.18), transparent 38%)',
+  'mob-psycho100': 'radial-gradient(circle at 14% 16%, rgba(232,121,249,0.2), transparent 40%), radial-gradient(circle at 88% 84%, rgba(34,211,238,0.2), transparent 40%)',
+  'cowboy-bebop': 'radial-gradient(circle at 14% 16%, rgba(239,68,68,0.18), transparent 38%), radial-gradient(circle at 88% 84%, rgba(249,115,22,0.18), transparent 38%)',
+  'mario-mushroom': 'radial-gradient(circle at 12% 16%, rgba(250,204,21,0.18), transparent 38%), radial-gradient(circle at 88% 84%, rgba(239,68,68,0.18), transparent 38%)',
+  'sonic-greenhill': 'radial-gradient(circle at 14% 16%, rgba(59,130,246,0.2), transparent 38%), radial-gradient(circle at 88% 84%, rgba(250,204,21,0.18), transparent 38%)',
+  'pokemon-pokeball': 'radial-gradient(circle at 12% 16%, rgba(239,68,68,0.18), transparent 38%), radial-gradient(circle at 88% 84%, rgba(250,204,21,0.18), transparent 38%)',
+  'undertale-soul': 'radial-gradient(circle at 12% 16%, rgba(239,68,68,0.18), transparent 36%), radial-gradient(circle at 88% 16%, rgba(250,204,21,0.14), transparent 36%)',
+  'fnaf-fazbear': 'radial-gradient(circle at 88% 16%, rgba(168,85,247,0.18), transparent 38%), radial-gradient(circle at 12% 84%, rgba(34,211,238,0.14), transparent 38%)',
+  'stardew-valley': 'radial-gradient(circle at 12% 84%, rgba(34,197,94,0.18), transparent 38%), radial-gradient(circle at 88% 16%, rgba(245,158,11,0.18), transparent 38%)',
+  'halo-spartan': 'radial-gradient(circle at 88% 16%, rgba(56,189,248,0.18), transparent 38%), radial-gradient(circle at 12% 84%, rgba(132,204,22,0.16), transparent 38%)',
+  'doom-slayer': 'radial-gradient(circle at 14% 84%, rgba(249,115,22,0.22), transparent 40%), radial-gradient(circle at 88% 16%, rgba(220,38,38,0.2), transparent 38%)',
+  'portal-aperture': 'radial-gradient(circle at 10% 35%, rgba(14,165,233,0.2), transparent 36%), radial-gradient(circle at 90% 65%, rgba(249,115,22,0.2), transparent 36%)',
 };
+
+function drawPolygon(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, sides: number, rotation = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < sides; i++) {
+    const a = rotation + (i * Math.PI * 2) / sides;
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
+function drawAmbientParticle(ctx: CanvasRenderingContext2D, p: AmbientParticle) {
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(p.rot);
+
+  switch (p.shape) {
+    case 'donut': {
+      const r = Math.max(4.5, p.r * 2.1);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.36, 0, Math.PI * 2, true);
+      ctx.fillStyle = '#f472b6';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#facc15';
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-r * 0.55, -r * 0.3, 2.2, 1.1);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(r * 0.25, -r * 0.45, 2.2, 1.1);
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(-r * 0.1, r * 0.45, 2.2, 1.1);
+      break;
+    }
+    case 'bubble': {
+      const r = Math.max(4, p.r * 2.1);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(186, 230, 253, 0.14)';
+      ctx.fill();
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = p.color;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-r * 0.32, -r * 0.32, r * 0.38, Math.PI * 1.05, Math.PI * 1.65);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      break;
+    }
+    case 'hibiscus': {
+      const r = Math.max(4.5, p.r * 1.9);
+      for (let i = 0; i < 5; i++) {
+        ctx.save();
+        ctx.rotate((Math.PI * 2 * i) / 5);
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.65, r * 0.36, r * 0.55, 0, 0, Math.PI * 2);
+        ctx.fillStyle = p.color;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
+      ctx.fillStyle = '#fde047';
+      ctx.fill();
+      break;
+    }
+    case 'coin': {
+      const r = Math.max(4, p.r * 1.7);
+      const squash = 0.68 + 0.32 * Math.abs(Math.cos(p.phase * 1.4));
+      ctx.scale(squash, 1);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#facc15';
+      ctx.fill();
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = '#fef08a';
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(-1.1, -r * 0.45, 2.2, r * 0.9);
+      break;
+    }
+    case 'ring': {
+      const r = Math.max(4.5, p.r * 1.9);
+      const squash = 0.6 + 0.4 * Math.abs(Math.cos(p.phase * 1.6));
+      ctx.scale(squash, 1);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = '#facc15';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.72, -0.7, 0.7);
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      break;
+    }
+    case 'lightning': {
+      const s = Math.max(5, p.r * 2.1);
+      ctx.beginPath();
+      ctx.moveTo(s * 0.2, -s);
+      ctx.lineTo(-s * 0.45, s * 0.05);
+      ctx.lineTo(s * 0.05, s * 0.05);
+      ctx.lineTo(-s * 0.25, s);
+      ctx.lineTo(s * 0.5, -s * 0.1);
+      ctx.lineTo(0, -s * 0.1);
+      ctx.closePath();
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      break;
+    }
+    case 'heart': {
+      const s = Math.max(4, p.r * 1.75);
+      ctx.beginPath();
+      ctx.moveTo(0, s * 0.72);
+      ctx.bezierCurveTo(-s * 1.15, -s * 0.05, -s * 0.8, -s * 0.95, 0, -s * 0.32);
+      ctx.bezierCurveTo(s * 0.8, -s * 0.95, s * 1.15, -s * 0.05, 0, s * 0.72);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      break;
+    }
+    case 'pokeball': {
+      const r = Math.max(4.5, p.r * 1.85);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r, Math.PI, Math.PI * 2);
+      ctx.closePath();
+      ctx.fillStyle = p.color === '#ffffff' ? '#ef4444' : p.color;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(-r, 0);
+      ctx.lineTo(r, 0);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'portal': {
+      const r = Math.max(5, p.r * 2);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.65, r * 1.15, 0, 0, Math.PI * 2);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = p.color;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.35, r * 0.7, 0, 0, Math.PI * 2);
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = p.secondaryColor;
+      ctx.stroke();
+      break;
+    }
+    case 'leaf': {
+      const s = Math.max(4.5, p.r * 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.quadraticCurveTo(s * 0.85, 0, 0, s);
+      ctx.quadraticCurveTo(-s * 0.85, 0, 0, -s);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.7);
+      ctx.lineTo(0, s * 0.75);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      break;
+    }
+    case 'note': {
+      const s = Math.max(4.5, p.r * 1.9);
+      ctx.strokeStyle = p.color;
+      ctx.fillStyle = p.color;
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(s * 0.25, s * 0.55);
+      ctx.lineTo(s * 0.25, -s * 0.85);
+      ctx.lineTo(s * 0.9, -s * 0.55);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(-s * 0.05, s * 0.6, s * 0.42, s * 0.3, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'hex': {
+      const r = Math.max(4.2, p.r * 1.9);
+      drawPolygon(ctx, 0, 0, r, 6);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha *= 0.32;
+      ctx.fill();
+      ctx.globalAlpha /= 0.32;
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = p.color;
+      ctx.stroke();
+      break;
+    }
+    case 'feather': {
+      const s = Math.max(5, p.r * 2.2);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.8, s * 0.8);
+      ctx.quadraticCurveTo(-s * 0.1, -s * 0.6, s * 0.85, -s * 0.85);
+      ctx.quadraticCurveTo(s * 0.35, s * 0.2, -s * 0.8, s * 0.8);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      break;
+    }
+    case 'menacing': {
+      const s = Math.max(5, p.r * 2.1);
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 1.9;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, -s * 0.45);
+      ctx.lineTo(s * 0.45, -s * 0.45);
+      ctx.lineTo(s * 0.45, s * 0.45);
+      ctx.lineTo(-s * 0.55, s * 0.45);
+      ctx.moveTo(s * 0.68, -s * 0.72);
+      ctx.lineTo(s * 0.68, -s * 0.45);
+      ctx.moveTo(s * 0.92, -s * 0.72);
+      ctx.lineTo(s * 0.92, -s * 0.45);
+      ctx.stroke();
+      break;
+    }
+    case 'slash': {
+      const s = Math.max(5.5, p.r * 2.3);
+      ctx.beginPath();
+      ctx.moveTo(-s, s * 0.4);
+      ctx.quadraticCurveTo(0, -s * 0.7, s, -s * 0.25);
+      ctx.quadraticCurveTo(0, -s * 0.22, -s, s * 0.4);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      break;
+    }
+    case 'runecircle': {
+      const r = Math.max(4.8, p.r * 2.1);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = p.color;
+      ctx.stroke();
+      drawPolygon(ctx, 0, 0, r * 0.82, 3, -Math.PI / 2);
+      ctx.stroke();
+      break;
+    }
+    case 'glitchbar': {
+      const w = Math.max(10, p.r * 5.2);
+      const h = Math.max(1.8, p.r * 0.7);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+      ctx.fillStyle = p.secondaryColor;
+      ctx.fillRect(-w * 0.32, h * 0.6, w * 0.64, h * 0.65);
+      break;
+    }
+    case 'cross': {
+      const s = Math.max(4.5, p.r * 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.22, -s * 0.22);
+      ctx.lineTo(s, 0);
+      ctx.lineTo(s * 0.22, s * 0.22);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.22, s * 0.22);
+      ctx.lineTo(-s, 0);
+      ctx.lineTo(-s * 0.22, -s * 0.22);
+      ctx.closePath();
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      break;
+    }
+    case 'diamond': {
+      ctx.rotate(Math.PI / 4);
+      const s = p.r * 1.5;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-s * 0.5, -s * 0.5, s, s);
+      break;
+    }
+    case 'square': {
+      const s = p.r * 1.6;
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-s * 0.5, -s * 0.5, s, s);
+      break;
+    }
+    case 'streak': {
+      ctx.lineWidth = p.r;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = p.color;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-2.5, 16);
+      ctx.stroke();
+      break;
+    }
+    case 'star': {
+      const s = p.r * 2.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.3, -s * 0.3);
+      ctx.lineTo(s, 0);
+      ctx.lineTo(s * 0.3, s * 0.3);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.3, s * 0.3);
+      ctx.lineTo(-s, 0);
+      ctx.lineTo(-s * 0.3, -s * 0.3);
+      ctx.closePath();
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      break;
+    }
+    case 'orb': {
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.r * 2.2);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.4, p.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r * 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    default: {
+      ctx.beginPath();
+      ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+      ctx.fillStyle = p.color;
+      ctx.fill();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
+
+function drawActiveBurst(ctx: CanvasRenderingContext2D, b: ActiveBurst, inStudio: boolean, width: number) {
+  const t = Math.min(1, b.life / b.maxLife);
+  const fade = Math.sin(t * Math.PI);
+  const baseAlpha = (inStudio ? 0.22 : 0.42) * fade;
+  if (baseAlpha <= 0.01) return;
+
+  ctx.save();
+  ctx.globalAlpha = baseAlpha;
+  ctx.shadowColor = b.color;
+  ctx.shadowBlur = 14;
+
+  const r = b.maxRadius * (0.28 + t * 0.72);
+
+  switch (b.kind) {
+    case 'at-field': {
+      drawPolygon(ctx, b.x, b.y, r, 8, Math.PI / 8);
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = b.color;
+      ctx.stroke();
+      drawPolygon(ctx, b.x, b.y, r * 0.72, 8, Math.PI / 8);
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = b.secondaryColor;
+      ctx.stroke();
+      break;
+    }
+    case 'transmutation': {
+      ctx.translate(b.x, b.y);
+      ctx.rotate(t * 1.4);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = b.color;
+      ctx.stroke();
+      drawPolygon(ctx, 0, 0, r * 0.88, 3, -Math.PI / 2);
+      ctx.strokeStyle = b.secondaryColor;
+      ctx.stroke();
+      drawPolygon(ctx, 0, 0, r * 0.88, 3, Math.PI / 2);
+      ctx.stroke();
+      break;
+    }
+    case 'dual-portals': {
+      const p1x = b.x;
+      const p2x = b.x2 ?? b.x + 120;
+      const p2y = b.y2 ?? b.y;
+      ctx.beginPath();
+      ctx.ellipse(p1x, b.y, r * 0.42, r * 0.78, 0, 0, Math.PI * 2);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#0ea5e9';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(p2x, p2y, r * 0.42, r * 0.78, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#f97316';
+      ctx.stroke();
+      break;
+    }
+    case 'portal-vortex': {
+      ctx.translate(b.x, b.y);
+      ctx.rotate(t * 3);
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * (1 - k * 0.25), r * (0.78 - k * 0.18), k * 0.4, 0, Math.PI * 2);
+        ctx.lineWidth = 2.2 - k * 0.4;
+        ctx.strokeStyle = k % 2 === 0 ? b.color : b.secondaryColor;
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'getsuga-arc': {
+      ctx.translate(b.x, b.y);
+      ctx.rotate(b.angle);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -0.9, 0.9);
+      ctx.lineWidth = 4.2 * fade;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = b.color;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-6, 0, r * 0.85, -0.7, 0.7);
+      ctx.lineWidth = 2 * fade;
+      ctx.strokeStyle = b.secondaryColor;
+      ctx.stroke();
+      break;
+    }
+    case 'crt-glitch': {
+      ctx.fillStyle = b.color;
+      ctx.fillRect(0, b.y, width, 2.5);
+      ctx.fillStyle = b.secondaryColor;
+      ctx.fillRect(0, b.y + 8, width, 1.5);
+      break;
+    }
+    case 'shield-hex': {
+      drawPolygon(ctx, b.x, b.y, r, 6, 0);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = b.color;
+      ctx.stroke();
+      drawPolygon(ctx, b.x + r * 1.15, b.y + r * 0.6, r * 0.65, 6, 0);
+      ctx.strokeStyle = b.secondaryColor;
+      ctx.stroke();
+      break;
+    }
+    case 'rainbow-arc': {
+      const colors = ['#f472b6', '#fde047', '#4ade80', '#38bdf8'];
+      colors.forEach((c, idx) => {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, Math.max(6, r - idx * 6), Math.PI, Math.PI * 2);
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = c;
+        ctx.stroke();
+      });
+      break;
+    }
+    case 'save-star': {
+      const s = r * 0.75;
+      ctx.translate(b.x, b.y);
+      ctx.beginPath();
+      ctx.moveTo(0, -s);
+      ctx.lineTo(s * 0.24, -s * 0.24);
+      ctx.lineTo(s, 0);
+      ctx.lineTo(s * 0.24, s * 0.24);
+      ctx.lineTo(0, s);
+      ctx.lineTo(-s * 0.24, s * 0.24);
+      ctx.lineTo(-s, 0);
+      ctx.lineTo(-s * 0.24, -s * 0.24);
+      ctx.closePath();
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      break;
+    }
+    default: {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = b.color;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, r * 0.58, 0, Math.PI * 2);
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = b.secondaryColor;
+      ctx.stroke();
+      break;
+    }
+  }
+
+  ctx.restore();
+}
 
 export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
   glassMode,
@@ -284,6 +621,7 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
   const isChristmas = glassMode === 'christmas';
   const isNewYear = glassMode === 'newyear2027';
   const ambientPreset = AMBIENT_THEME_PRESETS[glassMode];
+  const edgeAura = THEME_EDGE_AURA[glassMode];
   const hasOverlay = isChristmas || isNewYear || Boolean(ambientPreset);
 
   useEffect(() => {
@@ -506,13 +844,15 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
       };
     }
 
-    // Bespoke atmospheric particle engine for all signature & unlockable themes
+    // Multi-shape & periodic FX engine for all signature & unlockable themes
     if (ambientPreset) {
       const targetCount = inStudio
-        ? Math.max(12, Math.round(ambientPreset.count * 0.6))
+        ? Math.max(14, Math.round(ambientPreset.count * 0.56))
         : ambientPreset.count;
+      const shapePool = getThemeParticleShapes(ambientPreset);
 
-      const items = Array.from({ length: targetCount }, () => {
+      const items: AmbientParticle[] = Array.from({ length: targetCount }, (_, index) => {
+        const shape = shapePool[index % shapePool.length];
         const baseVy =
           ambientPreset.direction === 'up'
             ? -(0.32 + Math.random() * 0.72) * ambientPreset.speed
@@ -523,30 +863,92 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
                 : (Math.random() - 0.5) * 0.45 * ambientPreset.speed;
         const baseVx =
           ambientPreset.direction === 'rain'
-            ? (ambientPreset.shape === 'streak' ? -0.35 : 0)
+            ? (shape === 'streak' ? -0.35 : 0)
             : (Math.random() - 0.5) * 0.52 * ambientPreset.speed;
+
+        const color = ambientPreset.colors[Math.floor(Math.random() * ambientPreset.colors.length)];
+        const secondaryColor =
+          ambientPreset.colors[(Math.floor(Math.random() * ambientPreset.colors.length) + 1) % ambientPreset.colors.length];
 
         return {
           x: Math.random() * width,
           y: Math.random() * height,
           r:
-            ambientPreset.shape === 'orb'
+            shape === 'orb'
               ? 2.2 + Math.random() * 5.2
-              : ambientPreset.shape === 'streak'
+              : shape === 'streak'
                 ? 1 + Math.random() * 1.3
-                : 1.8 + Math.random() * 3.1,
+                : 1.9 + Math.random() * 3.1,
           vx: baseVx,
           vy: baseVy,
           phase: Math.random() * Math.PI * 2,
-          color: ambientPreset.colors[Math.floor(Math.random() * ambientPreset.colors.length)],
-          alpha: (inStudio ? 0.16 : 0.24) + Math.random() * (inStudio ? 0.28 : 0.44),
+          rot:
+            shape === 'donut' || shape === 'leaf' || shape === 'feather' || shape === 'slash'
+              ? (Math.random() - 0.5) * 0.7
+              : 0,
+          rotSpeed:
+            shape === 'donut' || shape === 'leaf' || shape === 'feather' || shape === 'runecircle'
+              ? (Math.random() - 0.5) * 0.015
+              : 0,
+          color,
+          secondaryColor,
+          alpha: (inStudio ? 0.17 : 0.26) + Math.random() * (inStudio ? 0.25 : 0.44),
+          shape,
         };
       });
 
+      const activeBursts: ActiveBurst[] = [];
+      const spawnBurst = () => {
+        if (!ambientPreset.burstKind) return;
+        const burstPalette =
+          ambientPreset.burstColors && ambientPreset.burstColors.length > 0
+            ? ambientPreset.burstColors
+            : ambientPreset.colors;
+        const color = burstPalette[Math.floor(Math.random() * burstPalette.length)];
+        const secondaryColor =
+          burstPalette[(burstPalette.indexOf(color) + 1) % burstPalette.length] || color;
+        const marginX = width * (Math.random() < 0.5 ? 0.08 + Math.random() * 0.18 : 0.74 + Math.random() * 0.18);
+        const marginY = height * (0.14 + Math.random() * 0.7);
+        activeBursts.push({
+          kind: ambientPreset.burstKind,
+          x: marginX,
+          y: marginY,
+          x2: width - marginX,
+          y2: height - marginY,
+          life: 0,
+          maxLife: 76,
+          color,
+          secondaryColor,
+          maxRadius: inStudio ? 34 : 54,
+          angle: (Math.random() - 0.5) * 1.4,
+        });
+      };
+
+      if (ambientPreset.burstKind && !prefersReducedMotion) {
+        spawnBurst();
+      }
+
       let tick = 0;
+      let frameCount = 0;
+      const burstInterval = ambientPreset.burstIntervalFrames ?? 140;
+
       const renderAmbient = () => {
         tick += 0.022;
+        frameCount += 1;
+        if (!prefersReducedMotion && ambientPreset.burstKind && frameCount % burstInterval === 0) {
+          spawnBurst();
+        }
         ctx.clearRect(0, 0, width, height);
+
+        for (let i = activeBursts.length - 1; i >= 0; i--) {
+          const b = activeBursts[i];
+          b.life += 1;
+          if (b.life >= b.maxLife) {
+            activeBursts.splice(i, 1);
+            continue;
+          }
+          drawActiveBurst(ctx, b, inStudio, width);
+        }
 
         for (let i = 0; i < items.length; i++) {
           const p = items[i];
@@ -554,71 +956,27 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
             p.x += p.vx + (ambientPreset.direction !== 'rain' ? Math.sin(tick + p.phase) * 0.24 : 0);
             p.y += p.vy;
             p.phase += 0.02;
+            p.rot += p.rotSpeed;
 
-            if (p.y < -20) {
-              p.y = height + 16;
+            if (p.y < -22) {
+              p.y = height + 18;
               p.x = Math.random() * width;
-            } else if (p.y > height + 20) {
-              p.y = -16;
+            } else if (p.y > height + 22) {
+              p.y = -18;
               p.x = Math.random() * width;
             }
-            if (p.x < -20) p.x = width + 16;
-            if (p.x > width + 20) p.x = -16;
+            if (p.x < -22) p.x = width + 18;
+            if (p.x > width + 22) p.x = -18;
           }
 
-          const twinkle = 0.6 + 0.4 * Math.sin(p.phase * 1.5);
+          const twinkle = 0.62 + 0.38 * Math.sin(p.phase * 1.5);
           ctx.save();
           ctx.globalAlpha = p.alpha * twinkle;
-          ctx.fillStyle = p.color;
-          ctx.strokeStyle = p.color;
           if (ambientPreset.glow > 0) {
             ctx.shadowColor = p.color;
             ctx.shadowBlur = ambientPreset.glow;
           }
-
-          if (ambientPreset.shape === 'diamond') {
-            ctx.translate(p.x, p.y);
-            ctx.rotate(Math.PI / 4);
-            const s = p.r * 1.5;
-            ctx.fillRect(-s * 0.5, -s * 0.5, s, s);
-          } else if (ambientPreset.shape === 'square') {
-            const s = p.r * 1.6;
-            ctx.fillRect(p.x - s * 0.5, p.y - s * 0.5, s, s);
-          } else if (ambientPreset.shape === 'streak') {
-            ctx.lineWidth = p.r;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y);
-            ctx.lineTo(p.x - 2.5, p.y + 16);
-            ctx.stroke();
-          } else if (ambientPreset.shape === 'star') {
-            const s = p.r * 2.1;
-            ctx.beginPath();
-            ctx.moveTo(p.x, p.y - s);
-            ctx.lineTo(p.x + s * 0.3, p.y - s * 0.3);
-            ctx.lineTo(p.x + s, p.y);
-            ctx.lineTo(p.x + s * 0.3, p.y + s * 0.3);
-            ctx.lineTo(p.x, p.y + s);
-            ctx.lineTo(p.x - s * 0.3, p.y + s * 0.3);
-            ctx.lineTo(p.x - s, p.y);
-            ctx.lineTo(p.x - s * 0.3, p.y - s * 0.3);
-            ctx.closePath();
-            ctx.fill();
-          } else if (ambientPreset.shape === 'orb') {
-            const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.2);
-            grad.addColorStop(0, '#ffffff');
-            grad.addColorStop(0.4, p.color);
-            grad.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.r * 2.2, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            // ember / wisp
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-            ctx.fill();
-          }
+          drawAmbientParticle(ctx, p);
           ctx.restore();
         }
 
@@ -647,18 +1005,30 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
           : 'fixed inset-0 pointer-events-none overflow-hidden z-20 select-none'
       }
     >
+      {edgeAura && !inStudio && (
+        <div className="absolute inset-0 opacity-90" style={{ backgroundImage: edgeAura }} />
+      )}
+
       <canvas ref={canvasRef} className="w-full h-full block" />
 
       {ambientPreset?.rimGradient && !inStudio && (
         <div
-          className="absolute inset-x-0 top-0 h-[2.5px] opacity-85"
+          className="absolute inset-x-0 top-0 h-[3px] opacity-90"
           style={{ background: ambientPreset.rimGradient }}
         />
       )}
 
+      {ambientPreset?.bottomRimGradient && !inStudio && (
+        <div
+          className="absolute inset-x-0 bottom-0 h-[2.5px] opacity-75"
+          style={{ background: ambientPreset.bottomRimGradient }}
+        />
+      )}
+
+      <ThemeMiscellaneousOrnaments glassMode={glassMode} inStudio={inStudio} />
+
       {isChristmas && !inStudio && (
         <>
-          {/* Soft snowy frost rim */}
           <div
             className="absolute inset-x-0 top-0 h-1.5"
             style={{
@@ -666,17 +1036,13 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
                 'linear-gradient(90deg, rgba(220,38,38,0.65) 0%, rgba(255,255,255,0.85) 25%, rgba(22,163,74,0.65) 50%, rgba(255,255,255,0.85) 75%, rgba(220,38,38,0.65) 100%)',
             }}
           />
-          {/* Textured colorful Christmas ornaments (esferitas) hanging gently at top edges on Home */}
           {CHRISTMAS_ORNAMENTS.map((orn) => (
             <div
               key={orn.id}
               className="hidden sm:flex flex-col items-center absolute top-0"
               style={{ left: orn.left, opacity: 0.88 }}
             >
-              <div
-                className="w-[1.5px] bg-white/55"
-                style={{ height: `${orn.drop}px` }}
-              />
+              <div className="w-[1.5px] bg-white/55" style={{ height: `${orn.drop}px` }} />
               <svg
                 width={orn.size}
                 height={orn.size + 6}
@@ -744,7 +1110,6 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
 
       {isNewYear && (
         <>
-          {/* Twinkling top string-light strip (Home only so it doesn't cross studio workspace) */}
           {!inStudio && (
             <div className="absolute inset-x-0 top-0 h-5 flex items-start justify-around px-4">
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((idx) => {
@@ -752,7 +1117,7 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
                 return (
                   <span
                     key={idx}
-                    className="w-2 h-2.5 rounded-b-full mt-0.5 animate-pulse"
+                    className="w-2 h-2.5 rounded-b-full mt-0.5 motion-safe:animate-pulse"
                     style={{
                       backgroundColor: bulbColor,
                       boxShadow: `0 0 10px ${bulbColor}, 0 0 18px ${bulbColor}`,
@@ -763,7 +1128,6 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
               })}
             </div>
           )}
-          {/* Subtle glowing 2027 nocturnal watermark in background behind paper */}
           <div className="hidden md:flex items-center justify-center absolute bottom-4 right-6 opacity-25">
             <span
               className="text-3xl font-black tracking-[0.22em] text-amber-200"

@@ -13,6 +13,7 @@ import {
   Power,
   RotateCcw,
   Save,
+  Search,
   ShieldAlert,
   Sparkles,
   Tag,
@@ -268,7 +269,8 @@ export const CreatorThemePanels: React.FC = () => {
 
   // Target token selector when assigning from Panel 2
   const [assignTargetTokenId, setAssignTargetTokenId] = useState<string>('__new__');
-  const [themeFilter, setThemeFilter] = useState<'all' | 'new' | 'custom'>('all');
+  const [themeFilter, setThemeFilter] = useState<'all' | 'new' | 'series' | 'games' | 'custom'>('all');
+  const [themeSearch, setThemeSearch] = useState<string>('');
 
   // Auto-open left-side creator panels whenever jonascapo283@gmail.com connects
   useEffect(() => {
@@ -312,10 +314,21 @@ export const CreatorThemePanels: React.FC = () => {
   const activeCount = useMemo(() => tokens.filter((t) => t.active).length, [tokens]);
 
   const filteredCatalog = useMemo(() => {
-    if (themeFilter === 'new') return CREATOR_TOP_THEMES.filter((t) => t.isNew);
-    if (themeFilter === 'custom') return CREATOR_TOP_THEMES.filter((t) => t.id === 'custom-image');
-    return CREATOR_TOP_THEMES;
-  }, [themeFilter]);
+    const q = themeSearch.trim().toLowerCase();
+    return CREATOR_TOP_THEMES.filter((t) => {
+      if (themeFilter === 'new' && !t.isNew) return false;
+      if (themeFilter === 'series' && !t.category.includes('Serie')) return false;
+      if (themeFilter === 'games' && !t.category.includes('Videojuego')) return false;
+      if (themeFilter === 'custom' && t.id !== 'custom-image') return false;
+      if (!q) return true;
+      return (
+        t.label.toLowerCase().includes(q) ||
+        t.franchise.toLowerCase().includes(q) ||
+        t.suggestedCode.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q)
+      );
+    });
+  }, [themeFilter, themeSearch]);
 
   const tokenCountByTheme = useMemo(() => {
     const map: Record<string, { total: number; active: number }> = {};
@@ -478,7 +491,7 @@ export const CreatorThemePanels: React.FC = () => {
         type="button"
         onClick={() => setDockOpen(true)}
         className="fixed left-3 top-20 z-[75] px-3 py-2.5 rounded-2xl frosted-matte border border-amber-400/55 text-amber-200 hover:text-white text-xs font-bold shadow-2xl flex items-center gap-2 studio-interactive"
-        title="Abrir paneles de creador (Tokens y 10 Temas Top)"
+        title={`Abrir paneles de creador (Tokens y ${CREATOR_TOP_THEMES.length} Temas Top)`}
       >
         <Crown className="w-4 h-4 text-amber-300" />
         <span className="hidden sm:inline">Panel Creador</span>
@@ -700,30 +713,55 @@ export const CreatorThemePanels: React.FC = () => {
             )}
           </div>
 
-          {/* Filter pills for All / New / Custom Image */}
-          <div className="px-3 pt-2 flex items-center gap-1.5 shrink-0">
-            {[
-              { id: 'all' as const, label: `Todos (${CREATOR_TOP_THEMES.length})` },
-              { id: 'new' as const, label: `Nuevos (${CREATOR_TOP_THEMES.filter((t) => t.isNew).length})` },
-              { id: 'custom' as const, label: 'Imagen Fondo' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setThemeFilter(tab.id)}
-                className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
-                  themeFilter === tab.id
-                    ? 'bg-sky-400/20 border-sky-400/60 text-sky-200'
-                    : 'bg-black/30 border-white/10 text-neutral-400 hover:text-neutral-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          {/* Filter pills & quick search for All / New / Series & Anime / Games / Custom Image */}
+          <div className="px-3 pt-2 space-y-1.5 shrink-0">
+            <div className="flex items-center gap-1 flex-wrap">
+              {[
+                { id: 'all' as const, label: `Todos (${CREATOR_TOP_THEMES.length})` },
+                { id: 'new' as const, label: `Nuevos (${CREATOR_TOP_THEMES.filter((t) => t.isNew).length})` },
+                { id: 'series' as const, label: 'Series/Anime' },
+                { id: 'games' as const, label: 'Juegos' },
+                { id: 'custom' as const, label: 'Fondo' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setThemeFilter(tab.id)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                    themeFilter === tab.id
+                      ? 'bg-sky-400/20 border-sky-400/60 text-sky-200'
+                      : 'bg-black/30 border-white/10 text-neutral-400 hover:text-neutral-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <Search className="w-3 h-3 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={themeSearch}
+                onChange={(e) => setThemeSearch(e.target.value)}
+                placeholder="Buscar Simpsons, Bob Esponja, anime o juego..."
+                aria-label="Buscar temas desbloqueables"
+                className="w-full bg-neutral-950/90 border border-white/10 focus:border-sky-400/60 rounded-lg pl-7 pr-6 py-1 text-[11px] text-neutral-100 placeholder:text-neutral-500 outline-none"
+              />
+              {themeSearch && (
+                <button
+                  type="button"
+                  onClick={() => setThemeSearch('')}
+                  aria-label="Limpiar búsqueda de temas"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-400 hover:text-white"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Target selector for "Añadir a Token" */}
-          <div className="px-3 py-2 border-b border-white/10 bg-black/25 flex items-center gap-2 shrink-0">
+          <div className="px-3 py-2 border-b border-white/10 bg-black/25 flex items-center gap-2 shrink-0 mt-1.5">
             <Tag className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span className="text-[10px] text-neutral-300 shrink-0">Destino:</span>
             <select
@@ -743,6 +781,12 @@ export const CreatorThemePanels: React.FC = () => {
           <div className="p-3 space-y-2 touch-scroll-y flex-1 min-h-0">
             {glassMode === 'custom-image' && (
               <CustomThemeImageControl compact />
+            )}
+
+            {filteredCatalog.length === 0 && (
+              <div className="rounded-xl border border-dashed border-white/15 p-4 text-center text-[11px] text-neutral-400">
+                No se encontraron temas con ese filtro o búsqueda.
+              </div>
             )}
 
             {filteredCatalog.map((theme, idx) => {

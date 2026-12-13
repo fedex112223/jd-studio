@@ -21,7 +21,32 @@ export type UnlockableThemeId =
   | 'witcher-wolf'
   | 'godofwar-ragnarok'
   | 'gotham-knight'
-  | 'chainsaw-devil';
+  | 'chainsaw-devil'
+  | 'simpsons-springfield'
+  | 'spongebob-bikinibottom'
+  | 'adventuretime-ooo'
+  | 'gravityfalls-mystery'
+  | 'rickmorty-portal'
+  | 'ben10-omnitrix'
+  | 'avatar-elements'
+  | 'evangelion-eva01'
+  | 'bleach-bankai'
+  | 'myhero-plusultra'
+  | 'jojo-bizarre'
+  | 'hunter-nen'
+  | 'deathnote-shinigami'
+  | 'fma-alchemist'
+  | 'mob-psycho100'
+  | 'cowboy-bebop'
+  | 'mario-mushroom'
+  | 'sonic-greenhill'
+  | 'pokemon-pokeball'
+  | 'undertale-soul'
+  | 'fnaf-fazbear'
+  | 'stardew-valley'
+  | 'halo-spartan'
+  | 'doom-slayer'
+  | 'portal-aperture';
 
 export type UiGlassMode =
   | 'matte'
@@ -86,6 +111,31 @@ export const UNLOCKABLE_THEME_IDS: readonly UnlockableThemeId[] = [
   'godofwar-ragnarok',
   'gotham-knight',
   'chainsaw-devil',
+  'simpsons-springfield',
+  'spongebob-bikinibottom',
+  'adventuretime-ooo',
+  'gravityfalls-mystery',
+  'rickmorty-portal',
+  'ben10-omnitrix',
+  'avatar-elements',
+  'evangelion-eva01',
+  'bleach-bankai',
+  'myhero-plusultra',
+  'jojo-bizarre',
+  'hunter-nen',
+  'deathnote-shinigami',
+  'fma-alchemist',
+  'mob-psycho100',
+  'cowboy-bebop',
+  'mario-mushroom',
+  'sonic-greenhill',
+  'pokemon-pokeball',
+  'undertale-soul',
+  'fnaf-fazbear',
+  'stardew-valley',
+  'halo-spartan',
+  'doom-slayer',
+  'portal-aperture',
 ];
 
 const VALID_MODES: readonly UiGlassMode[] = [
@@ -431,6 +481,331 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     suggestedCode: 'SIERRA_DEVIL',
     isNew: true,
   },
+  {
+    id: 'simpsons-springfield',
+    label: 'Springfield Donut',
+    shortLabel: 'Springfield',
+    franchise: 'Los Simpsons',
+    category: 'Serie',
+    description: 'Amarillo icónico de Springfield, cielo nocturno de nubes animadas y glaseado rosa con chispas',
+    unlockable: true,
+    accentHex: '#facc15',
+    secondaryHex: '#f472b6',
+    suggestedCode: 'DONUT_HOMERO',
+    isNew: true,
+  },
+  {
+    id: 'spongebob-bikinibottom',
+    label: 'Fondo de Bikini',
+    shortLabel: 'Bikini',
+    franchise: 'Bob Esponja',
+    category: 'Serie',
+    description: 'Turquesa marino profundo con flores hawaianas, piña dorada y burbujas submarinas ascendentes',
+    unlockable: true,
+    accentHex: '#fde047',
+    secondaryHex: '#2dd4bf',
+    suggestedCode: 'PINA_BIKINI',
+    isNew: true,
+  },
+  {
+    id: 'adventuretime-ooo',
+    label: 'Tierra de Ooo',
+    shortLabel: 'Tierra Ooo',
+    franchise: 'Hora de Aventura',
+    category: 'Serie',
+    description: 'Azul aventurero de Finn, espada dorada de héroe y destellos arcoíris del Dulce Reino',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#f472b6',
+    suggestedCode: 'FINN_JAKE_OOO',
+    isNew: true,
+  },
+  {
+    id: 'gravityfalls-mystery',
+    label: 'Diario Misterioso #3',
+    shortLabel: 'Mystery 3',
+    franchise: 'Gravity Falls',
+    category: 'Serie',
+    description: 'Bosque nocturno de Oregón con sello dorado triangular y anomalías en verde neón',
+    unlockable: true,
+    accentHex: '#eab308',
+    secondaryHex: '#22c55e',
+    suggestedCode: 'CIPHER_DIARIO3',
+    isNew: true,
+  },
+  {
+    id: 'rickmorty-portal',
+    label: 'Portal C-137',
+    shortLabel: 'Portal C137',
+    franchise: 'Rick y Morty',
+    category: 'Serie',
+    description: 'Remolino verde ácido interdimensional sobre laboratorio espacial oscuro y cian cuántico',
+    unlockable: true,
+    accentHex: '#4ade80',
+    secondaryHex: '#22d3ee',
+    suggestedCode: 'PORTAL_C137',
+    isNew: true,
+  },
+  {
+    id: 'ben10-omnitrix',
+    label: 'Núcleo Omnitrix',
+    shortLabel: 'Omnitrix',
+    franchise: 'Ben 10',
+    category: 'Serie',
+    description: 'Dial verde fosforescente de energía alienígena sobre chasis negro y titanio cromado',
+    unlockable: true,
+    accentHex: '#22c55e',
+    secondaryHex: '#cbd5e1',
+    suggestedCode: 'OMNITRIX_10',
+    isNew: true,
+  },
+  {
+    id: 'avatar-elements',
+    label: 'Estado Avatar',
+    shortLabel: 'Avatar',
+    franchise: 'Avatar: La Leyenda de Aang',
+    category: 'Serie',
+    description: 'Resplandor azul espiritual del Maestro de los Cuatro Elementos con ascuas y viento en calma',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#fb923c',
+    suggestedCode: 'AVATAR_AANG',
+    isNew: true,
+  },
+  {
+    id: 'evangelion-eva01',
+    label: 'Unidad EVA-01',
+    shortLabel: 'EVA-01',
+    franchise: 'Neon Genesis Evangelion',
+    category: 'Serie',
+    description: 'Púrpura bio-mecánico de Tokio-3 con verde ácido NERV y alertas tácticas en ámbar',
+    unlockable: true,
+    accentHex: '#a855f7',
+    secondaryHex: '#4ade80',
+    suggestedCode: 'EVA01_NERV',
+    isNew: true,
+  },
+  {
+    id: 'bleach-bankai',
+    label: 'Luna Bankai',
+    shortLabel: 'Bankai',
+    franchise: 'Bleach',
+    category: 'Serie',
+    description: 'Negro shinigami de la Sociedad de Almas con cortes carmesí Getsuga y reiatsu celeste',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#38bdf8',
+    suggestedCode: 'GETSUGA_BANKAI',
+    isNew: true,
+  },
+  {
+    id: 'myhero-plusultra',
+    label: 'Plus Ultra 100%',
+    shortLabel: 'Plus Ultra',
+    franchise: 'My Hero Academia',
+    category: 'Serie',
+    description: 'Relámpagos turquesa Full Cowling combinados con rojo carmesí heroico y oro All Might',
+    unlockable: true,
+    accentHex: '#2dd4bf',
+    secondaryHex: '#ef4444',
+    suggestedCode: 'PLUS_ULTRA_MHA',
+    isNew: true,
+  },
+  {
+    id: 'jojo-bizarre',
+    label: 'Stand Menacing',
+    shortLabel: 'JoJo Stand',
+    franchise: "JoJo's Bizarre Adventure",
+    category: 'Serie',
+    description: 'Violeta imperial glamuroso, ornamentos dorados y destellos manga magenta de energía Stand',
+    unlockable: true,
+    accentHex: '#c084fc',
+    secondaryHex: '#facc15',
+    suggestedCode: 'STAND_MENACING',
+    isNew: true,
+  },
+  {
+    id: 'hunter-nen',
+    label: 'Aura de Nen',
+    shortLabel: 'Hunter Nen',
+    franchise: 'Hunter × Hunter',
+    category: 'Serie',
+    description: 'Verde esmeralda Gon y relámpagos azul plata Godspeed con motas de aura Nen en suspensión',
+    unlockable: true,
+    accentHex: '#10b981',
+    secondaryHex: '#60a5fa',
+    suggestedCode: 'HUNTER_NEN',
+    isNew: true,
+  },
+  {
+    id: 'deathnote-shinigami',
+    label: 'Libreta Shinigami',
+    shortLabel: 'Shinigami',
+    franchise: 'Death Note',
+    category: 'Serie',
+    description: 'Tinta negra gótica, filigranas plata y brillo carmesí de manzana del mundo Shinigami',
+    unlockable: true,
+    accentHex: '#dc2626',
+    secondaryHex: '#94a3b8',
+    suggestedCode: 'KIRA_SHINIGAMI',
+    isNew: true,
+  },
+  {
+    id: 'fma-alchemist',
+    label: 'Círculo Alquímico',
+    shortLabel: 'Alquimia',
+    franchise: 'Fullmetal Alchemist',
+    category: 'Serie',
+    description: 'Carmesí de Alquimista Estatal con círculos de transmutación dorados y chispas azules',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#fbbf24',
+    suggestedCode: 'ALQUIMIA_FMA',
+    isNew: true,
+  },
+  {
+    id: 'mob-psycho100',
+    label: 'Explosión 100%',
+    shortLabel: 'Mob 100%',
+    franchise: 'Mob Psycho 100',
+    category: 'Serie',
+    description: 'Aura psíquica desbordada en magenta, cian y violeta eléctrico sobre noche urbana',
+    unlockable: true,
+    accentHex: '#e879f9',
+    secondaryHex: '#22d3ee',
+    suggestedCode: 'PSYCHO_100',
+    isNew: true,
+  },
+  {
+    id: 'cowboy-bebop',
+    label: 'Jazz Espacial',
+    shortLabel: 'Bebop',
+    franchise: 'Cowboy Bebop',
+    category: 'Serie',
+    description: 'Noir espacial retro con rojo saxofón, naranja atardecer de Marte y estela estelar cálida',
+    unlockable: true,
+    accentHex: '#f97316',
+    secondaryHex: '#ef4444',
+    suggestedCode: 'SPIKE_BEBOP',
+    isNew: true,
+  },
+  {
+    id: 'mario-mushroom',
+    label: 'Reino Champiñón',
+    shortLabel: 'Mario 1UP',
+    franchise: 'Super Mario Bros.',
+    category: 'Videojuego',
+    description: 'Rojo clásico de gorra heroica, bloques dorados "?" y azul estelar de mundo nocturno',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#facc15',
+    suggestedCode: 'SUPER_MARIO_1UP',
+    isNew: true,
+  },
+  {
+    id: 'sonic-greenhill',
+    label: 'Green Hill Dash',
+    shortLabel: 'Sonic',
+    franchise: 'Sonic the Hedgehog',
+    category: 'Videojuego',
+    description: 'Azul supersónico eléctrico con anillos dorados brillantes y reflejos de Esmeralda Caos',
+    unlockable: true,
+    accentHex: '#3b82f6',
+    secondaryHex: '#facc15',
+    suggestedCode: 'SONIC_CHAOS',
+    isNew: true,
+  },
+  {
+    id: 'pokemon-pokeball',
+    label: 'Liga Kanto',
+    shortLabel: 'Kanto',
+    franchise: 'Pokémon',
+    category: 'Videojuego / Serie',
+    description: 'Rojo Pokéball cristalino sobre azul estadio nocturno con chispas eléctricas doradas',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#facc15',
+    suggestedCode: 'KANTO_PIKACHU',
+    isNew: true,
+  },
+  {
+    id: 'undertale-soul',
+    label: 'Determinación Roja',
+    shortLabel: 'Soul RPG',
+    franchise: 'Undertale',
+    category: 'Videojuego',
+    description: 'Negro abismo RPG retro con bordes blancos nítidos y alma roja llena de Determinación',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#f8fafc',
+    suggestedCode: 'DETERMINACION',
+    isNew: true,
+  },
+  {
+    id: 'fnaf-fazbear',
+    label: 'Monitor Fazbear 87',
+    shortLabel: 'Fazbear 87',
+    franchise: "Five Nights at Freddy's",
+    category: 'Videojuego',
+    description: 'Cámara de seguridad nocturna con interferencia púrpura neón y destellos cian vintage',
+    unlockable: true,
+    accentHex: '#a855f7',
+    secondaryHex: '#22d3ee',
+    suggestedCode: 'FAZBEAR_1987',
+    isNew: true,
+  },
+  {
+    id: 'stardew-valley',
+    label: 'Valle Pelícano',
+    shortLabel: 'Stardew',
+    franchise: 'Stardew Valley',
+    category: 'Videojuego',
+    description: 'Bosque sereno de noche cálida con madera miel, verde pradera y luciérnagas doradas',
+    unlockable: true,
+    accentHex: '#22c55e',
+    secondaryHex: '#f59e0b',
+    suggestedCode: 'VALLE_PELICANO',
+    isNew: true,
+  },
+  {
+    id: 'halo-spartan',
+    label: 'Armadura Mjolnir',
+    shortLabel: 'Spartan',
+    franchise: 'Halo',
+    category: 'Videojuego',
+    description: 'Blindaje verde táctico UNSC con visor dorado reflectante y telemetría azul holográfica',
+    unlockable: true,
+    accentHex: '#84cc16',
+    secondaryHex: '#38bdf8',
+    suggestedCode: 'SPARTAN_117',
+    isNew: true,
+  },
+  {
+    id: 'doom-slayer',
+    label: 'Crisol Argent',
+    shortLabel: 'Slayer',
+    franchise: 'DOOM Eternal',
+    category: 'Videojuego',
+    description: 'Acero infernal forjado con energía lava Argent naranja y hoja carmesí del Crisol',
+    unlockable: true,
+    accentHex: '#f97316',
+    secondaryHex: '#dc2626',
+    suggestedCode: 'DOOM_SLAYER',
+    isNew: true,
+  },
+  {
+    id: 'portal-aperture',
+    label: 'Cámaras Aperture',
+    shortLabel: 'Aperture',
+    franchise: 'Portal',
+    category: 'Videojuego',
+    description: 'Paneles técnicos de prueba en blanco acero oscuro con portales duales Azul y Naranja',
+    unlockable: true,
+    accentHex: '#0ea5e9',
+    secondaryHex: '#f97316',
+    suggestedCode: 'APERTURE_CAKE',
+    isNew: true,
+  },
 ];
 
 export const BASE_UI_GLASS_MODES: UiGlassModeMeta[] = [
@@ -604,6 +979,106 @@ const GOTHAM_PREVIEW_SVG = encodeURIComponent(
 
 const CHAINSAW_PREVIEW_SVG = encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M16 44 L78 20 L84 28 L22 52 Z" fill="#fb923c" fill-opacity="0.82" stroke="#f8fafc" stroke-width="1.2"/><circle cx="72" cy="16" r="2.2" fill="#ef4444"/><circle cx="24" cy="18" r="2" fill="#fbbf24"/></svg>`
+);
+
+const SIMPSONS_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M8 22h22a4 4 0 0 0 0-8c-.5-3-3.5-5-7-4-2-2-6-1-7.5 1.5-3.5-.5-7 2-7 5.5A4 4 0 0 0 8 22z" fill="#f8fafc" fill-opacity="0.72"/><circle cx="48" cy="34" r="18" fill="#facc15" fill-opacity="0.9"/><circle cx="48" cy="34" r="15" fill="#ec4899" fill-opacity="0.94"/><circle cx="48" cy="34" r="5.5" fill="#0e1830"/><rect x="38" y="23" width="5" height="2.2" rx="1" fill="#ffffff" transform="rotate(-18 40 24)"/><rect x="55" y="26" width="5" height="2.2" rx="1" fill="#38bdf8" transform="rotate(30 57 27)"/><rect x="38" y="42" width="5" height="2.2" rx="1" fill="#fef08a" transform="rotate(-25 40 43)"/><rect x="53" y="40" width="4.5" height="2" rx="1" fill="#4ade80" transform="rotate(20 55 41)"/><rect x="74" y="38" width="14" height="12" rx="2.5" fill="#334155" stroke="#facc15" stroke-width="1.2"/><path d="M78 34l3 4 3-4" fill="none" stroke="#cbd5e1" stroke-width="1.2"/></svg>`
+);
+
+const SPONGEBOB_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="20" cy="18" r="5.5" fill="#bae6fd" fill-opacity="0.18" stroke="#2dd4bf" stroke-width="1.5"/><circle cx="78" cy="46" r="7" fill="#bae6fd" fill-opacity="0.16" stroke="#bae6fd" stroke-width="1.5"/><g transform="translate(74 18)" stroke="#f472b6" stroke-width="1.4" fill="#fbcfe8" fill-opacity="0.35"><ellipse cx="0" cy="-6" rx="3" ry="5"/><ellipse cx="6" cy="2" rx="5" ry="3"/><ellipse cx="-6" cy="2" rx="5" ry="3"/><ellipse cx="0" cy="6" rx="3" ry="4"/></g><rect x="36" y="18" width="24" height="28" rx="4" fill="#fde047" fill-opacity="0.92" stroke="#eab308" stroke-width="1.4"/><circle cx="43" cy="26" r="2.2" fill="#0d9488" fill-opacity="0.48"/><circle cx="53" cy="36" r="2.6" fill="#0d9488" fill-opacity="0.48"/><circle cx="43" cy="39" r="1.6" fill="#0d9488" fill-opacity="0.45"/><path d="M12 46 C12 37 26 37 26 46 Z" fill="#f472b6" fill-opacity="0.72"/></svg>`
+);
+
+const ADVENTURETIME_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M8 48 Q48 14 88 48" fill="none" stroke="#f472b6" stroke-width="3.2"/><path d="M12 52 Q48 20 84 52" fill="none" stroke="#fde047" stroke-width="2.6"/><path d="M16 56 Q48 26 80 56" fill="none" stroke="#38bdf8" stroke-width="2.6"/><path d="M48 10v30M41 34h14" stroke="#f8fafc" stroke-width="2.6" stroke-linecap="round"/><rect x="70" y="16" width="14" height="17" rx="3" fill="#2dd4bf" stroke="#0f172a" stroke-width="1.2"/><circle cx="75" cy="22" r="1.2" fill="#0f172a"/><circle cx="79" cy="22" r="1.2" fill="#0f172a"/></svg>`
+);
+
+const GRAVITYFALLS_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="23" fill="none" stroke="#4ade80" stroke-opacity="0.45" stroke-width="1.2" stroke-dasharray="3 2"/><polygon points="48,11 68,49 28,49" fill="#eab308" fill-opacity="0.82" stroke="#fef08a" stroke-width="1.5"/><rect x="44" y="6" width="8" height="5" fill="#0b140d" stroke="#fde047" stroke-width="0.9"/><ellipse cx="48" cy="34" rx="7" ry="4.2" fill="#f8fafc"/><circle cx="48" cy="34" r="2.2" fill="#0b140d"/><polygon points="16,46 24,26 32,46" fill="#22c55e" fill-opacity="0.55"/><circle cx="78" cy="18" r="2.4" fill="#4ade80"/></svg>`
+);
+
+const RICKMORTY_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><ellipse cx="48" cy="32" rx="24" ry="20" fill="#22c55e" fill-opacity="0.46" stroke="#4ade80" stroke-width="2.2"/><ellipse cx="48" cy="32" rx="15" ry="12" fill="#a3e635" fill-opacity="0.64" stroke="#ecfccb" stroke-width="1.2" stroke-dasharray="4 3"/><circle cx="48" cy="32" r="6" fill="#ecfccb"/><circle cx="18" cy="18" r="3" fill="#4ade80"/><circle cx="80" cy="46" r="3.5" fill="#a3e635"/></svg>`
+);
+
+const BEN10_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="22" fill="none" stroke="#22c55e" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="6 4"/><circle cx="48" cy="32" r="18" fill="#090d0b" stroke="#94a3b8" stroke-width="2.2"/><polygon points="34,19 62,19 48,32" fill="#22c55e" stroke="#bbf7d0" stroke-width="1"/><polygon points="34,45 62,45 48,32" fill="#22c55e" stroke="#bbf7d0" stroke-width="1"/></svg>`
+);
+
+const AVATAR_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M48 10v28M37 29l11 12 11-12" fill="none" stroke="#38bdf8" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20" cy="24" r="6" fill="#38bdf8" fill-opacity="0.48" stroke="#bae6fd" stroke-width="1.2"/><circle cx="76" cy="24" r="6" fill="#fb923c" fill-opacity="0.62" stroke="#fed7aa" stroke-width="1.2"/><circle cx="24" cy="48" r="5" fill="#4ade80" fill-opacity="0.65"/><circle cx="72" cy="48" r="5" fill="#ef4444" fill-opacity="0.65"/></svg>`
+);
+
+const EVANGELION_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,10 64,18 70,32 64,46 48,54 32,46 26,32 32,18" fill="none" stroke="#f59e0b" stroke-opacity="0.62" stroke-width="1.6"/><polygon points="48,13 65,50 31,50" fill="#7e22ce" fill-opacity="0.72" stroke="#4ade80" stroke-width="2"/><path d="M10 18h16M70 18h16M10 46h16M70 46h16" stroke="#f59e0b" stroke-width="2.2"/></svg>`
+);
+
+const BLEACH_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M16 50 Q48 12 84 18" fill="none" stroke="#ef4444" stroke-width="3.6" stroke-linecap="round"/><path d="M22 54 Q52 22 86 28" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/><ellipse cx="70" cy="20" rx="10" ry="12" fill="#f8fafc" fill-opacity="0.88" stroke="#ef4444" stroke-width="1.2"/><circle cx="67" cy="20" r="2" fill="#ef4444"/><circle cx="73" cy="20" r="2" fill="#ef4444"/></svg>`
+);
+
+const MYHERO_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="72,14 76,24 86,20 79,28 88,36 76,34 72,44 68,34 56,36 65,28 58,20 68,24" fill="#facc15" fill-opacity="0.72"/><path d="M36 10 L22 34 L40 34 L32 54 L64 26 L46 26 Z" fill="#2dd4bf" fill-opacity="0.88" stroke="#facc15" stroke-width="1.5"/><circle cx="18" cy="48" r="3" fill="#ef4444"/><circle cx="78" cy="48" r="3.5" fill="#ef4444"/></svg>`
+);
+
+const JOJO_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,10 55,26 72,26 58,36 64,52 48,42 32,52 38,36 24,26 41,26" fill="#facc15" fill-opacity="0.88" stroke="#c084fc" stroke-width="1.8"/><path d="M14 14h14l-3 10h-10M15 27h12l-2 10" fill="none" stroke="#c084fc" stroke-width="2.2" stroke-linecap="round"/><path d="M78 16 C74 12 70 15 70 19 C70 23 75 27 78 30 C81 27 86 23 86 19 C86 15 82 12 78 16 Z" fill="#ec4899"/></svg>`
+);
+
+const HUNTER_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,8 66,32 48,56 30,32" fill="#10b981" fill-opacity="0.62" stroke="#60a5fa" stroke-width="2"/><polygon points="48,17 58,32 48,47 38,32" fill="none" stroke="#ef4444" stroke-width="1.4"/><circle cx="48" cy="32" r="4.5" fill="#fde047"/><polygon points="20,20 26,28 20,36 14,28" fill="#60a5fa" fill-opacity="0.72"/><polygon points="76,28 82,36 76,44 70,36" fill="#ec4899" fill-opacity="0.72"/></svg>`
+);
+
+const DEATHNOTE_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M12 14h72M12 50h72" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="1.2"/><circle cx="44" cy="35" r="13" fill="#dc2626" fill-opacity="0.88" stroke="#fca5a5" stroke-width="1.2"/><path d="M44 18 Q50 13 54 19" fill="none" stroke="#94a3b8" stroke-width="2"/><path d="M74 18v26M66 26h16" stroke="#e2e8f0" stroke-width="2.2" stroke-linecap="round"/></svg>`
+);
+
+const FMA_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="20" fill="none" stroke="#fbbf24" stroke-width="1.8"/><circle cx="48" cy="32" r="15" fill="none" stroke="#fde047" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="2 2"/><polygon points="48,13 64,41 32,41" fill="none" stroke="#ef4444" stroke-width="1.8"/><polygon points="48,51 64,23 32,23" fill="none" stroke="#fde047" stroke-width="1.4"/><polygon points="48,26 53,32 48,38 43,32" fill="#ef4444"/></svg>`
+);
+
+const MOB_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="18" fill="none" stroke="#e879f9" stroke-width="2.2"/><circle cx="48" cy="32" r="10" fill="#22d3ee" fill-opacity="0.58"/><path d="M18 14l7 7M78 14l-7 7M18 50l7-7M78 50l-7-7" stroke="#facc15" stroke-width="2.2" stroke-linecap="round"/><path d="M76 16 Q80 28 84 34" fill="none" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round"/></svg>`
+);
+
+const BEBOP_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="72" cy="22" r="11" fill="#18181b" stroke="#fbbf24" stroke-width="1.5"/><circle cx="72" cy="22" r="3.5" fill="#ef4444"/><polygon points="16,42 74,24 58,44" fill="#ef4444" fill-opacity="0.86" stroke="#fb923c" stroke-width="1.6"/><path d="M22 24v-10l10-3v10" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round"/></svg>`
+);
+
+const MARIO_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="34" y="18" width="28" height="28" rx="4" fill="#facc15" fill-opacity="0.92" stroke="#ffffff" stroke-width="1.8"/><circle cx="48" cy="39" r="2.2" fill="#92400e"/><path d="M44 26a4 4 0 1 1 6 3.5c-1.5 1-2 1.8-2 3.5" fill="none" stroke="#92400e" stroke-width="2.4" stroke-linecap="round"/><path d="M10 22 C10 12 28 12 28 22 Z" fill="#ef4444"/><rect x="13" y="22" width="12" height="6" rx="2" fill="#fef3c7"/><ellipse cx="78" cy="44" rx="6" ry="8" fill="#facc15" stroke="#fef08a" stroke-width="1.2"/></svg>`
+);
+
+const SONIC_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="16" fill="none" stroke="#facc15" stroke-width="4.5"/><path d="M6 22h22M68 42h22M10 42h16" stroke="#3b82f6" stroke-width="2.8" stroke-linecap="round"/><polygon points="78,12 86,20 78,28 70,20" fill="#22d3ee" stroke="#bae6fd" stroke-width="1.2"/></svg>`
+);
+
+const POKEMON_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="17" fill="#f8fafc" stroke="#0f172a" stroke-width="2.2"/><path d="M31 32a17 17 0 0 1 34 0Z" fill="#ef4444"/><line x1="31" y1="32" x2="65" y2="32" stroke="#0f172a" stroke-width="2.6"/><circle cx="48" cy="32" r="5.5" fill="#ffffff" stroke="#0f172a" stroke-width="2"/><polygon points="18,16 21,21 26,22 21,24 18,29 15,24 10,22 15,21" fill="#facc15"/><circle cx="78" cy="46" r="6" fill="#3b82f6" stroke="#f8fafc" stroke-width="1.2"/></svg>`
+);
+
+const UNDERTALE_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="14" y="10" width="68" height="44" fill="none" stroke="#ffffff" stroke-width="2.2"/><path d="M48 44 C35 34 33 23 41 21 C45 20 48 25 48 25 C48 25 51 20 55 21 C63 23 61 34 48 44 Z" fill="#ef4444"/><polygon points="24,18 26,23 31,24 26,26 24,31 22,26 17,24 22,23" fill="#fde047"/><polygon points="72,34 74,39 79,40 74,42 72,47 70,42 65,40 70,39" fill="#fde047"/></svg>`
+);
+
+const FNAF_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="8" y="8" width="80" height="48" fill="none" stroke="#22d3ee" stroke-opacity="0.75" stroke-width="1.5"/><path d="M38 14h20v6H38zM42 10h12v4H42z" fill="#1e1b4b" stroke="#facc15" stroke-width="1"/><circle cx="38" cy="34" r="4.5" fill="#a855f7"/><circle cx="58" cy="34" r="4.5" fill="#a855f7"/><circle cx="38" cy="34" r="1.6" fill="#ffffff"/><circle cx="58" cy="34" r="1.6" fill="#ffffff"/><polygon points="48,44 42,41 42,47" fill="#ef4444"/><polygon points="48,44 54,41 54,47" fill="#ef4444"/></svg>`
+);
+
+const STARDEW_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M48 12 C34 21 32 39 48 50 C64 39 62 21 48 12 Z" fill="#22c55e" fill-opacity="0.86" stroke="#bbf7d0" stroke-width="1.5"/><circle cx="22" cy="24" r="6" fill="#4ade80" stroke="#166534" stroke-width="1.2"/><circle cx="20" cy="24" r="1" fill="#052e16"/><circle cx="24" cy="24" r="1" fill="#052e16"/><polygon points="74,26 77,33 84,34 78,39 80,46 74,42 68,46 70,39 64,34 71,33" fill="#c084fc" stroke="#fef08a" stroke-width="1.2"/></svg>`
+);
+
+const HALO_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="20" fill="none" stroke="#38bdf8" stroke-width="2.6"/><circle cx="48" cy="32" r="24" fill="none" stroke="#84cc16" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="5 3"/><polygon points="33,24 63,24 57,41 39,41" fill="#eab308" fill-opacity="0.84" stroke="#bef264" stroke-width="1.5"/></svg>`
+);
+
+const DOOM_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M48 10v44M32 24l16-14 16 14M28 40h40" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="32" r="6" fill="#dc2626" stroke="#fed7aa" stroke-width="1.2"/><path d="M74 14l4 36" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/></svg>`
+);
+
+const PORTAL_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><ellipse cx="28" cy="32" rx="10" ry="19" fill="#0ea5e9" fill-opacity="0.22" stroke="#0ea5e9" stroke-width="3"/><ellipse cx="68" cy="32" rx="10" ry="19" fill="#f97316" fill-opacity="0.22" stroke="#f97316" stroke-width="3"/><rect x="42" y="26" width="12" height="12" rx="2" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/><circle cx="48" cy="32" r="2.2" fill="#ec4899"/></svg>`
 );
 
 function normalizeHex(hex: unknown): string {
@@ -943,6 +1418,231 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
       chipBg: 'rgba(62, 18, 16, 0.84)',
       activeBg: 'rgba(251, 146, 60, 0.92)',
       border: 'rgba(251, 146, 60, 0.68)',
+    };
+  }
+  if (mode === 'simpsons-springfield') {
+    return {
+      bg: 'rgba(14, 24, 52, 0.86)',
+      subtleBg: 'rgba(10, 17, 38, 0.82)',
+      chipBg: 'rgba(30, 46, 92, 0.84)',
+      activeBg: 'rgba(234, 179, 8, 0.92)',
+      border: 'rgba(250, 204, 21, 0.68)',
+    };
+  }
+  if (mode === 'spongebob-bikinibottom') {
+    return {
+      bg: 'rgba(8, 38, 48, 0.86)',
+      subtleBg: 'rgba(6, 26, 34, 0.82)',
+      chipBg: 'rgba(14, 68, 82, 0.82)',
+      activeBg: 'rgba(20, 184, 166, 0.9)',
+      border: 'rgba(253, 224, 71, 0.64)',
+    };
+  }
+  if (mode === 'adventuretime-ooo') {
+    return {
+      bg: 'rgba(16, 28, 52, 0.86)',
+      subtleBg: 'rgba(12, 20, 38, 0.82)',
+      chipBg: 'rgba(28, 52, 92, 0.82)',
+      activeBg: 'rgba(56, 189, 248, 0.9)',
+      border: 'rgba(244, 114, 182, 0.62)',
+    };
+  }
+  if (mode === 'gravityfalls-mystery') {
+    return {
+      bg: 'rgba(14, 24, 16, 0.88)',
+      subtleBg: 'rgba(10, 16, 11, 0.84)',
+      chipBg: 'rgba(26, 44, 28, 0.84)',
+      activeBg: 'rgba(234, 179, 8, 0.9)',
+      border: 'rgba(234, 179, 8, 0.62)',
+    };
+  }
+  if (mode === 'rickmorty-portal') {
+    return {
+      bg: 'rgba(10, 26, 22, 0.86)',
+      subtleBg: 'rgba(6, 18, 16, 0.82)',
+      chipBg: 'rgba(18, 50, 42, 0.84)',
+      activeBg: 'rgba(34, 197, 94, 0.9)',
+      border: 'rgba(74, 222, 128, 0.66)',
+    };
+  }
+  if (mode === 'ben10-omnitrix') {
+    return {
+      bg: 'rgba(12, 18, 14, 0.88)',
+      subtleBg: 'rgba(8, 12, 10, 0.84)',
+      chipBg: 'rgba(22, 36, 26, 0.84)',
+      activeBg: 'rgba(34, 197, 94, 0.92)',
+      border: 'rgba(34, 197, 94, 0.66)',
+    };
+  }
+  if (mode === 'avatar-elements') {
+    return {
+      bg: 'rgba(12, 24, 42, 0.86)',
+      subtleBg: 'rgba(9, 17, 30, 0.82)',
+      chipBg: 'rgba(22, 46, 78, 0.82)',
+      activeBg: 'rgba(56, 189, 248, 0.9)',
+      border: 'rgba(56, 189, 248, 0.64)',
+    };
+  }
+  if (mode === 'evangelion-eva01') {
+    return {
+      bg: 'rgba(24, 12, 42, 0.88)',
+      subtleBg: 'rgba(14, 8, 26, 0.84)',
+      chipBg: 'rgba(46, 22, 78, 0.84)',
+      activeBg: 'rgba(168, 85, 247, 0.92)',
+      border: 'rgba(74, 222, 128, 0.66)',
+    };
+  }
+  if (mode === 'bleach-bankai') {
+    return {
+      bg: 'rgba(20, 10, 14, 0.88)',
+      subtleBg: 'rgba(12, 6, 9, 0.84)',
+      chipBg: 'rgba(42, 16, 24, 0.84)',
+      activeBg: 'rgba(220, 38, 38, 0.92)',
+      border: 'rgba(239, 68, 68, 0.64)',
+    };
+  }
+  if (mode === 'myhero-plusultra') {
+    return {
+      bg: 'rgba(12, 28, 32, 0.86)',
+      subtleBg: 'rgba(10, 18, 24, 0.82)',
+      chipBg: 'rgba(20, 52, 58, 0.82)',
+      activeBg: 'rgba(20, 184, 166, 0.9)',
+      border: 'rgba(45, 212, 191, 0.62)',
+    };
+  }
+  if (mode === 'jojo-bizarre') {
+    return {
+      bg: 'rgba(30, 12, 44, 0.86)',
+      subtleBg: 'rgba(18, 8, 28, 0.82)',
+      chipBg: 'rgba(56, 22, 82, 0.84)',
+      activeBg: 'rgba(192, 132, 252, 0.9)',
+      border: 'rgba(250, 204, 21, 0.66)',
+    };
+  }
+  if (mode === 'hunter-nen') {
+    return {
+      bg: 'rgba(10, 30, 26, 0.86)',
+      subtleBg: 'rgba(7, 20, 18, 0.82)',
+      chipBg: 'rgba(16, 56, 48, 0.82)',
+      activeBg: 'rgba(16, 185, 129, 0.9)',
+      border: 'rgba(16, 185, 129, 0.62)',
+    };
+  }
+  if (mode === 'deathnote-shinigami') {
+    return {
+      bg: 'rgba(16, 14, 18, 0.9)',
+      subtleBg: 'rgba(10, 9, 12, 0.86)',
+      chipBg: 'rgba(34, 24, 28, 0.86)',
+      activeBg: 'rgba(220, 38, 38, 0.9)',
+      border: 'rgba(220, 38, 38, 0.6)',
+    };
+  }
+  if (mode === 'fma-alchemist') {
+    return {
+      bg: 'rgba(28, 12, 12, 0.88)',
+      subtleBg: 'rgba(18, 8, 8, 0.84)',
+      chipBg: 'rgba(54, 22, 20, 0.84)',
+      activeBg: 'rgba(220, 38, 38, 0.92)',
+      border: 'rgba(251, 191, 36, 0.64)',
+    };
+  }
+  if (mode === 'mob-psycho100') {
+    return {
+      bg: 'rgba(18, 12, 38, 0.86)',
+      subtleBg: 'rgba(12, 8, 26, 0.82)',
+      chipBg: 'rgba(38, 22, 74, 0.84)',
+      activeBg: 'rgba(232, 121, 249, 0.9)',
+      border: 'rgba(34, 211, 238, 0.64)',
+    };
+  }
+  if (mode === 'cowboy-bebop') {
+    return {
+      bg: 'rgba(28, 14, 14, 0.88)',
+      subtleBg: 'rgba(18, 9, 10, 0.84)',
+      chipBg: 'rgba(54, 26, 24, 0.84)',
+      activeBg: 'rgba(249, 115, 22, 0.92)',
+      border: 'rgba(249, 115, 22, 0.62)',
+    };
+  }
+  if (mode === 'mario-mushroom') {
+    return {
+      bg: 'rgba(26, 14, 34, 0.86)',
+      subtleBg: 'rgba(16, 10, 24, 0.82)',
+      chipBg: 'rgba(52, 24, 48, 0.84)',
+      activeBg: 'rgba(239, 68, 68, 0.92)',
+      border: 'rgba(250, 204, 21, 0.68)',
+    };
+  }
+  if (mode === 'sonic-greenhill') {
+    return {
+      bg: 'rgba(10, 24, 56, 0.86)',
+      subtleBg: 'rgba(7, 16, 40, 0.82)',
+      chipBg: 'rgba(18, 46, 98, 0.84)',
+      activeBg: 'rgba(59, 130, 246, 0.92)',
+      border: 'rgba(250, 204, 21, 0.68)',
+    };
+  }
+  if (mode === 'pokemon-pokeball') {
+    return {
+      bg: 'rgba(28, 14, 20, 0.86)',
+      subtleBg: 'rgba(18, 10, 16, 0.82)',
+      chipBg: 'rgba(54, 24, 34, 0.84)',
+      activeBg: 'rgba(239, 68, 68, 0.92)',
+      border: 'rgba(250, 204, 21, 0.66)',
+    };
+  }
+  if (mode === 'undertale-soul') {
+    return {
+      bg: 'rgba(8, 8, 12, 0.92)',
+      subtleBg: 'rgba(4, 4, 8, 0.9)',
+      chipBg: 'rgba(24, 18, 24, 0.9)',
+      activeBg: 'rgba(220, 38, 38, 0.94)',
+      border: 'rgba(248, 250, 252, 0.78)',
+    };
+  }
+  if (mode === 'fnaf-fazbear') {
+    return {
+      bg: 'rgba(16, 12, 26, 0.9)',
+      subtleBg: 'rgba(10, 8, 18, 0.86)',
+      chipBg: 'rgba(32, 22, 52, 0.86)',
+      activeBg: 'rgba(168, 85, 247, 0.9)',
+      border: 'rgba(34, 211, 238, 0.56)',
+    };
+  }
+  if (mode === 'stardew-valley') {
+    return {
+      bg: 'rgba(18, 32, 22, 0.86)',
+      subtleBg: 'rgba(12, 22, 16, 0.82)',
+      chipBg: 'rgba(34, 58, 38, 0.84)',
+      activeBg: 'rgba(34, 197, 94, 0.9)',
+      border: 'rgba(245, 158, 11, 0.64)',
+    };
+  }
+  if (mode === 'halo-spartan') {
+    return {
+      bg: 'rgba(18, 28, 20, 0.88)',
+      subtleBg: 'rgba(12, 18, 14, 0.84)',
+      chipBg: 'rgba(34, 52, 36, 0.84)',
+      activeBg: 'rgba(132, 204, 22, 0.9)',
+      border: 'rgba(56, 189, 248, 0.62)',
+    };
+  }
+  if (mode === 'doom-slayer') {
+    return {
+      bg: 'rgba(30, 10, 8, 0.9)',
+      subtleBg: 'rgba(18, 6, 5, 0.86)',
+      chipBg: 'rgba(58, 18, 12, 0.86)',
+      activeBg: 'rgba(249, 115, 22, 0.94)',
+      border: 'rgba(249, 115, 22, 0.7)',
+    };
+  }
+  if (mode === 'portal-aperture') {
+    return {
+      bg: 'rgba(18, 24, 34, 0.88)',
+      subtleBg: 'rgba(12, 16, 24, 0.84)',
+      chipBg: 'rgba(32, 44, 62, 0.86)',
+      activeBg: 'rgba(14, 165, 233, 0.92)',
+      border: 'rgba(14, 165, 233, 0.66)',
     };
   }
   if (mode === 'frosted') {
@@ -1347,6 +2047,256 @@ export function getGlassModePreviewStyle(
       backdropFilter: blurFilters.main,
     };
   }
+  if (mode === 'simpsons-springfield') {
+    return {
+      backgroundColor: '#0e1834',
+      backgroundImage: `url("data:image/svg+xml,${SIMPSONS_PREVIEW_SVG}"), linear-gradient(135deg, rgba(250,204,21,0.3) 0%, rgba(14,24,52,0.94) 55%, rgba(244,114,182,0.32) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(250, 204, 21, 0.38), inset 0 1px 1px rgba(244, 114, 182, 0.45)',
+      borderColor: 'rgba(250, 204, 21, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'spongebob-bikinibottom') {
+    return {
+      backgroundColor: '#082630',
+      backgroundImage: `url("data:image/svg+xml,${SPONGEBOB_PREVIEW_SVG}"), linear-gradient(135deg, rgba(45,212,191,0.34) 0%, rgba(8,38,48,0.92) 55%, rgba(253,224,71,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(45, 212, 191, 0.38), inset 0 1px 1px rgba(253, 224, 71, 0.48)',
+      borderColor: 'rgba(253, 224, 71, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'adventuretime-ooo') {
+    return {
+      backgroundColor: '#101c34',
+      backgroundImage: `url("data:image/svg+xml,${ADVENTURETIME_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.32) 0%, rgba(16,28,52,0.92) 55%, rgba(244,114,182,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(56, 189, 248, 0.36), inset 0 1px 1px rgba(244, 114, 182, 0.45)',
+      borderColor: 'rgba(244, 114, 182, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'gravityfalls-mystery') {
+    return {
+      backgroundColor: '#0e1810',
+      backgroundImage: `url("data:image/svg+xml,${GRAVITYFALLS_PREVIEW_SVG}"), linear-gradient(135deg, rgba(234,179,8,0.28) 0%, rgba(14,24,16,0.94) 58%, rgba(34,197,94,0.26) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(234, 179, 8, 0.36), inset 0 1px 1px rgba(74, 222, 128, 0.42)',
+      borderColor: 'rgba(234, 179, 8, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'rickmorty-portal') {
+    return {
+      backgroundColor: '#0a1a16',
+      backgroundImage: `url("data:image/svg+xml,${RICKMORTY_PREVIEW_SVG}"), linear-gradient(135deg, rgba(74,222,128,0.32) 0%, rgba(10,26,22,0.94) 56%, rgba(34,211,238,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(74, 222, 128, 0.42), inset 0 1px 1px rgba(163, 230, 53, 0.5)',
+      borderColor: 'rgba(74, 222, 128, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'ben10-omnitrix') {
+    return {
+      backgroundColor: '#0c120e',
+      backgroundImage: `url("data:image/svg+xml,${BEN10_PREVIEW_SVG}"), linear-gradient(135deg, rgba(34,197,94,0.32) 0%, rgba(12,18,14,0.95) 58%, rgba(148,163,184,0.22) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(34, 197, 94, 0.4), inset 0 1px 1px rgba(187, 247, 208, 0.44)',
+      borderColor: 'rgba(34, 197, 94, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'avatar-elements') {
+    return {
+      backgroundColor: '#0c182a',
+      backgroundImage: `url("data:image/svg+xml,${AVATAR_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.32) 0%, rgba(12,24,42,0.94) 55%, rgba(251,146,60,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(56, 189, 248, 0.38), inset 0 1px 1px rgba(224, 242, 254, 0.48)',
+      borderColor: 'rgba(56, 189, 248, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'evangelion-eva01') {
+    return {
+      backgroundColor: '#180c2a',
+      backgroundImage: `url("data:image/svg+xml,${EVANGELION_PREVIEW_SVG}"), linear-gradient(135deg, rgba(168,85,247,0.34) 0%, rgba(24,12,42,0.95) 56%, rgba(74,222,128,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(168, 85, 247, 0.4), inset 0 1px 1px rgba(74, 222, 128, 0.5)',
+      borderColor: 'rgba(74, 222, 128, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'bleach-bankai') {
+    return {
+      backgroundColor: '#140a0e',
+      backgroundImage: `url("data:image/svg+xml,${BLEACH_PREVIEW_SVG}"), linear-gradient(135deg, rgba(239,68,68,0.32) 0%, rgba(20,10,14,0.95) 56%, rgba(56,189,248,0.26) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(239, 68, 68, 0.4), inset 0 1px 1px rgba(125, 211, 252, 0.42)',
+      borderColor: 'rgba(239, 68, 68, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'myhero-plusultra') {
+    return {
+      backgroundColor: '#0c1c20',
+      backgroundImage: `url("data:image/svg+xml,${MYHERO_PREVIEW_SVG}"), linear-gradient(135deg, rgba(45,212,191,0.34) 0%, rgba(12,28,32,0.94) 55%, rgba(239,68,68,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(45, 212, 191, 0.38), inset 0 1px 1px rgba(250, 204, 21, 0.46)',
+      borderColor: 'rgba(45, 212, 191, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'jojo-bizarre') {
+    return {
+      backgroundColor: '#1e0c2c',
+      backgroundImage: `url("data:image/svg+xml,${JOJO_PREVIEW_SVG}"), linear-gradient(135deg, rgba(192,132,252,0.34) 0%, rgba(30,12,44,0.94) 55%, rgba(250,204,21,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(192, 132, 252, 0.42), inset 0 1px 1px rgba(254, 240, 138, 0.5)',
+      borderColor: 'rgba(250, 204, 21, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'hunter-nen') {
+    return {
+      backgroundColor: '#0a1e1a',
+      backgroundImage: `url("data:image/svg+xml,${HUNTER_PREVIEW_SVG}"), linear-gradient(135deg, rgba(16,185,129,0.34) 0%, rgba(10,30,26,0.94) 55%, rgba(96,165,250,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(16, 185, 129, 0.38), inset 0 1px 1px rgba(147, 197, 253, 0.46)',
+      borderColor: 'rgba(16, 185, 129, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'deathnote-shinigami') {
+    return {
+      backgroundColor: '#100e12',
+      backgroundImage: `url("data:image/svg+xml,${DEATHNOTE_PREVIEW_SVG}"), linear-gradient(145deg, rgba(220,38,38,0.28) 0%, rgba(16,14,18,0.96) 60%, rgba(148,163,184,0.22) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(220, 38, 38, 0.36), inset 0 1px 1px rgba(226, 232, 240, 0.4)',
+      borderColor: 'rgba(220, 38, 38, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'fma-alchemist') {
+    return {
+      backgroundColor: '#1c0c0c',
+      backgroundImage: `url("data:image/svg+xml,${FMA_PREVIEW_SVG}"), linear-gradient(135deg, rgba(239,68,68,0.32) 0%, rgba(28,12,12,0.95) 56%, rgba(251,191,36,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(251, 191, 36, 0.38), inset 0 1px 1px rgba(254, 240, 138, 0.46)',
+      borderColor: 'rgba(251, 191, 36, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'mob-psycho100') {
+    return {
+      backgroundColor: '#120c26',
+      backgroundImage: `url("data:image/svg+xml,${MOB_PREVIEW_SVG}"), linear-gradient(135deg, rgba(232,121,249,0.34) 0%, rgba(18,12,38,0.94) 55%, rgba(34,211,238,0.32) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(232, 121, 249, 0.42), inset 0 1px 1px rgba(103, 232, 249, 0.5)',
+      borderColor: 'rgba(34, 211, 238, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'cowboy-bebop') {
+    return {
+      backgroundColor: '#1c0e0e',
+      backgroundImage: `url("data:image/svg+xml,${BEBOP_PREVIEW_SVG}"), linear-gradient(135deg, rgba(249,115,22,0.3) 0%, rgba(28,14,14,0.95) 56%, rgba(239,68,68,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(249, 115, 22, 0.36), inset 0 1px 1px rgba(253, 186, 116, 0.45)',
+      borderColor: 'rgba(249, 115, 22, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'mario-mushroom') {
+    return {
+      backgroundColor: '#1a0e22',
+      backgroundImage: `url("data:image/svg+xml,${MARIO_PREVIEW_SVG}"), linear-gradient(135deg, rgba(239,68,68,0.34) 0%, rgba(26,14,34,0.94) 55%, rgba(250,204,21,0.32) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(250, 204, 21, 0.38), inset 0 1px 1px rgba(254, 240, 138, 0.5)',
+      borderColor: 'rgba(250, 204, 21, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'sonic-greenhill') {
+    return {
+      backgroundColor: '#0a1838',
+      backgroundImage: `url("data:image/svg+xml,${SONIC_PREVIEW_SVG}"), linear-gradient(135deg, rgba(59,130,246,0.36) 0%, rgba(10,24,56,0.94) 56%, rgba(250,204,21,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(59, 130, 246, 0.44), inset 0 1px 1px rgba(254, 240, 138, 0.5)',
+      borderColor: 'rgba(250, 204, 21, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'pokemon-pokeball') {
+    return {
+      backgroundColor: '#1c0e14',
+      backgroundImage: `url("data:image/svg+xml,${POKEMON_PREVIEW_SVG}"), linear-gradient(135deg, rgba(239,68,68,0.34) 0%, rgba(28,14,20,0.94) 56%, rgba(250,204,21,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(239, 68, 68, 0.38), inset 0 1px 1px rgba(254, 240, 138, 0.48)',
+      borderColor: 'rgba(250, 204, 21, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'undertale-soul') {
+    return {
+      backgroundColor: '#08080c',
+      backgroundImage: `url("data:image/svg+xml,${UNDERTALE_PREVIEW_SVG}"), linear-gradient(155deg, rgba(239,68,68,0.26) 0%, rgba(8,8,12,0.98) 60%, rgba(255,255,255,0.16) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(239, 68, 68, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.68)',
+      borderColor: 'rgba(248, 250, 252, 0.85)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'fnaf-fazbear') {
+    return {
+      backgroundColor: '#100c1a',
+      backgroundImage: `url("data:image/svg+xml,${FNAF_PREVIEW_SVG}"), linear-gradient(135deg, rgba(168,85,247,0.32) 0%, rgba(16,12,26,0.96) 56%, rgba(34,211,238,0.24) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(168, 85, 247, 0.38), inset 0 1px 1px rgba(103, 232, 249, 0.42)',
+      borderColor: 'rgba(34, 211, 238, 0.68)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'stardew-valley') {
+    return {
+      backgroundColor: '#122016',
+      backgroundImage: `url("data:image/svg+xml,${STARDEW_PREVIEW_SVG}"), linear-gradient(135deg, rgba(34,197,94,0.3) 0%, rgba(18,32,22,0.94) 56%, rgba(245,158,11,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(34, 197, 94, 0.34), inset 0 1px 1px rgba(253, 230, 138, 0.46)',
+      borderColor: 'rgba(245, 158, 11, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'halo-spartan') {
+    return {
+      backgroundColor: '#121c14',
+      backgroundImage: `url("data:image/svg+xml,${HALO_PREVIEW_SVG}"), linear-gradient(135deg, rgba(132,204,22,0.3) 0%, rgba(18,28,20,0.95) 56%, rgba(56,189,248,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(56, 189, 248, 0.34), inset 0 1px 1px rgba(217, 249, 157, 0.45)',
+      borderColor: 'rgba(56, 189, 248, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'doom-slayer') {
+    return {
+      backgroundColor: '#1e0a08',
+      backgroundImage: `url("data:image/svg+xml,${DOOM_PREVIEW_SVG}"), linear-gradient(135deg, rgba(249,115,22,0.34) 0%, rgba(30,10,8,0.96) 56%, rgba(220,38,38,0.36) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(249, 115, 22, 0.44), inset 0 1px 1px rgba(254, 215, 170, 0.48)',
+      borderColor: 'rgba(249, 115, 22, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'portal-aperture') {
+    return {
+      backgroundColor: '#121822',
+      backgroundImage: `url("data:image/svg+xml,${PORTAL_PREVIEW_SVG}"), linear-gradient(135deg, rgba(14,165,233,0.32) 0%, rgba(18,24,34,0.94) 55%, rgba(249,115,22,0.32) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(14, 165, 233, 0.4), inset 0 1px 1px rgba(253, 186, 116, 0.48)',
+      borderColor: 'rgba(14, 165, 233, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
   if (mode === 'matte') {
     return {
       backgroundColor: tokens ? tokens.bg : 'rgba(28, 28, 32, 0.78)',
@@ -1376,6 +2326,67 @@ export function getGlassModePreviewStyle(
       'inset 0 1.5px 1px rgba(255,255,255,0.55), inset 0 -1px 1px rgba(255,255,255,0.22)',
     borderColor: tokens ? tokens.border : 'rgba(255,255,255,0.32)',
     backdropFilter: blurFilters.main,
+  };
+}
+
+export interface HomeBackdropOrbs {
+  topLeft: string;
+  midRight: string;
+  bottomLeft: string;
+}
+
+const HOME_BACKDROP_ORB_OVERRIDES: Partial<Record<UiGlassMode, HomeBackdropOrbs>> = {
+  gold: {
+    topLeft: 'radial-gradient(circle, rgba(253,224,71,0.28) 0%, rgba(202,138,4,0.1) 46%, transparent 72%)',
+    midRight: 'radial-gradient(circle, rgba(250,204,21,0.24) 0%, rgba(161,98,7,0.08) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(234,179,8,0.22) 0%, transparent 70%)',
+  },
+  silver: {
+    topLeft: 'radial-gradient(circle, rgba(241,245,249,0.26) 0%, rgba(148,163,184,0.08) 46%, transparent 72%)',
+    midRight: 'radial-gradient(circle, rgba(226,232,240,0.24) 0%, rgba(100,116,139,0.07) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(203,213,225,0.2) 0%, transparent 70%)',
+  },
+  diamond: {
+    topLeft: 'radial-gradient(circle, rgba(255,255,255,0.85) 0%, rgba(186,230,253,0.32) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(224,242,254,0.62) 0%, rgba(255,255,255,0.22) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(255,255,255,0.65) 0%, transparent 70%)',
+  },
+  nocturnal: {
+    topLeft: 'radial-gradient(circle, rgba(147,197,253,0.24) 0%, rgba(96,165,250,0.08) 46%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(186,230,253,0.22) 0%, rgba(59,130,246,0.06) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(125,211,252,0.2) 0%, transparent 70%)',
+  },
+  christmas: {
+    topLeft: 'radial-gradient(circle, rgba(220,38,38,0.32) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(255,255,255,0.26) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(22,163,74,0.28) 0%, transparent 70%)',
+  },
+  newyear2027: {
+    topLeft: 'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(244,114,182,0.1) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, rgba(167,139,250,0.1) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(244,114,182,0.22) 0%, transparent 70%)',
+  },
+};
+
+export function getHomeBackdropOrbs(mode: UiGlassMode): HomeBackdropOrbs {
+  const override = HOME_BACKDROP_ORB_OVERRIDES[mode];
+  if (override) return override;
+
+  const creatorMeta = getCreatorThemeMeta(mode);
+  if (creatorMeta) {
+    const { r: r1, g: g1, b: b1 } = hexToRgb(creatorMeta.accentHex);
+    const { r: r2, g: g2, b: b2 } = hexToRgb(creatorMeta.secondaryHex);
+    return {
+      topLeft: `radial-gradient(circle, rgba(${r1},${g1},${b1},0.3) 0%, rgba(${r2},${g2},${b2},0.14) 48%, transparent 74%)`,
+      midRight: `radial-gradient(circle, rgba(${r2},${g2},${b2},0.28) 0%, transparent 70%)`,
+      bottomLeft: `radial-gradient(circle, rgba(${r1},${g1},${b1},0.24) 0%, transparent 70%)`,
+    };
+  }
+
+  return {
+    topLeft: 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
+    midRight: 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
   };
 }
 

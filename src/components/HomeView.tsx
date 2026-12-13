@@ -53,6 +53,7 @@ import {
   UI_GLASS_COLOR_PRESETS,
   UI_GLASS_MODES,
   getGlassModePreviewStyle,
+  getHomeBackdropOrbs,
   isFlatUiGlassMode,
   isUnlockableThemeId,
   UnlockableThemeId,
@@ -481,151 +482,43 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <CustomThemeBackgroundLayer glassMode={glassMode} />
 
       {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat & custom-image modes) */}
-      {glassMode !== 'flat' && glassMode !== 'custom-image' && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 pointer-events-none overflow-hidden z-0"
-        >
+      {glassMode !== 'flat' && glassMode !== 'custom-image' && (() => {
+        const orbs = getHomeBackdropOrbs(glassMode);
+        return (
           <div
-            className="w-[520px] h-[520px] rounded-full opacity-40"
-            style={{
-              position: 'absolute',
-              top: '-140px',
-              left: '-110px',
-              background:
-                glassMode === 'gold'
-                  ? 'radial-gradient(circle, rgba(253,224,71,0.28) 0%, rgba(202,138,4,0.1) 46%, transparent 72%)'
-                  : glassMode === 'silver'
-                    ? 'radial-gradient(circle, rgba(241,245,249,0.26) 0%, rgba(148,163,184,0.08) 46%, transparent 72%)'
-                    : glassMode === 'diamond'
-                      ? 'radial-gradient(circle, rgba(255,255,255,0.85) 0%, rgba(186,230,253,0.32) 48%, transparent 74%)'
-                      : glassMode === 'nocturnal'
-                        ? 'radial-gradient(circle, rgba(147,197,253,0.24) 0%, rgba(96,165,250,0.08) 46%, transparent 74%)'
-                        : glassMode === 'christmas'
-                          ? 'radial-gradient(circle, rgba(220,38,38,0.32) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)'
-                          : glassMode === 'newyear2027'
-                            ? 'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(244,114,182,0.1) 48%, transparent 74%)'
-                            : glassMode === 'zelda-hyrule'
-                              ? 'radial-gradient(circle, rgba(16,185,129,0.28) 0%, rgba(234,179,8,0.12) 48%, transparent 74%)'
-                              : glassMode === 'cyberpunk-edgerunners'
-                                ? 'radial-gradient(circle, rgba(250,204,21,0.24) 0%, rgba(6,182,212,0.14) 48%, transparent 74%)'
-                                : glassMode === 'jjk-infinity'
-                                  ? 'radial-gradient(circle, rgba(168,85,247,0.3) 0%, rgba(56,189,248,0.12) 48%, transparent 74%)'
-                                  : glassMode === 'stranger-upside'
-                                    ? 'radial-gradient(circle, rgba(239,68,68,0.3) 0%, rgba(153,27,27,0.14) 48%, transparent 74%)'
-                                    : glassMode === 'solo-monarch'
-                                      ? 'radial-gradient(circle, rgba(139,92,246,0.3) 0%, rgba(96,165,250,0.12) 48%, transparent 74%)'
-                                      : glassMode === 'onepiece-sun'
-                                        ? 'radial-gradient(circle, rgba(249,115,22,0.28) 0%, rgba(251,191,36,0.12) 48%, transparent 74%)'
-                                        : glassMode === 'elden-erdtree'
-                                          ? 'radial-gradient(circle, rgba(245,158,11,0.28) 0%, rgba(253,224,71,0.1) 48%, transparent 74%)'
-                                          : glassMode === 'arcane-hextech'
-                                            ? 'radial-gradient(circle, rgba(45,212,191,0.28) 0%, rgba(236,72,153,0.12) 48%, transparent 74%)'
-                                            : glassMode === 'kimetsu-sun'
-                                              ? 'radial-gradient(circle, rgba(20,184,166,0.28) 0%, rgba(244,63,94,0.12) 48%, transparent 74%)'
-                                              : glassMode === 'persona-phantom'
-                                                ? 'radial-gradient(circle, rgba(220,38,38,0.34) 0%, rgba(248,250,252,0.08) 48%, transparent 74%)'
-                                                : glassMode === 'dragonball-saiyan'
-                                                  ? 'radial-gradient(circle, rgba(56,189,248,0.32) 0%, rgba(250,204,21,0.14) 48%, transparent 74%)'
-                                                  : glassMode === 'hollow-hallownest'
-                                                    ? 'radial-gradient(circle, rgba(186,230,253,0.26) 0%, rgba(148,163,184,0.1) 48%, transparent 74%)'
-                                                    : glassMode === 'minecraft-nether'
-                                                      ? 'radial-gradient(circle, rgba(217,70,239,0.32) 0%, rgba(251,146,60,0.12) 48%, transparent 74%)'
-                                                      : glassMode === 'aot-scouts'
-                                                        ? 'radial-gradient(circle, rgba(34,197,94,0.28) 0%, rgba(212,163,115,0.12) 48%, transparent 74%)'
-                                                        : glassMode === 'spiderverse-glitch'
-                                                          ? 'radial-gradient(circle, rgba(244,63,94,0.3) 0%, rgba(34,211,238,0.14) 48%, transparent 74%)'
-                                                          : glassMode === 'naruto-sage'
-                                                            ? 'radial-gradient(circle, rgba(249,115,22,0.32) 0%, rgba(220,38,38,0.12) 48%, transparent 74%)'
-                                                            : glassMode === 'witcher-wolf'
-                                                              ? 'radial-gradient(circle, rgba(245,158,11,0.26) 0%, rgba(148,163,184,0.1) 48%, transparent 74%)'
-                                                              : glassMode === 'godofwar-ragnarok'
-                                                                ? 'radial-gradient(circle, rgba(56,189,248,0.3) 0%, rgba(249,115,22,0.14) 48%, transparent 74%)'
-                                                                : glassMode === 'gotham-knight'
-                                                                  ? 'radial-gradient(circle, rgba(234,179,8,0.22) 0%, rgba(100,116,139,0.12) 48%, transparent 74%)'
-                                                                  : glassMode === 'chainsaw-devil'
-                                                                    ? 'radial-gradient(circle, rgba(251,146,60,0.32) 0%, rgba(220,38,38,0.16) 48%, transparent 74%)'
-                                                                    : 'radial-gradient(circle, rgba(220,220,230,0.22) 0%, rgba(120,120,130,0.06) 45%, transparent 72%)',
-            }}
-          />
-          <div
-            className="w-[460px] h-[460px] rounded-full opacity-35"
-            style={{
-              position: 'absolute',
-              top: '28%',
-              right: '-120px',
-              background:
-                glassMode === 'gold'
-                  ? 'radial-gradient(circle, rgba(250,204,21,0.24) 0%, rgba(161,98,7,0.08) 48%, transparent 74%)'
-                  : glassMode === 'silver'
-                    ? 'radial-gradient(circle, rgba(226,232,240,0.24) 0%, rgba(100,116,139,0.07) 48%, transparent 74%)'
-                    : glassMode === 'diamond'
-                      ? 'radial-gradient(circle, rgba(224,242,254,0.62) 0%, rgba(255,255,255,0.22) 48%, transparent 74%)'
-                      : glassMode === 'nocturnal'
-                        ? 'radial-gradient(circle, rgba(186,230,253,0.22) 0%, rgba(59,130,246,0.06) 48%, transparent 74%)'
-                        : glassMode === 'christmas'
-                          ? 'radial-gradient(circle, rgba(255,255,255,0.26) 0%, rgba(22,163,74,0.14) 48%, transparent 74%)'
-                          : glassMode === 'newyear2027'
-                            ? 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, rgba(167,139,250,0.1) 48%, transparent 74%)'
-                            : glassMode === 'cyberpunk-edgerunners'
-                              ? 'radial-gradient(circle, rgba(6,182,212,0.26) 0%, transparent 70%)'
-                              : glassMode === 'jjk-infinity'
-                                ? 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, transparent 70%)'
-                                : glassMode === 'arcane-hextech'
-                                  ? 'radial-gradient(circle, rgba(236,72,153,0.24) 0%, transparent 70%)'
-                                  : glassMode === 'kimetsu-sun'
-                                    ? 'radial-gradient(circle, rgba(244,63,94,0.26) 0%, transparent 70%)'
-                                    : glassMode === 'onepiece-sun'
-                                      ? 'radial-gradient(circle, rgba(14,165,233,0.26) 0%, transparent 70%)'
-                                      : glassMode === 'dragonball-saiyan'
-                                        ? 'radial-gradient(circle, rgba(250,204,21,0.26) 0%, transparent 70%)'
-                                        : glassMode === 'minecraft-nether'
-                                          ? 'radial-gradient(circle, rgba(251,146,60,0.24) 0%, transparent 70%)'
-                                          : glassMode === 'spiderverse-glitch'
-                                            ? 'radial-gradient(circle, rgba(34,211,238,0.28) 0%, transparent 70%)'
-                                            : glassMode === 'godofwar-ragnarok'
-                                              ? 'radial-gradient(circle, rgba(249,115,22,0.26) 0%, transparent 70%)'
-                                              : glassMode === 'chainsaw-devil'
-                                                ? 'radial-gradient(circle, rgba(220,38,38,0.28) 0%, transparent 70%)'
-                                                : 'radial-gradient(circle, rgba(210,210,220,0.2) 0%, rgba(90,90,100,0.05) 48%, transparent 74%)',
-            }}
-          />
-          <div
-            className="w-[420px] h-[420px] rounded-full opacity-30"
-            style={{
-              position: 'absolute',
-              bottom: '-120px',
-              left: '26%',
-              background:
-                glassMode === 'gold'
-                  ? 'radial-gradient(circle, rgba(234,179,8,0.22) 0%, transparent 70%)'
-                  : glassMode === 'silver'
-                    ? 'radial-gradient(circle, rgba(203,213,225,0.2) 0%, transparent 70%)'
-                    : glassMode === 'diamond'
-                      ? 'radial-gradient(circle, rgba(255,255,255,0.65) 0%, transparent 70%)'
-                      : glassMode === 'nocturnal'
-                        ? 'radial-gradient(circle, rgba(125,211,252,0.2) 0%, transparent 70%)'
-                        : glassMode === 'christmas'
-                          ? 'radial-gradient(circle, rgba(22,163,74,0.28) 0%, transparent 70%)'
-                          : glassMode === 'newyear2027'
-                            ? 'radial-gradient(circle, rgba(244,114,182,0.22) 0%, transparent 70%)'
-                            : glassMode === 'zelda-hyrule'
-                              ? 'radial-gradient(circle, rgba(234,179,8,0.24) 0%, transparent 70%)'
-                              : glassMode === 'solo-monarch'
-                                ? 'radial-gradient(circle, rgba(96,165,250,0.24) 0%, transparent 70%)'
-                                : glassMode === 'stranger-upside'
-                                  ? 'radial-gradient(circle, rgba(220,38,38,0.24) 0%, transparent 70%)'
-                                  : glassMode === 'naruto-sage'
-                                    ? 'radial-gradient(circle, rgba(249,115,22,0.24) 0%, transparent 70%)'
-                                    : glassMode === 'hollow-hallownest'
-                                      ? 'radial-gradient(circle, rgba(186,230,253,0.22) 0%, transparent 70%)'
-                                      : glassMode === 'aot-scouts'
-                                        ? 'radial-gradient(circle, rgba(212,163,115,0.22) 0%, transparent 70%)'
-                                        : 'radial-gradient(circle, rgba(200,200,210,0.18) 0%, transparent 70%)',
-            }}
-          />
-        </div>
-      )}
+            aria-hidden="true"
+            className="fixed inset-0 pointer-events-none overflow-hidden z-0"
+          >
+            <div
+              className="w-[520px] h-[520px] rounded-full opacity-40"
+              style={{
+                position: 'absolute',
+                top: '-140px',
+                left: '-110px',
+                background: orbs.topLeft,
+              }}
+            />
+            <div
+              className="w-[460px] h-[460px] rounded-full opacity-35"
+              style={{
+                position: 'absolute',
+                top: '28%',
+                right: '-120px',
+                background: orbs.midRight,
+              }}
+            />
+            <div
+              className="w-[420px] h-[420px] rounded-full opacity-30"
+              style={{
+                position: 'absolute',
+                bottom: '-120px',
+                left: '26%',
+                background: orbs.bottomLeft,
+              }}
+            />
+          </div>
+        );
+      })()}
 
       {/* Clean Single-Row Top Bar */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-6 md:px-10 py-2.5 sm:py-3 border-b border-white/15 frosted-matte safe-pt">
@@ -2064,10 +1957,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         style={previewStyle}
                       >
                         <span
-                          className={`text-[10px] font-bold ${
+                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
                             g.id === 'diamond'
-                              ? 'text-slate-900'
-                              : 'text-white/95 drop-shadow'
+                              ? 'text-slate-900 bg-white/55'
+                              : 'text-white bg-black/55 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]'
                           }`}
                         >
                           {g.shortLabel}

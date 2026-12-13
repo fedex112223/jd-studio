@@ -61,7 +61,32 @@ service cloud.firestore {
         'witcher-wolf',
         'godofwar-ragnarok',
         'gotham-knight',
-        'chainsaw-devil'
+        'chainsaw-devil',
+        'simpsons-springfield',
+        'spongebob-bikinibottom',
+        'adventuretime-ooo',
+        'gravityfalls-mystery',
+        'rickmorty-portal',
+        'ben10-omnitrix',
+        'avatar-elements',
+        'evangelion-eva01',
+        'bleach-bankai',
+        'myhero-plusultra',
+        'jojo-bizarre',
+        'hunter-nen',
+        'deathnote-shinigami',
+        'fma-alchemist',
+        'mob-psycho100',
+        'cowboy-bebop',
+        'mario-mushroom',
+        'sonic-greenhill',
+        'pokemon-pokeball',
+        'undertale-soul',
+        'fnaf-fazbear',
+        'stardew-valley',
+        'halo-spartan',
+        'doom-slayer',
+        'portal-aperture'
       ];
     }
 

@@ -1819,8 +1819,10 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                           style={previewStyle}
                         >
                           <span
-                            className={`text-[10px] font-bold tracking-wide ${
-                              g.id === 'diamond' ? 'text-slate-900' : 'text-white/95 drop-shadow'
+                            className={`text-[10px] font-bold tracking-wide px-1.5 py-0.5 rounded-md ${
+                              g.id === 'diamond'
+                                ? 'text-slate-900 bg-white/55'
+                                : 'text-white bg-black/55 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]'
                             }`}
                           >
                             {g.shortLabel}

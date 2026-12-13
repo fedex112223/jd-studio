@@ -178,7 +178,7 @@ export async function createCreatorThemeToken(
     throw new Error('El código del token debe tener entre 3 y 40 caracteres (A-Z, 0-9, _ o -).');
   }
   if (!isUnlockableThemeId(input.themeId)) {
-    throw new Error('Selecciona uno de los 10 temas válidos.');
+    throw new Error('Selecciona uno de los temas desbloqueables válidos.');
   }
 
   const codeRef = doc(db, 'claimable_codes', code);
@@ -414,7 +414,7 @@ export async function syncUserUnlockedThemesFromCloud(user: User): Promise<Unloc
   }
   try {
     const snap = await getDocs(
-      query(collection(db, 'users', user.uid, 'unlocked_themes'), limit(50))
+      query(collection(db, 'users', user.uid, 'unlocked_themes'), limit(100))
     );
     const cloudIds: UnlockableThemeId[] = [];
     snap.forEach((docSnap) => {
