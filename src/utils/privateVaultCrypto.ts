@@ -11,6 +11,8 @@ import {
 
 const PBKDF2_ITERATIONS = 150000;
 const LOCAL_PRIVATE_VAULTS_KEY = 'jdstudio_private_vaults_v1';
+const DEVICE_OWNER_SECRET_KEY = 'jdstudio_device_owner_secret_v1';
+const OWNED_VAULT_IDS_KEY = 'jdstudio_owned_vault_ids_v1';
 
 function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -75,6 +77,23 @@ async function deriveAesGcmKey(
   );
 }
 
+async function importRawAesGcmKey(
+  rawKeyBytes: Uint8Array,
+  usage: ('encrypt' | 'decrypt')[]
+): Promise<CryptoKey> {
+  return window.crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(rawKeyBytes),
+    { name: 'AES-GCM', length: 256 },
+    false,
+    usage
+  );
+}
+
+export function generateDekBase64(): string {
+  return toBase64(randomBytes(32));
+}
+
 /**
  * Derives an authentication proof from the creator password and public authSalt.
  * This proof is sent to the server for password verification without exposing
@@ -106,68 +125,271 @@ export async function sha256Base64(value: string): Promise<string> {
   return toBase64(new Uint8Array(digest));
 }
 
-/**
- * Encrypts the complete JD studio project (2D animation frames, layers, brushes,
- * audio, nodes, or drawing artwork) using AES-GCM-256 derived from the password.
- */
-export async function encryptProjectWithPassword(
-  project: Project,
+export function getOrCreateDeviceOwnerSecret(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const existing = window.localStorage.getItem(DEVICE_OWNER_SECRET_KEY);
+    if (existing && existing.length >= 16) return existing;
+    const generated = toBase64(randomBytes(24));
+    window.localStorage.setItem(DEVICE_OWNER_SECRET_KEY, generated);
+    return generated;
+  } catch {
+    return '';
+  }
+}
+
+export async function getDeviceOwnerHash(): Promise<string> {
+  const secret = getOrCreateDeviceOwnerSecret();
+  if (!secret) return '';
+  return sha256Base64(`owner-device:${secret}`);
+}
+
+export function loadOwnedVaultIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(OWNED_VAULT_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string');
+  } catch {
+    return [];
+  }
+}
+
+export function rememberOwnedVaultId(vaultId: string): void {
+  if (typeof window === 'undefined' || !vaultId) return;
+  try {
+    const current = loadOwnedVaultIds();
+    if (!current.includes(vaultId)) {
+      window.localStorage.setItem(
+        OWNED_VAULT_IDS_KEY,
+        JSON.stringify([vaultId, ...current].slice(0, 200))
+      );
+    }
+  } catch {
+    // ignore storage quota failures
+  }
+}
+
+export function forgetOwnedVaultId(vaultId: string): void {
+  if (typeof window === 'undefined' || !vaultId) return;
+  try {
+    const current = loadOwnedVaultIds();
+    window.localStorage.setItem(
+      OWNED_VAULT_IDS_KEY,
+      JSON.stringify(current.filter((id) => id !== vaultId))
+    );
+  } catch {
+    // ignore
+  }
+}
+
+export function isLocallyOwnedVaultId(vaultId: string): boolean {
+  if (!vaultId) return false;
+  if (loadOwnedVaultIds().includes(vaultId)) return true;
+  const localRec = loadLocalPrivateVaults().find((r) => r.id === vaultId);
+  return Boolean(localRec?.createdByMe);
+}
+
+export async function wrapDekWithPassword(
+  dekBase64: string,
   password: string,
   existingAuthSalt?: string
 ): Promise<{
-  cryptoPayload: PrivateVaultCryptoPayload;
+  wrappedDek: string;
+  saltBase64: string;
   authSalt: string;
   authProof: string;
   localAuthHash: string;
+  iterations: number;
 }> {
   if (!window.crypto?.subtle) {
     throw new Error('Tu navegador no soporta cifrado Web Crypto AES-GCM seguro.');
   }
 
-  const encSalt = randomBytes(16);
-  const iv = randomBytes(12);
+  const wrapSalt = randomBytes(16);
+  const wrapIv = randomBytes(12);
   const authSalt = existingAuthSalt || toBase64(randomBytes(16));
+  const kek = await deriveAesGcmKey(password, wrapSalt, PBKDF2_ITERATIONS, ['encrypt']);
+  const dekBytes = fromBase64(dekBase64);
 
-  const aesKey = await deriveAesGcmKey(password, encSalt, PBKDF2_ITERATIONS, ['encrypt']);
-  const encoder = new TextEncoder();
-  const plaintext = encoder.encode(JSON.stringify(project));
+  const wrappedBuf = await window.crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: toArrayBuffer(wrapIv) },
+    kek,
+    toArrayBuffer(dekBytes)
+  );
 
+  const wrappedDek = `v2:${toBase64(wrapIv)}:${toBase64(new Uint8Array(wrappedBuf))}`;
+  const authProof = await deriveAuthProof(password, authSalt, PBKDF2_ITERATIONS);
+  const localAuthHash = await sha256Base64(`local-verify:${authSalt}:${authProof}`);
+
+  return {
+    wrappedDek,
+    saltBase64: toBase64(wrapSalt),
+    authSalt,
+    authProof,
+    localAuthHash,
+    iterations: PBKDF2_ITERATIONS,
+  };
+}
+
+export async function unwrapDekWithPassword(
+  wrappedDek: string,
+  password: string,
+  saltBase64: string,
+  iterations: number = PBKDF2_ITERATIONS
+): Promise<string> {
+  if (!window.crypto?.subtle) {
+    throw new Error('Tu navegador no soporta descifrado Web Crypto AES-GCM.');
+  }
+  const parts = wrappedDek.split(':');
+  if (parts.length !== 3 || parts[0] !== 'v2') {
+    throw new Error('Formato de clave cifrada inválido.');
+  }
+  const wrapIv = fromBase64(parts[1]);
+  const wrappedBytes = fromBase64(parts[2]);
+  const salt = fromBase64(saltBase64);
+  const safeIterations = Math.max(10000, Number(iterations) || PBKDF2_ITERATIONS);
+
+  const kek = await deriveAesGcmKey(password, salt, safeIterations, ['decrypt']);
+  try {
+    const rawDekBuf = await window.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: toArrayBuffer(wrapIv) },
+      kek,
+      toArrayBuffer(wrappedBytes)
+    );
+    return toBase64(new Uint8Array(rawDekBuf));
+  } catch {
+    throw new Error('Contraseña incorrecta. No se pudo descifrar el proyecto remoto cifrado.');
+  }
+}
+
+export async function encryptProjectWithDek(
+  project: Project,
+  dekBase64: string
+): Promise<{
+  ivBase64: string;
+  ciphertextBase64: string;
+}> {
+  if (!window.crypto?.subtle) {
+    throw new Error('Tu navegador no soporta cifrado Web Crypto AES-GCM seguro.');
+  }
+  const iv = randomBytes(12);
+  const dekBytes = fromBase64(dekBase64);
+  const aesKey = await importRawAesGcmKey(dekBytes, ['encrypt']);
+  const plaintext = new TextEncoder().encode(JSON.stringify(project));
   const encryptedBuf = await window.crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: toArrayBuffer(iv) },
     aesKey,
     plaintext
   );
+  return {
+    ivBase64: toBase64(iv),
+    ciphertextBase64: toBase64(new Uint8Array(encryptedBuf)),
+  };
+}
 
-  const authProof = await deriveAuthProof(password, authSalt, PBKDF2_ITERATIONS);
-  const localAuthHash = await sha256Base64(`local-verify:${authSalt}:${authProof}`);
+export async function decryptProjectWithDek(
+  ciphertextBase64: string,
+  ivBase64: string,
+  dekBase64: string
+): Promise<Project> {
+  if (!window.crypto?.subtle) {
+    throw new Error('Tu navegador no soporta descifrado Web Crypto AES-GCM.');
+  }
+  const iv = fromBase64(ivBase64);
+  const ciphertext = fromBase64(ciphertextBase64);
+  const dekBytes = fromBase64(dekBase64);
+  const aesKey = await importRawAesGcmKey(dekBytes, ['decrypt']);
+
+  try {
+    const decryptedBuf = await window.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+      aesKey,
+      toArrayBuffer(ciphertext)
+    );
+    const jsonText = new TextDecoder().decode(decryptedBuf);
+    const parsed = JSON.parse(jsonText) as Project;
+    if (!parsed || typeof parsed.width !== 'number' || !Array.isArray(parsed.frames)) {
+      throw new Error('Estructura de proyecto descifrado inválida.');
+    }
+    return parsed;
+  } catch {
+    throw new Error('No se pudo descifrar el contenido del proyecto con la clave de acceso.');
+  }
+}
+
+/**
+ * Encrypts the complete JD studio project using v2 DEK envelope AES-GCM-256.
+ */
+export async function encryptProjectWithPassword(
+  project: Project,
+  password: string,
+  existingAuthSalt?: string,
+  existingDekBase64?: string
+): Promise<{
+  cryptoPayload: PrivateVaultCryptoPayload;
+  authSalt: string;
+  authProof: string;
+  localAuthHash: string;
+  dekBase64: string;
+}> {
+  if (!window.crypto?.subtle) {
+    throw new Error('Tu navegador no soporta cifrado Web Crypto AES-GCM seguro.');
+  }
+
+  const dekBase64 = existingDekBase64 || generateDekBase64();
+  const [{ ivBase64, ciphertextBase64 }, wrapInfo] = await Promise.all([
+    encryptProjectWithDek(project, dekBase64),
+    wrapDekWithPassword(dekBase64, password, existingAuthSalt),
+  ]);
 
   return {
     cryptoPayload: {
       algorithm: 'AES-GCM',
       kdf: 'PBKDF2-SHA256',
-      iterations: PBKDF2_ITERATIONS,
-      saltBase64: toBase64(encSalt),
-      ivBase64: toBase64(iv),
-      ciphertextBase64: toBase64(new Uint8Array(encryptedBuf)),
+      iterations: wrapInfo.iterations,
+      saltBase64: wrapInfo.saltBase64,
+      ivBase64,
+      ciphertextBase64,
+      wrappedDek: wrapInfo.wrappedDek,
+      keyVersion: 2,
     },
-    authSalt,
-    authProof,
-    localAuthHash,
+    authSalt: wrapInfo.authSalt,
+    authProof: wrapInfo.authProof,
+    localAuthHash: wrapInfo.localAuthHash,
+    dekBase64,
   };
 }
 
 /**
- * Decrypts a private project folder payload using the creator's password.
- * Throws if password is incorrect (AES-GCM authentication tag fails).
+ * Decrypts a private project folder payload (supporting both v2 DEK envelope and legacy v1).
  */
-export async function decryptProjectWithPassword(
+export async function decryptProjectAndDekWithPassword(
   cryptoPayload: PrivateVaultCryptoPayload,
   password: string
-): Promise<Project> {
+): Promise<{ project: Project; dekBase64?: string }> {
   if (!window.crypto?.subtle) {
     throw new Error('Tu navegador no soporta descifrado Web Crypto AES-GCM.');
   }
 
+  if (cryptoPayload.wrappedDek && cryptoPayload.wrappedDek.startsWith('v2:')) {
+    const dekBase64 = await unwrapDekWithPassword(
+      cryptoPayload.wrappedDek,
+      password,
+      cryptoPayload.saltBase64,
+      cryptoPayload.iterations || PBKDF2_ITERATIONS
+    );
+    const project = await decryptProjectWithDek(
+      cryptoPayload.ciphertextBase64,
+      cryptoPayload.ivBase64,
+      dekBase64
+    );
+    return { project, dekBase64 };
+  }
+
+  // Legacy v1 direct PBKDF2 decryption
   const salt = fromBase64(cryptoPayload.saltBase64);
   const iv = fromBase64(cryptoPayload.ivBase64);
   const ciphertext = fromBase64(cryptoPayload.ciphertextBase64);
@@ -187,10 +409,18 @@ export async function decryptProjectWithPassword(
     if (!parsed || typeof parsed.width !== 'number' || !Array.isArray(parsed.frames)) {
       throw new Error('Estructura de proyecto descifrado inválida.');
     }
-    return parsed;
+    return { project: parsed };
   } catch {
     throw new Error('Contraseña incorrecta. No se pudo descifrar el proyecto remoto cifrado.');
   }
+}
+
+export async function decryptProjectWithPassword(
+  cryptoPayload: PrivateVaultCryptoPayload,
+  password: string
+): Promise<Project> {
+  const { project } = await decryptProjectAndDekWithPassword(cryptoPayload, password);
+  return project;
 }
 
 export function loadLocalPrivateVaults(): PrivateProjectVaultRecord[] {
@@ -223,13 +453,22 @@ export function saveLocalPrivateVaults(records: PrivateProjectVaultRecord[]): vo
 export function upsertLocalPrivateVault(record: PrivateProjectVaultRecord): void {
   const existing = loadLocalPrivateVaults();
   const idx = existing.findIndex((r) => r.id === record.id);
+  const merged =
+    idx >= 0
+      ? {
+          ...existing[idx],
+          ...record,
+          dekBase64: record.dekBase64 || existing[idx].dekBase64,
+          createdByMe: record.createdByMe ?? existing[idx].createdByMe,
+        }
+      : record;
   if (idx >= 0) {
-    existing[idx] = record;
+    existing[idx] = merged;
   } else {
-    existing.unshift(record);
+    existing.unshift(merged);
   }
   saveLocalPrivateVaults(existing);
-  void savePrivateVaultToDevice(record);
+  void savePrivateVaultToDevice(merged);
 }
 
 export async function upsertLocalPrivateVaultAsync(
@@ -237,18 +476,28 @@ export async function upsertLocalPrivateVaultAsync(
 ): Promise<void> {
   const existing = loadLocalPrivateVaults();
   const idx = existing.findIndex((r) => r.id === record.id);
+  const merged =
+    idx >= 0
+      ? {
+          ...existing[idx],
+          ...record,
+          dekBase64: record.dekBase64 || existing[idx].dekBase64,
+          createdByMe: record.createdByMe ?? existing[idx].createdByMe,
+        }
+      : record;
   if (idx >= 0) {
-    existing[idx] = record;
+    existing[idx] = merged;
   } else {
-    existing.unshift(record);
+    existing.unshift(merged);
   }
   saveLocalPrivateVaults(existing);
-  await savePrivateVaultToDevice(record);
+  await savePrivateVaultToDevice(merged);
 }
 
 export function removeLocalPrivateVault(vaultId: string): void {
   const existing = loadLocalPrivateVaults();
   saveLocalPrivateVaults(existing.filter((r) => r.id !== vaultId));
+  forgetOwnedVaultId(vaultId);
   void deletePrivateVaultFromDevice(vaultId);
 }
 
@@ -275,6 +524,8 @@ export function toPublicVaultSummary(
     iterations: record.iterations,
     saltBase64: record.saltBase64,
     ivBase64: record.ivBase64,
+    wrappedDek: record.wrappedDek,
+    keyVersion: record.keyVersion,
     source: record.source,
   };
 }

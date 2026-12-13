@@ -21,11 +21,18 @@ import { HowToGuideSection } from './HowToGuideSection';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   CreatePrivateVaultModal,
+  EditPrivateVaultModal,
   UnlockPrivateVaultModal,
 } from './PrivateVaultModals';
 import { EditableNumericBadge } from './EditableNumericBadge';
 import { LegalInfoFullscreenModal } from './LegalInfoFullscreenModal';
-import { searchPrivateVaults, syncLocalVaultToCloud } from '../utils/privateVaultApi';
+import {
+  isVaultOwnedByCurrentUser,
+  LEGACY_VAULT_NEEDS_MIGRATION,
+  searchPrivateVaults,
+  syncLocalVaultToCloud,
+  unlockPrivateVaultPrivileged,
+} from '../utils/privateVaultApi';
 import {
   formatFirebaseAuthError,
   signInWithGoogle,
@@ -140,6 +147,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
   const [syncingVaultId, setSyncingVaultId] = useState<string | null>(null);
+  const [openingVaultId, setOpeningVaultId] = useState<string | null>(null);
+  const [editingVault, setEditingVault] = useState<PrivateProjectPublicSummary | null>(null);
   const [privateVaultBannerError, setPrivateVaultBannerError] = useState('');
   const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
   const [privateSearchQuery, setPrivateSearchQuery] = useState('');
@@ -150,6 +159,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [unlockModalState, setUnlockModalState] = useState<{
     vault: PrivateProjectPublicSummary;
     mode: 'open' | 'delete';
+    legacyMigrationHint?: boolean;
   } | null>(null);
 
   // Home project organization folders state
@@ -319,6 +329,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
       }
     } finally {
       setSyncingVaultId(null);
+    }
+  };
+
+  const handleCreatorOpenVault = async (vault: PrivateProjectPublicSummary) => {
+    setPrivateVaultBannerError('');
+    setOpeningVaultId(vault.id);
+    try {
+      const session = await unlockPrivateVaultPrivileged(vault);
+      onOpenPrivateSession(session);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg === LEGACY_VAULT_NEEDS_MIGRATION) {
+        setUnlockModalState({ vault, mode: 'open', legacyMigrationHint: true });
+      } else if (
+        msg.toLowerCase().includes('missing or insufficient permissions') ||
+        msg.toLowerCase().includes('permission-denied')
+      ) {
+        setPrivateVaultBannerError(
+          'Faltan permisos en Firestore para abrir proyectos remotos sin contraseña como creador. Publica las reglas actualizadas en Firebase Console → Reglas.'
+        );
+      } else {
+        setPrivateVaultBannerError(msg || 'No se pudo abrir el proyecto remoto.');
+      }
+    } finally {
+      setOpeningVaultId(null);
     }
   };
 
@@ -1182,7 +1217,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 Proyectos Remotos Cifrados
               </h2>
               <p className="text-xs text-neutral-400">
-                Busca cualquier proyecto remoto cifrado de la nube por su nombre público o dueño e ingresa su contraseña para abrirlo
+                {creatorMode
+                  ? 'Sesión de creador activa: puedes abrir proyectos remotos sin contraseña, cambiar nombres/claves y editar su contenido.'
+                  : 'Busca cualquier proyecto remoto cifrado de la nube por su nombre público o dueño e ingresa su contraseña para abrirlo'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1301,7 +1338,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {privateVaults.map((vault) => {
+                const isOwner = isVaultOwnedByCurrentUser(vault, firebaseUser);
+                const canEditMeta = creatorMode || isOwner;
                 const canDelete = !vault.ownerUid || vault.ownerUid === firebaseUser?.uid;
+                const isOpening = openingVaultId === vault.id;
                 const sourceLabel =
                   vault.source === 'cloud'
                     ? 'Nube compartida'
@@ -1323,8 +1363,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {/* Encrypted Vault Cover (never leaks secret artwork thumbnail) */}
                     <button
                       type="button"
-                      onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                      className="relative bg-neutral-950 h-36 w-full flex flex-col items-center justify-center gap-2 p-4 overflow-hidden group cursor-pointer"
+                      disabled={isOpening}
+                      onClick={() => {
+                        if (creatorMode) {
+                          void handleCreatorOpenVault(vault);
+                        } else {
+                          setUnlockModalState({ vault, mode: 'open' });
+                        }
+                      }}
+                      className="relative bg-neutral-950 h-36 w-full flex flex-col items-center justify-center gap-2 p-4 overflow-hidden group cursor-pointer disabled:opacity-70"
                     >
                       <span
                         className={`absolute top-3 left-3 px-2 py-0.5 rounded-md border text-[10px] font-semibold flex items-center gap-1 ${sourceBadgeClass}`}
@@ -1332,65 +1379,124 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         <Cloud className="w-3 h-3" />
                         {sourceLabel}
                       </span>
-                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center group-hover:scale-105 transition-transform">
-                        <Lock className="w-6 h-6" />
+                      <div
+                        className={`w-12 h-12 rounded-2xl border flex items-center justify-center group-hover:scale-105 transition-transform ${
+                          creatorMode
+                            ? 'bg-amber-500/15 border-amber-400/45 text-amber-300'
+                            : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                        }`}
+                      >
+                        {creatorMode ? (
+                          <Crown className="w-6 h-6" />
+                        ) : (
+                          <Lock className="w-6 h-6" />
+                        )}
                       </div>
                       <span className="text-[11px] font-semibold text-neutral-300 flex items-center gap-1.5">
-                        <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
-                        Contenido cifrado · Toca para acceder
+                        {creatorMode ? (
+                          <>
+                            <FolderOpen className="w-3.5 h-3.5 text-amber-300" />
+                            {isOpening ? 'Abriendo proyecto...' : 'Acceso de creador · Toca para abrir'}
+                          </>
+                        ) : (
+                          <>
+                            <KeyRound className="w-3.5 h-3.5 text-emerald-400" />
+                            Contenido cifrado · Toca para acceder
+                          </>
+                        )}
                       </span>
                       <span className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[10px] font-semibold text-neutral-300">
                         {vault.mode === 'drawing' ? 'Dibujo' : 'Animación 2D'}
                       </span>
                     </button>
 
-                    <div className="p-4 flex items-center justify-between gap-2 border-t border-neutral-800">
-                      <button
-                        type="button"
-                        onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                        className="text-left flex-1 min-w-0"
-                      >
-                        <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
-                          <span className="truncate">{vault.publicName}</span>
-                        </div>
-                        <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
-                          {vault.mode === 'drawing'
-                            ? `${vault.width}×${vault.height} · ${vault.layerCount} capas`
-                            : `${vault.width}×${vault.height} · ${vault.frameCount} fot. · ${vault.fps} FPS`}
-                        </div>
-                        {vault.ownerAlias && (
-                          <div className="text-[11px] text-emerald-300/80 mt-0.5 truncate">
-                            Dueño: {vault.ownerAlias}
+                    <div className="p-4 flex flex-col gap-3 border-t border-neutral-800">
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          disabled={isOpening}
+                          onClick={() => {
+                            if (creatorMode) {
+                              void handleCreatorOpenVault(vault);
+                            } else {
+                              setUnlockModalState({ vault, mode: 'open' });
+                            }
+                          }}
+                          className="text-left flex-1 min-w-0"
+                        >
+                          <div className="text-sm font-semibold text-white truncate flex items-center gap-1.5">
+                            <span className="truncate">{vault.publicName}</span>
                           </div>
-                        )}
-                      </button>
+                          <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
+                            {vault.mode === 'drawing'
+                              ? `${vault.width}×${vault.height} · ${vault.layerCount} capas`
+                              : `${vault.width}×${vault.height} · ${vault.frameCount} fot. · ${vault.fps} FPS`}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {vault.ownerAlias && (
+                              <span className="text-[11px] text-emerald-300/85 truncate max-w-[160px]">
+                                Dueño: {vault.ownerAlias}
+                              </span>
+                            )}
+                            {isOwner && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-[10px] font-semibold text-sky-300">
+                                Creado por ti
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
                         {vault.source !== 'cloud' && (
                           <button
                             type="button"
                             disabled={syncingVaultId === vault.id}
                             onClick={() => void handleSyncVaultToCloud(vault)}
-                            className="p-2 bg-sky-500/15 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive disabled:opacity-50"
+                            className="p-2 bg-sky-500/15 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 rounded-xl min-h-[38px] min-w-[38px] flex items-center justify-center studio-interactive disabled:opacity-50"
                             title="Subir a la nube compartida para que tus amigos puedan buscarlo"
                           >
                             <UploadCloud className={`w-4 h-4 ${syncingVaultId === vault.id ? 'animate-pulse' : ''}`} />
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setUnlockModalState({ vault, mode: 'open' })}
-                          className="px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-neutral-950 border border-emerald-500/40 rounded-xl min-h-[40px] text-xs font-bold flex items-center gap-1.5 studio-interactive"
-                          title="Abrir con contraseña"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>Acceder</span>
-                        </button>
+                        {canEditMeta && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingVault(vault)}
+                            className="px-2.5 py-2 bg-sky-500/15 hover:bg-sky-500/30 border border-sky-500/35 text-sky-200 rounded-xl min-h-[38px] text-[11px] font-semibold flex items-center gap-1.5 studio-interactive"
+                            title="Cambiar nombre público y contraseña"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Nombre y Clave</span>
+                          </button>
+                        )}
+                        {creatorMode ? (
+                          <button
+                            type="button"
+                            disabled={isOpening}
+                            onClick={() => void handleCreatorOpenVault(vault)}
+                            className="px-3.5 py-2 bg-amber-400 hover:bg-amber-300 text-neutral-950 rounded-xl min-h-[38px] text-xs font-bold flex items-center gap-1.5 studio-interactive disabled:opacity-60"
+                            title="Abrir proyecto sin contraseña (Modo Creador)"
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            <span>{isOpening ? 'Abriendo...' : 'Abrir'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setUnlockModalState({ vault, mode: 'open' })}
+                            className="px-3 py-2 bg-emerald-500/20 hover:bg-emerald-500 text-emerald-200 hover:text-neutral-950 border border-emerald-500/40 rounded-xl min-h-[38px] text-xs font-bold flex items-center gap-1.5 studio-interactive"
+                            title="Abrir con contraseña"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>Acceder</span>
+                          </button>
+                        )}
                         {canDelete && (
                           <button
                             type="button"
                             onClick={() => setUnlockModalState({ vault, mode: 'delete' })}
-                            className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
+                            className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[38px] min-w-[38px] flex items-center justify-center studio-interactive"
                             title="Eliminar proyecto remoto cifrado"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -2740,10 +2846,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <UnlockPrivateVaultModal
         vault={unlockModalState?.vault || null}
         mode={unlockModalState?.mode || 'open'}
+        legacyMigrationHint={Boolean(unlockModalState?.legacyMigrationHint)}
         onClose={() => setUnlockModalState(null)}
         onUnlocked={(session) => onOpenPrivateSession(session)}
         onDeleted={(vaultId) => {
           setPrivateVaults((prev) => prev.filter((v) => v.id !== vaultId));
+        }}
+      />
+
+      <EditPrivateVaultModal
+        vault={editingVault}
+        isCreatorMode={creatorMode}
+        onClose={() => setEditingVault(null)}
+        onUpdated={(updatedSummary) => {
+          setPrivateVaults((prev) =>
+            prev.map((v) => (v.id === updatedSummary.id ? updatedSummary : v))
+          );
+          void refreshPrivateVaults(privateSearchQuery, true);
         }}
       />
 

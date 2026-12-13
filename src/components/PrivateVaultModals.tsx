@@ -26,7 +26,9 @@ import {
 import {
   createPrivateVault,
   deletePrivateVault,
+  LEGACY_PASSWORD_REQUIRED,
   unlockPrivateVault,
+  updatePrivateVaultCredentialsAndName,
 } from '../utils/privateVaultApi';
 import {
   formatFirebaseAuthError,
@@ -88,6 +90,9 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
     if (!open) return;
     setError('');
     setUnauthorizedDomain(null);
+    if (!ownerAlias && firebaseUser?.displayName) {
+      setOwnerAlias(firebaseUser.displayName.slice(0, 50));
+    }
     if (preselectedSourceProjectId) {
       const found = existingProjects.find((p) => p.id === preselectedSourceProjectId);
       if (found) {
@@ -101,7 +106,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
     if (!selectedExistingId && existingProjects[0]) {
       setSelectedExistingId(existingProjects[0].id);
     }
-  }, [open, preselectedSourceProjectId, existingProjects]);
+  }, [open, preselectedSourceProjectId, existingProjects, firebaseUser?.displayName]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -745,6 +750,7 @@ export const CreatePrivateVaultModal: React.FC<CreatePrivateVaultModalProps> = (
 interface UnlockPrivateVaultModalProps {
   vault: PrivateProjectPublicSummary | null;
   mode: 'open' | 'delete';
+  legacyMigrationHint?: boolean;
   onClose: () => void;
   onUnlocked: (session: UnlockedPrivateSession) => void;
   onDeleted: (vaultId: string) => void;
@@ -753,6 +759,7 @@ interface UnlockPrivateVaultModalProps {
 export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = ({
   vault,
   mode,
+  legacyMigrationHint = false,
   onClose,
   onUnlocked,
   onDeleted,
@@ -933,29 +940,36 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
               </div>
             )
           ) : (
-            <div>
-              <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
-                Ingresa la contraseña creada por el dueño para descifrar y abrir:
-              </label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  autoFocus
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Contraseña del proyecto..."
-                  autoComplete="current-password"
-                  className="w-full bg-neutral-950 border border-neutral-700 rounded-xl pl-3.5 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
-                  tabIndex={-1}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+            <div className="space-y-3">
+              {legacyMigrationHint && (
+                <div className="bg-amber-950/50 border border-amber-500/40 rounded-2xl p-3 text-xs text-amber-100 leading-relaxed">
+                  Este proyecto se cifró antes de activar el acceso directo de creador. Ingresa su contraseña una sola vez para abrirlo y convertirlo (después ya se abrirá sin contraseña).
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
+                  Ingresa la contraseña creada por el dueño para descifrar y abrir:
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoFocus
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Contraseña del proyecto..."
+                    autoComplete="current-password"
+                    className="w-full bg-neutral-950 border border-neutral-700 rounded-xl pl-3.5 pr-10 py-3 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-emerald-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
+                    tabIndex={-1}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -977,6 +991,253 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
               : isDelete
               ? 'Eliminar Proyecto Remoto Cifrado'
               : 'Descifrar y Abrir Proyecto'}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body
+  );
+};
+
+function formatVaultUpdateError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  if (raw.toLowerCase().includes('missing or insufficient permissions') || raw.toLowerCase().includes('permission-denied')) {
+    return 'Faltan permisos en Firestore para guardar cambios de este proyecto remoto. Publica las reglas actualizadas en Firebase Console → Reglas.';
+  }
+  return raw || 'No se pudieron guardar los cambios del proyecto remoto.';
+}
+
+interface EditPrivateVaultModalProps {
+  vault: PrivateProjectPublicSummary | null;
+  isCreatorMode: boolean;
+  onClose: () => void;
+  onUpdated: (updatedSummary: PrivateProjectPublicSummary) => void;
+}
+
+export const EditPrivateVaultModal: React.FC<EditPrivateVaultModalProps> = ({
+  vault,
+  isCreatorMode,
+  onClose,
+  onUpdated,
+}) => {
+  const [publicName, setPublicName] = useState('');
+  const [ownerAlias, setOwnerAlias] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [needsLegacyCurrentPassword, setNeedsLegacyCurrentPassword] = useState(false);
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!vault) return;
+    setPublicName(vault.publicName || '');
+    setOwnerAlias(vault.ownerAlias || '');
+    setNewPassword('');
+    setConfirmPassword('');
+    setCurrentPassword('');
+    setNeedsLegacyCurrentPassword(false);
+    setShowPasswords(false);
+    setError('');
+  }, [vault?.id]);
+
+  if (!vault || typeof document === 'undefined') return null;
+
+  const passwordStrength =
+    newPassword.length >= 10
+      ? { label: 'Fuerte', color: 'text-emerald-400' }
+      : newPassword.length >= 6
+      ? { label: 'Media', color: 'text-amber-400' }
+      : newPassword.length > 0
+      ? { label: 'Corta (mín. 4)', color: 'text-rose-400' }
+      : null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+
+    const cleanName = publicName.trim();
+    if (!cleanName) {
+      setError('El nombre público del proyecto no puede quedar vacío.');
+      return;
+    }
+    if (newPassword && newPassword.length < 4) {
+      setError('La nueva contraseña debe tener al menos 4 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Las contraseñas nuevas no coinciden.');
+      return;
+    }
+    if (needsLegacyCurrentPassword && !currentPassword) {
+      setError('Ingresa la contraseña actual de este proyecto antiguo para poder actualizarlo.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const updated = await updatePrivateVaultCredentialsAndName({
+        vault,
+        newPublicName: cleanName,
+        newOwnerAlias: ownerAlias,
+        newPassword: newPassword || undefined,
+        currentPassword: currentPassword || undefined,
+      });
+      onUpdated(updated);
+      onClose();
+    } catch (err: any) {
+      const msg = err?.message || '';
+      if (msg === LEGACY_PASSWORD_REQUIRED) {
+        setNeedsLegacyCurrentPassword(true);
+        setError('Este proyecto es de una versión anterior. Escribe su contraseña actual una sola vez para convertirlo y guardar tus cambios.');
+      } else {
+        setError(formatVaultUpdateError(err));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      onClick={onClose}
+      onWheel={(e) => e.stopPropagation()}
+      className="fixed inset-0 z-[125] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden studio-modal-content"
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-white truncate">
+                Editar Nombre y Contraseña
+              </h3>
+              <p className="text-[11px] text-neutral-300/80 truncate">
+                {isCreatorMode ? 'Modo Creador JD studio' : 'Proyecto creado por ti'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-200 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4">
+          {error && (
+            <div className="bg-rose-950/75 border border-rose-500/50 text-rose-200 rounded-xl px-3.5 py-2.5 text-xs">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-neutral-200 mb-1.5">
+              Nombre público *
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={80}
+              value={publicName}
+              onChange={(e) => setPublicName(e.target.value)}
+              placeholder="Nombre del proyecto remoto"
+              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-sky-400"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-neutral-300 mb-1.5">
+              Dueño / Creador visible (opcional)
+            </label>
+            <input
+              type="text"
+              maxLength={50}
+              value={ownerAlias}
+              onChange={(e) => setOwnerAlias(e.target.value)}
+              placeholder="Nombre del creador"
+              className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-neutral-400"
+            />
+          </div>
+
+          <div className="bg-neutral-950/80 border border-neutral-800 rounded-2xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+                Cambiar contraseña (opcional)
+              </span>
+              {passwordStrength && (
+                <span className={`text-[11px] font-semibold ${passwordStrength.color}`}>
+                  {passwordStrength.label}
+                </span>
+              )}
+            </div>
+
+            {needsLegacyCurrentPassword && (
+              <div className="relative">
+                <input
+                  type={showPasswords ? 'text' : 'password'}
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Contraseña actual (requerida 1 vez)"
+                  className="w-full bg-neutral-900 border border-amber-500/60 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+            )}
+
+            <div className="relative">
+              <input
+                type={showPasswords ? 'text' : 'password'}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Nueva contraseña (dejar vacío para no cambiar)"
+                autoComplete="new-password"
+                className="w-full bg-neutral-900 border border-neutral-700 rounded-xl pl-3.5 pr-10 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-sky-400"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPasswords((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white p-1"
+                tabIndex={-1}
+              >
+                {showPasswords ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {newPassword && (
+              <input
+                type={showPasswords ? 'text' : 'password'}
+                required
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirmar nueva contraseña"
+                autoComplete="new-password"
+                className="w-full bg-neutral-900 border border-neutral-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-sky-400"
+              />
+            )}
+
+            <p className="text-[11px] text-neutral-400 leading-snug">
+              Si dejas la contraseña vacía, solo se actualizará el nombre sin modificar la clave actual.
+            </p>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 rounded-2xl bg-sky-400 hover:bg-sky-300 disabled:opacity-50 text-neutral-950 text-sm font-bold flex items-center justify-center gap-2 min-h-[46px] transition-all shadow-lg"
+          >
+            <Check className="w-4 h-4" />
+            {submitting ? 'Guardando cambios...' : 'Guardar Nombre y Contraseña'}
           </button>
         </div>
       </form>

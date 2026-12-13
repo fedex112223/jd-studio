@@ -376,6 +376,7 @@ export default function App() {
             publicName: unlockedPrivateSession.publicName,
             isSaving: privateSaving,
             isExiting: privateClosing,
+            openedByCreator: unlockedPrivateSession.openedByCreator,
           }}
         />
         <CreatorThemePanels />

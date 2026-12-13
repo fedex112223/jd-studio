@@ -1124,6 +1124,8 @@ export interface PrivateVaultCryptoPayload {
   saltBase64: string;
   ivBase64: string;
   ciphertextBase64: string;
+  wrappedDek?: string;
+  keyVersion?: number;
 }
 
 export interface PrivateProjectPublicSummary {
@@ -1146,6 +1148,8 @@ export interface PrivateProjectPublicSummary {
   iterations?: number;
   saltBase64?: string;
   ivBase64?: string;
+  wrappedDek?: string;
+  keyVersion?: number;
   source?: 'cloud' | 'server' | 'local';
 }
 
@@ -1153,15 +1157,23 @@ export interface PrivateProjectVaultRecord extends PrivateProjectPublicSummary {
   crypto: PrivateVaultCryptoPayload;
   localAuthHash?: string;
   pendingCloudSync?: boolean;
+  dekBase64?: string;
+  createdByMe?: boolean;
 }
 
 export interface UnlockedPrivateSession {
   vaultId: string;
   publicName: string;
   ownerAlias?: string;
+  ownerUid?: string;
   password: string;
   authSalt: string;
   authProof: string;
+  dekBase64?: string;
+  wrappedDek?: string;
+  keyVersion?: number;
+  createdByMe?: boolean;
+  openedByCreator?: boolean;
   project: Project;
 }
 

@@ -621,6 +621,7 @@ interface AnimationStudioProps {
     publicName: string;
     isSaving?: boolean;
     isExiting?: boolean;
+    openedByCreator?: boolean;
   };
 }
 
@@ -14012,8 +14013,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             )}
             {privateVaultInfo && (
               <span
-                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold shrink-0"
-                title={`Proyecto remoto cifrado (${privateVaultInfo.publicName}). Al volver a Inicio requiere contraseña para acceder.`}
+                className={`flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold shrink-0 ${
+                  privateVaultInfo.openedByCreator
+                    ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                    : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                }`}
+                title={
+                  privateVaultInfo.openedByCreator
+                    ? `Proyecto remoto (${privateVaultInfo.publicName}) abierto con sesión de creador. Cambios guardados automáticamente.`
+                    : `Proyecto remoto cifrado (${privateVaultInfo.publicName}). Al volver a Inicio requiere contraseña para acceder.`
+                }
               >
                 <Lock className="w-3 h-3 shrink-0" />
                 <span className="hidden sm:inline max-w-[115px] truncate">
@@ -14021,6 +14030,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     ? 'Guardando...'
                     : privateVaultInfo.isSaving
                     ? 'Cifrando...'
+                    : privateVaultInfo.openedByCreator
+                    ? 'Creador · Remoto'
                     : 'Remoto Cifrado'}
                 </span>
               </span>

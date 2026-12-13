@@ -31,7 +31,10 @@ app.use('/api', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Firebase-Id-Token, X-Owner-Device-Secret'
+  );
   if (req.method === 'OPTIONS') {
     res.status(204).end();
     return;
@@ -936,10 +939,133 @@ const UNLOCK_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 const UNLOCK_MAX_FAILS = 10;
 const unlockFailTracker = new Map<string, { count: number; resetAt: number }>();
 
+const CREATOR_EMAIL = 'jonascapo283@gmail.com';
+let cachedFirebaseProjectId: string | null = null;
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function getFirebaseProjectIdServer(): Promise<string> {
+  if (cachedFirebaseProjectId) return cachedFirebaseProjectId;
+  try {
+    const raw = await fs.readFile(path.resolve(__dirname, 'firebase-applet-config.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.projectId === 'string' && parsed.projectId) {
+      const projectId: string = parsed.projectId;
+      cachedFirebaseProjectId = projectId;
+      return projectId;
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+async function getGoogleSecureTokenCerts(): Promise<Record<string, string>> {
+  if (cachedGoogleCerts && Date.now() < cachedGoogleCerts.expiresAt) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+  );
+  if (!resp.ok) {
+    throw new Error('No se pudieron obtener certificados de Firebase Auth.');
+  }
+  const certs = (await resp.json()) as Record<string, string>;
+  const cc = String(resp.headers.get('cache-control') || '');
+  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) * 1000 : 3600 * 1000;
+  cachedGoogleCerts = { certs, expiresAt: Date.now() + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseIdTokenHeader(req: express.Request): Promise<{
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+} | null> {
+  const token = String(req.headers['x-firebase-id-token'] || '').trim();
+  if (!token || token.split('.').length !== 3) return null;
+  try {
+    const projectId = await getFirebaseProjectIdServer();
+    if (!projectId) return null;
+    const [headerB64, payloadB64, sigB64] = token.split('.');
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    if (header?.alg !== 'RS256' || typeof header?.kid !== 'string') return null;
+
+    const certs = await getGoogleSecureTokenCerts();
+    const certPem = certs[header.kid];
+    if (!certPem) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const sigOk = verifier.verify(certPem, Buffer.from(sigB64, 'base64url'));
+    if (!sigOk) return null;
+
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      payload?.aud !== projectId ||
+      payload?.iss !== `https://securetoken.google.com/${projectId}` ||
+      typeof payload?.sub !== 'string' ||
+      !payload.sub ||
+      typeof payload?.exp !== 'number' ||
+      payload.exp <= nowSec ||
+      typeof payload?.iat !== 'number' ||
+      payload.iat > nowSec + 300
+    ) {
+      return null;
+    }
+
+    return {
+      uid: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+      emailVerified: payload.email_verified === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function verifyOwnerDeviceSecret(req: express.Request, expectedHash?: string): boolean {
+  if (!expectedHash) return false;
+  const secret = String(req.headers['x-owner-device-secret'] || '').trim();
+  if (!secret || secret.length < 16 || secret.length > 256) return false;
+  try {
+    const computed = crypto
+      .createHash('sha256')
+      .update(`owner-device:${secret}`)
+      .digest('base64');
+    const a = Buffer.from(computed, 'utf8');
+    const b = Buffer.from(expectedHash, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+async function resolvePrivilegedVaultRole(
+  req: express.Request,
+  record: StoredServerVault
+): Promise<'creator' | 'owner' | null> {
+  const fbUser = await verifyFirebaseIdTokenHeader(req);
+  if (fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL) {
+    return 'creator';
+  }
+  if (fbUser && fbUser.emailVerified && record.ownerUid && fbUser.uid === record.ownerUid) {
+    return 'owner';
+  }
+  if (verifyOwnerDeviceSecret(req, record.ownerDeviceHash)) {
+    return 'owner';
+  }
+  return null;
+}
+
 interface StoredServerVault {
   id: string;
   publicName: string;
   ownerAlias?: string;
+  ownerUid?: string;
+  ownerDeviceHash?: string;
   mode: 'animation' | 'drawing';
   width: number;
   height: number;
@@ -949,6 +1075,7 @@ interface StoredServerVault {
   authSalt: string;
   serverAuthSalt: string;
   serverAuthHash: string;
+  creatorDekBase64?: string;
   createdAt: number;
   updatedAt: number;
   crypto: {
@@ -958,6 +1085,8 @@ interface StoredServerVault {
     saltBase64: string;
     ivBase64: string;
     ciphertextBase64: string;
+    wrappedDek?: string;
+    keyVersion?: number;
   };
 }
 
@@ -977,6 +1106,7 @@ function toPublicSummary(v: StoredServerVault) {
     id: v.id,
     publicName: v.publicName,
     ownerAlias: v.ownerAlias,
+    ownerUid: v.ownerUid,
     mode: v.mode,
     width: v.width,
     height: v.height,
@@ -984,6 +1114,8 @@ function toPublicSummary(v: StoredServerVault) {
     frameCount: v.frameCount,
     layerCount: v.layerCount,
     authSalt: v.authSalt,
+    wrappedDek: v.crypto?.wrappedDek,
+    keyVersion: v.crypto?.keyVersion,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
   };
@@ -1037,6 +1169,12 @@ function validateCryptoPayload(raw: any): StoredServerVault['crypto'] | null {
   ) {
     return null;
   }
+  const wrappedDek =
+    typeof raw.wrappedDek === 'string' && raw.wrappedDek.length >= 16 && raw.wrappedDek.length <= 512
+      ? raw.wrappedDek
+      : undefined;
+  const keyVersion =
+    raw.keyVersion === 2 ? 2 : raw.keyVersion === 1 ? 1 : undefined;
   return {
     algorithm: 'AES-GCM',
     kdf: 'PBKDF2-SHA256',
@@ -1044,6 +1182,8 @@ function validateCryptoPayload(raw: any): StoredServerVault['crypto'] | null {
     saltBase64: raw.saltBase64,
     ivBase64: raw.ivBase64,
     ciphertextBase64: raw.ciphertextBase64,
+    ...(wrappedDek ? { wrappedDek } : {}),
+    ...(keyVersion ? { keyVersion } : {}),
   };
 }
 
@@ -1152,6 +1292,23 @@ app.post('/api/private-vaults', async (req, res) => {
       typeof body.publicName === 'string' ? body.publicName.trim().slice(0, 80) : '';
     const ownerAlias =
       typeof body.ownerAlias === 'string' ? body.ownerAlias.trim().slice(0, 50) : undefined;
+    const ownerDeviceHash =
+      typeof body.ownerDeviceHash === 'string' && body.ownerDeviceHash.length <= 128
+        ? body.ownerDeviceHash.trim()
+        : undefined;
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const ownerUid =
+      fbUser && fbUser.emailVerified
+        ? fbUser.uid
+        : typeof body.ownerUid === 'string' && body.ownerUid.length <= 128
+        ? body.ownerUid.trim()
+        : undefined;
+    const creatorDekBase64 =
+      typeof body.creatorDekBase64 === 'string' &&
+      body.creatorDekBase64.length >= 16 &&
+      body.creatorDekBase64.length <= 256
+        ? body.creatorDekBase64.trim()
+        : undefined;
     const mode = body.mode === 'drawing' ? 'drawing' : 'animation';
     const width = Math.max(128, Math.min(4096, Math.round(Number(body.width) || 1080)));
     const height = Math.max(128, Math.min(4096, Math.round(Number(body.height) || 1920)));
@@ -1187,6 +1344,8 @@ app.post('/api/private-vaults', async (req, res) => {
       id: vaultId,
       publicName,
       ownerAlias: ownerAlias || undefined,
+      ownerUid: ownerUid || undefined,
+      ownerDeviceHash: ownerDeviceHash || undefined,
       mode,
       width,
       height,
@@ -1196,6 +1355,7 @@ app.post('/api/private-vaults', async (req, res) => {
       authSalt,
       serverAuthSalt,
       serverAuthHash,
+      ...(creatorDekBase64 ? { creatorDekBase64 } : {}),
       createdAt: now,
       updatedAt: now,
       crypto: cryptoPayload,
@@ -1252,6 +1412,37 @@ app.post('/api/private-vaults/:id/unlock', async (req, res) => {
   }
 });
 
+app.post('/api/private-vaults/:id/privileged-unlock', async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || '');
+    if (!SAFE_VAULT_ID_RE.test(vaultId)) {
+      return res.status(400).json({ error: 'Identificador de proyecto inválido.' });
+    }
+
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: 'Proyecto remoto cifrado no encontrado.' });
+    }
+
+    const role = await resolvePrivilegedVaultRole(req, record);
+    if (!role) {
+      return res.status(403).json({
+        error: 'Solo el creador de JD studio o el dueño del proyecto pueden acceder sin contraseña.',
+      });
+    }
+
+    res.json({
+      role,
+      summary: toPublicSummary(record),
+      crypto: record.crypto,
+      dekBase64: record.creatorDekBase64 || null,
+    });
+  } catch (err) {
+    console.error('Error in privileged vault unlock:', err);
+    res.status(500).json({ error: 'No se pudo obtener el acceso privilegiado.' });
+  }
+});
+
 app.put('/api/private-vaults/:id', async (req, res) => {
   try {
     const vaultId = String(req.params.id || '');
@@ -1265,22 +1456,61 @@ app.put('/api/private-vaults/:id', async (req, res) => {
     }
 
     const authProof = extractBearerAuthProof(req);
-    const valid = verifyServerAuthProof(
-      authProof,
-      record.serverAuthSalt,
-      record.serverAuthHash
-    );
-    if (!valid) {
+    const validProof = authProof
+      ? verifyServerAuthProof(authProof, record.serverAuthSalt, record.serverAuthHash)
+      : false;
+    const role = validProof ? null : await resolvePrivilegedVaultRole(req, record);
+
+    if (!validProof && !role) {
       return res.status(401).json({
         error: 'No autorizado para modificar este proyecto remoto cifrado.',
       });
     }
 
     const body = req.body || {};
-    const cryptoPayload = validateCryptoPayload(body.crypto);
-    if (!cryptoPayload) {
+    const nextCrypto = body.crypto ? validateCryptoPayload(body.crypto) : record.crypto;
+    if (!nextCrypto) {
       return res.status(400).json({ error: 'Paquete cifrado AES-GCM inválido.' });
     }
+
+    let nextAuthSalt = record.authSalt;
+    let nextServerAuthSalt = record.serverAuthSalt;
+    let nextServerAuthHash = record.serverAuthHash;
+
+    if (
+      typeof body.newAuthSalt === 'string' &&
+      body.newAuthSalt.trim().length >= 8 &&
+      typeof body.newAuthProof === 'string' &&
+      body.newAuthProof.trim().length >= 16
+    ) {
+      nextAuthSalt = body.newAuthSalt.trim().slice(0, 128);
+      nextServerAuthSalt = crypto.randomBytes(16).toString('base64');
+      nextServerAuthHash = hashServerAuthProof(body.newAuthProof.trim(), nextServerAuthSalt);
+    }
+
+    const nextWrappedDek =
+      typeof body.wrappedDek === 'string' &&
+      body.wrappedDek.length >= 16 &&
+      body.wrappedDek.length <= 512
+        ? body.wrappedDek
+        : nextCrypto.wrappedDek;
+    const nextKeyVersion =
+      body.keyVersion === 2 ? 2 : body.keyVersion === 1 ? 1 : nextCrypto.keyVersion;
+    const mergedCrypto: StoredServerVault['crypto'] = {
+      ...nextCrypto,
+      ...(typeof body.saltBase64 === 'string' && body.saltBase64.length >= 8
+        ? { saltBase64: body.saltBase64 }
+        : {}),
+      ...(nextWrappedDek ? { wrappedDek: nextWrappedDek } : {}),
+      ...(nextKeyVersion ? { keyVersion: nextKeyVersion } : {}),
+    };
+
+    const nextCreatorDek =
+      typeof body.creatorDekBase64 === 'string' &&
+      body.creatorDekBase64.length >= 16 &&
+      body.creatorDekBase64.length <= 256
+        ? body.creatorDekBase64.trim()
+        : record.creatorDekBase64;
 
     const updated: StoredServerVault = {
       ...record,
@@ -1288,6 +1518,10 @@ app.put('/api/private-vaults/:id', async (req, res) => {
         typeof body.publicName === 'string' && body.publicName.trim()
           ? body.publicName.trim().slice(0, 80)
           : record.publicName,
+      ownerAlias:
+        typeof body.ownerAlias === 'string'
+          ? body.ownerAlias.trim().slice(0, 50) || undefined
+          : record.ownerAlias,
       mode: body.mode === 'drawing' ? 'drawing' : body.mode === 'animation' ? 'animation' : record.mode,
       width:
         body.width !== undefined
@@ -1309,8 +1543,12 @@ app.put('/api/private-vaults/:id', async (req, res) => {
         body.layerCount !== undefined
           ? Math.max(1, Math.min(200, Math.round(Number(body.layerCount) || record.layerCount)))
           : record.layerCount,
+      authSalt: nextAuthSalt,
+      serverAuthSalt: nextServerAuthSalt,
+      serverAuthHash: nextServerAuthHash,
+      ...(nextCreatorDek ? { creatorDekBase64: nextCreatorDek } : {}),
       updatedAt: Date.now(),
-      crypto: cryptoPayload,
+      crypto: mergedCrypto,
     };
 
     await writeVaultRecord(updated);
