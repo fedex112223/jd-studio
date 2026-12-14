@@ -176,6 +176,8 @@ export function createDefaultLayerLiveTransform(): LayerLiveTransform {
     offsetY: 0,
     rotation: 0,
     scale: 1,
+    scaleX: 1,
+    scaleY: 1,
     motionLoop: {
       enabled: false,
       mode: 'vertical',

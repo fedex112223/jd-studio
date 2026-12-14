@@ -742,6 +742,8 @@ export interface LayerLiveTransform {
   offsetY: number;
   rotation: number;
   scale: number;
+  scaleX?: number;
+  scaleY?: number;
   motionLoop: LayerObjectMotionLoop;
 }
 

@@ -62,6 +62,7 @@ import {
   drawMotionPathOverlay,
   drawTransformOverlay,
   renderTransformPreview,
+  TransformHandle,
   TransformSession,
 } from './transformMesh';
 import {
@@ -4291,6 +4292,87 @@ function getScratchCanvas(width: number, height: number): HTMLCanvasElement {
   return layerScratchCanvas;
 }
 
+export type MoveObjectHandle =
+  | 'move'
+  | 'rotate'
+  | 'corner:0'
+  | 'corner:1'
+  | 'corner:2'
+  | 'corner:3'
+  | 'edge:0'
+  | 'edge:1'
+  | 'edge:2'
+  | 'edge:3'
+  | null;
+
+export interface MoveObjectWorldGeometry {
+  corners: [Point, Point, Point, Point];
+  edgeMidpoints: [Point, Point, Point, Point];
+  boxCenter: Point;
+  pivot: Point;
+  rotateHandle: Point;
+}
+
+export function getMoveObjectWorldGeometry(
+  bounds: { x: number; y: number; width: number; height: number },
+  canvasWidth: number,
+  canvasHeight: number,
+  evalTransform: { offsetX: number; offsetY: number; rotation: number; scale: number; scaleX?: number; scaleY?: number },
+  customPivot?: Point
+): MoveObjectWorldGeometry {
+  const cx = customPivot ? customPivot.x : canvasWidth / 2;
+  const cy = customPivot ? customPivot.y : canvasHeight / 2;
+  const sx = (evalTransform.scale || 1) * (evalTransform.scaleX ?? 1);
+  const sy = (evalTransform.scale || 1) * (evalTransform.scaleY ?? 1);
+  const rad = ((evalTransform.rotation || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+
+  const mapPt = (px: number, py: number): Point => {
+    const lx = (px - cx) * sx;
+    const ly = (py - cy) * sy;
+    return {
+      x: cx + evalTransform.offsetX + lx * cos - ly * sin,
+      y: cy + evalTransform.offsetY + lx * sin + ly * cos,
+    };
+  };
+
+  const corners: [Point, Point, Point, Point] = [
+    mapPt(bounds.x, bounds.y),
+    mapPt(bounds.x + bounds.width, bounds.y),
+    mapPt(bounds.x + bounds.width, bounds.y + bounds.height),
+    mapPt(bounds.x, bounds.y + bounds.height),
+  ];
+
+  const edgeMidpoints: [Point, Point, Point, Point] = [
+    { x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2 },
+    { x: (corners[1].x + corners[2].x) / 2, y: (corners[1].y + corners[2].y) / 2 },
+    { x: (corners[2].x + corners[3].x) / 2, y: (corners[2].y + corners[3].y) / 2 },
+    { x: (corners[3].x + corners[0].x) / 2, y: (corners[3].y + corners[0].y) / 2 },
+  ];
+
+  const boxCenter = {
+    x: (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4,
+    y: (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4,
+  };
+  const pivot = { x: cx + evalTransform.offsetX, y: cy + evalTransform.offsetY };
+
+  const topMid = edgeMidpoints[0];
+  const botMid = edgeMidpoints[2];
+  const vx = topMid.x - botMid.x;
+  const vy = topMid.y - botMid.y;
+  const len = Math.hypot(vx, vy);
+  const ux = len > 1e-3 ? vx / len : sin;
+  const uy = len > 1e-3 ? vy / len : -cos;
+  const stalk = Math.max(32, canvasWidth * 0.045);
+  const rotateHandle = {
+    x: topMid.x + ux * stalk,
+    y: topMid.y + uy * stalk,
+  };
+
+  return { corners, edgeMidpoints, boxCenter, pivot, rotateHandle };
+}
+
 export function hasAnyActiveLayerTransform(lt?: LayerLiveTransform | null): boolean {
   if (!lt) return false;
   return (
@@ -4298,6 +4380,8 @@ export function hasAnyActiveLayerTransform(lt?: LayerLiveTransform | null): bool
     Math.abs(lt.offsetY) > 0.01 ||
     Math.abs(lt.rotation) > 0.01 ||
     Math.abs((lt.scale || 1) - 1) > 0.005 ||
+    Math.abs((lt.scaleX ?? 1) - 1) > 0.005 ||
+    Math.abs((lt.scaleY ?? 1) - 1) > 0.005 ||
     (Boolean(lt.motionLoop?.enabled) && lt.motionLoop.mode !== 'none')
   );
 }
@@ -4305,14 +4389,16 @@ export function hasAnyActiveLayerTransform(lt?: LayerLiveTransform | null): bool
 export function evaluateLayerLiveTransform(
   lt: LayerLiveTransform | undefined | null,
   timeSec: number
-): { offsetX: number; offsetY: number; rotation: number; scale: number } {
+): { offsetX: number; offsetY: number; rotation: number; scale: number; scaleX: number; scaleY: number } {
   if (!lt) {
-    return { offsetX: 0, offsetY: 0, rotation: 0, scale: 1 };
+    return { offsetX: 0, offsetY: 0, rotation: 0, scale: 1, scaleX: 1, scaleY: 1 };
   }
   let offsetX = lt.offsetX || 0;
   let offsetY = lt.offsetY || 0;
   let rotation = lt.rotation || 0;
-  const scale = Math.max(0.1, lt.scale || 1);
+  const scale = Math.max(0.08, lt.scale || 1);
+  const scaleX = Math.max(0.08, lt.scaleX ?? 1);
+  const scaleY = Math.max(0.08, lt.scaleY ?? 1);
 
   if (lt.motionLoop?.enabled && lt.motionLoop.mode !== 'none') {
     const spd = Math.max(0.15, lt.motionLoop.speed || 1);
@@ -4357,7 +4443,7 @@ export function evaluateLayerLiveTransform(
     }
   }
 
-  return { offsetX, offsetY, rotation, scale };
+  return { offsetX, offsetY, rotation, scale, scaleX, scaleY };
 }
 
 export function computeLayerElementsBounds(
@@ -4945,7 +5031,7 @@ export function renderSingleFrameLayers(
       const evalT = evaluateLayerLiveTransform(layer.liveTransform, liveTimeSec);
       targetCtx.translate(cx + evalT.offsetX, cy + evalT.offsetY);
       targetCtx.rotate((evalT.rotation * Math.PI) / 180);
-      targetCtx.scale(evalT.scale, evalT.scale);
+      targetCtx.scale(evalT.scale * evalT.scaleX, evalT.scale * evalT.scaleY);
       targetCtx.translate(-cx, -cy);
     }
     targetCtx.drawImage(scratch, 0, 0);
@@ -5004,7 +5090,7 @@ export interface RenderOptions {
   activeMeshVertex?: number | null;
   meshPushCursor?: Point | null;
   transformSession?: TransformSession | null;
-  activeTransformHandle?: number | 'rotate' | 'move' | null;
+  activeTransformHandle?: TransformHandle;
   motionPathOverlay?: {
     motionMode: MotionPathMode;
     shape: MotionPathShape;
@@ -5113,12 +5199,20 @@ export interface RenderOptions {
   liveFast?: boolean;
   moveObjectOverlay?: {
     bounds: { x: number; y: number; width: number; height: number };
-    evalTransform: { offsetX: number; offsetY: number; rotation: number; scale: number };
+    evalTransform: {
+      offsetX: number;
+      offsetY: number;
+      rotation: number;
+      scale: number;
+      scaleX?: number;
+      scaleY?: number;
+    };
+    customPivot?: Point;
     loopEnabled: boolean;
     loopMode: string;
     amplitudeX: number;
     amplitudeY: number;
-    activeHandle?: 'move' | 'rotate' | null;
+    activeHandle?: MoveObjectHandle;
   } | null;
   modernLayerOverride?: { layerId: string; canvas: HTMLCanvasElement } | null;
   shiftTraceSession?: ShiftTraceSession | null;
@@ -5483,15 +5577,15 @@ export function renderCompositeCanvas(
     );
   }
 
-  // Move Object Overlay (Mover Objeto + Bucle en Tiempo Real)
+  // Move Object Overlay (ibisPaint-style manual corner/edge/rotate/move handles)
   if (opts.moveObjectOverlay) {
     const mo = opts.moveObjectOverlay;
     const b = mo.bounds;
     const cx = width / 2;
     const cy = height / 2;
-    const { offsetX, offsetY, rotation, scale } = mo.evalTransform;
-    const lw = Math.max(2, width / 380);
-    const hr = Math.max(8, width / 95);
+    const lw = Math.max(2, width / 420);
+    const hr = Math.max(8, width / 92);
+    const geom = getMoveObjectWorldGeometry(b, width, height, mo.evalTransform, mo.customPivot);
 
     ctx.save();
     // Optional loop trajectory hint around rest center
@@ -5518,46 +5612,90 @@ export function renderCompositeCanvas(
       ctx.restore();
     }
 
-    ctx.translate(cx + offsetX, cy + offsetY);
-    ctx.rotate((rotation * Math.PI) / 180);
-    ctx.scale(scale, scale);
+    const [c0, c1, c2, c3] = geom.corners;
 
-    const relX = b.x - cx;
-    const relY = b.y - cy;
-    ctx.strokeStyle = mo.activeHandle === 'move' ? '#22d3ee' : '#38bdf8';
-    ctx.lineWidth = lw;
-    ctx.setLineDash([10, 6]);
-    ctx.strokeRect(relX, relY, b.width, b.height);
-    ctx.setLineDash([]);
-
-    // Center crosshair (exact canvas center pivot)
-    const ch = Math.max(10, hr * 1.2);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = lw * 1.2;
+    // Subtle 3x3 internal reference mesh
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.34)';
+    ctx.lineWidth = lw * 0.72;
     ctx.beginPath();
-    ctx.moveTo(-ch, 0);
-    ctx.lineTo(ch, 0);
-    ctx.moveTo(0, -ch);
-    ctx.lineTo(0, ch);
+    for (let i = 1; i <= 2; i++) {
+      const f = i / 3;
+      const top = { x: c0.x + (c1.x - c0.x) * f, y: c0.y + (c1.y - c0.y) * f };
+      const bot = { x: c3.x + (c2.x - c3.x) * f, y: c3.y + (c2.y - c3.y) * f };
+      ctx.moveTo(top.x, top.y);
+      ctx.lineTo(bot.x, bot.y);
+
+      const left = { x: c0.x + (c3.x - c0.x) * f, y: c0.y + (c3.y - c0.y) * f };
+      const right = { x: c1.x + (c2.x - c1.x) * f, y: c1.y + (c2.y - c1.y) * f };
+      ctx.moveTo(left.x, left.y);
+      ctx.lineTo(right.x, right.y);
+    }
     ctx.stroke();
 
-    // Top rotation handle stalk + circle above canvas center
-    const topReach = Math.min(-40, Math.min(relY, -b.height / 2));
-    const stalk = Math.max(28, width / 22) / Math.max(0.25, scale);
+    // Crisp outer bounding quad
+    ctx.strokeStyle = mo.activeHandle === 'move' ? '#22d3ee' : '#38bdf8';
+    ctx.lineWidth = lw * 1.15;
+    ctx.beginPath();
+    ctx.moveTo(c0.x, c0.y);
+    ctx.lineTo(c1.x, c1.y);
+    ctx.lineTo(c2.x, c2.y);
+    ctx.lineTo(c3.x, c3.y);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Center crosshair inside object box
+    const ch = Math.max(9, hr * 1.05);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.9)';
+    ctx.lineWidth = lw * 1.05;
+    ctx.beginPath();
+    ctx.moveTo(geom.boxCenter.x - ch, geom.boxCenter.y);
+    ctx.lineTo(geom.boxCenter.x + ch, geom.boxCenter.y);
+    ctx.moveTo(geom.boxCenter.x, geom.boxCenter.y - ch);
+    ctx.lineTo(geom.boxCenter.x, geom.boxCenter.y + ch);
+    ctx.stroke();
+
+    // Top rotation handle stalk + green circle
+    const topMid = geom.edgeMidpoints[0];
     ctx.strokeStyle = '#10b981';
     ctx.lineWidth = lw;
     ctx.beginPath();
-    ctx.moveTo(0, topReach);
-    ctx.lineTo(0, topReach - stalk);
+    ctx.moveTo(topMid.x, topMid.y);
+    ctx.lineTo(geom.rotateHandle.x, geom.rotateHandle.y);
     ctx.stroke();
 
     ctx.fillStyle = mo.activeHandle === 'rotate' ? '#34d399' : '#10b981';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = lw;
     ctx.beginPath();
-    ctx.arc(0, topReach - stalk, hr / Math.max(0.35, scale), 0, Math.PI * 2);
+    ctx.arc(geom.rotateHandle.x, geom.rotateHandle.y, hr * 0.96, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // 4 square edge midpoint handles (stretch/scale width or height manually)
+    const sqSize = hr * 1.25;
+    geom.edgeMidpoints.forEach((m, idx) => {
+      const isAct = mo.activeHandle === `edge:${idx}`;
+      ctx.fillStyle = isAct ? '#fbbf24' : '#ffffff';
+      ctx.strokeStyle = isAct ? '#b45309' : '#0284c7';
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.rect(m.x - sqSize / 2, m.y - sqSize / 2, sqSize, sqSize);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // 4 circular corner handles (manual scale around opposite corner)
+    geom.corners.forEach((c, idx) => {
+      const isAct = mo.activeHandle === `corner:${idx}`;
+      ctx.fillStyle = isAct ? '#38bdf8' : '#ffffff';
+      ctx.strokeStyle = isAct ? '#ffffff' : '#0284c7';
+      ctx.lineWidth = lw * 1.1;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, hr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
     ctx.restore();
   }
 

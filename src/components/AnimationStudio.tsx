@@ -10,7 +10,7 @@ import {
   FlipHorizontal2, Image as ImageIcon, Video, Music, Compass, Droplet, Contrast, ArrowLeftRight, Type,
   Grid, Monitor,
   BoxSelect, Fingerprint, Stamp, Crop, Ruler, Hexagon, Waypoints, Grid2x2, SprayCan, Box, SunMedium,
-  Move, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Layers, Eye, EyeOff,
+  Move, ArrowUp, ArrowDown, Layers, Eye, EyeOff,
   Ghost, Orbit, Table2, TrendingUp, Palette, Maximize, Disc,
   SplitSquareVertical, FlipHorizontal, CloudSun, Camera, Merge, Timer,
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
@@ -326,9 +326,12 @@ import {
   getEffectiveLayerPeg,
   getLayerDefaultPivot,
   getLayerWorldPegInfo,
+  getMoveObjectWorldGeometry,
+  hasAnyActiveLayerTransform,
   hydrateBitmaps,
   invertAffine2D,
   makeLocalPegMatrix,
+  MoveObjectHandle,
   performFloodFill,
   performMagicWand,
   registerBitmapCanvas,
@@ -407,6 +410,7 @@ import {
   preloadCustomDynamicBgImage,
 } from '../utils/dynamicBackgrounds';
 import {
+  applyTransformWarpNodeDrag,
   bakeClothWaveFrame,
   bakeTransformSession,
   captureLayerArtwork,
@@ -416,13 +420,23 @@ import {
   getMotionFramePositions,
   getQuadCenter,
   getRotateHandlePos,
+  getTransformEdgeMidpoints,
+  getTransformSessionCenter,
+  getWarpTopRotateHandlePos,
   isMotionShapeClosed,
   isPointInQuad,
+  isPointInWarpMesh,
+  moveTransformSession,
   normalizeUniformQuad,
+  resizeTransformWarpGrid,
+  rotateTransformSession,
   sampleMotionPositionAtT,
+  scaleQuadFromEdge,
   scaleQuadUniformFromCorner,
+  TransformHandle,
   TransformMode,
   TransformSession,
+  TransformWarpGridSize,
 } from '../utils/transformMesh';
 import {
   applyStrokeToTrajectorySession,
@@ -1320,11 +1334,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   });
   const materialsHydratedRef = useRef<boolean>(false);
 
-  // Transform Tool State (Free, Perspective, Warp)
+  // Transform Tool State (Manual ibisPaint-style: Malla, Escala+Giro, Libre, Perspectiva)
   const [transformSession, setTransformSession] = useState<TransformSession | null>(null);
-  const lastTransformModeRef = useRef<TransformMode>('uniform');
-  const [activeTransformHandle, setActiveTransformHandle] = useState<number | 'rotate' | 'move' | null>(null);
-  const activeTransformHandleRef = useRef<number | 'rotate' | 'move' | null>(null);
+  const lastTransformModeRef = useRef<TransformMode>('warp');
+  const [activeTransformHandle, setActiveTransformHandle] = useState<TransformHandle>(null);
+  const activeTransformHandleRef = useRef<TransformHandle>(null);
   const transformDragLastRef = useRef<Point | null>(null);
 
   // 3D-to-2D Rotation Tool State & Touch Settings
@@ -1423,13 +1437,26 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const renderCompositeNowRef = useRef<((timeSecOverride?: number) => void) | null>(null);
   const [effectsLoopPaused, setEffectsLoopPaused] = useState<boolean>(false);
 
-  // Move Object Tool State (Mover Objeto / Rotar / Bucle Automático)
-  const [moveObjectHandle, setMoveObjectHandle] = useState<'move' | 'rotate' | null>(null);
-  const moveObjectHandleRef = useRef<'move' | 'rotate' | null>(null);
+  // Move Object Tool State (Manual ibisPaint-style handles on canvas + Bucle opcional)
+  const [moveObjectHandle, setMoveObjectHandle] = useState<MoveObjectHandle>(null);
+  const moveObjectHandleRef = useRef<MoveObjectHandle>(null);
   const moveObjectLastPtRef = useRef<Point | null>(null);
-  const moveRepeatTimerRef = useRef<number | null>(null);
-  const moveRepeatMovedRef = useRef<boolean>(false);
-  const [moveObjectPanelExpanded, setMoveObjectPanelExpanded] = useState<boolean>(true);
+  const moveObjectDragStartRef = useRef<{
+    startPt: Point;
+    startOffsetX: number;
+    startOffsetY: number;
+    startRotation: number;
+    startScale: number;
+    startScaleX: number;
+    startScaleY: number;
+    pivotBaseX: number;
+    pivotBaseY: number;
+    boxCenter: Point;
+    corners: [Point, Point, Point, Point];
+    edgeMidpoints: [Point, Point, Point, Point];
+    bounds: { x: number; y: number; width: number; height: number };
+  } | null>(null);
+  const [moveObjectLoopOpen, setMoveObjectLoopOpen] = useState<boolean>(false);
   const [moveObjectPinned, setMoveObjectPinned] = useState<boolean>(false);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -1834,7 +1861,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         currentFrameIndex,
         activeLayerId,
         selection,
-        lastTransformModeRef.current
+        lastTransformModeRef.current || 'warp'
       );
       setTransformSession(nextTransform);
     } else if (transformSession) {
@@ -2373,9 +2400,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           height: project.height * 0.5,
         };
         const lt = currLayer?.liveTransform || createDefaultLayerLiveTransform();
+        const customPivot =
+          lt.motionLoop?.mode === 'custom-path' ? lt.motionLoop.customPathPivot : undefined;
         moveObjectOverlay = {
           bounds,
           evalTransform: evaluateLayerLiveTransform(lt, tSec),
+          customPivot,
           loopEnabled: Boolean(lt.motionLoop?.enabled),
           loopMode: lt.motionLoop?.mode || 'none',
           amplitudeX: lt.motionLoop?.amplitudeX ?? 32,
@@ -6100,13 +6130,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     onUpdateProject(updatedProj);
   };
 
-  // Transform Tool Actions
-  const activateTransformTool = (mode: TransformMode = 'uniform') => {
+  // Transform Tool Actions (ibisPaint manual mesh + quad modes)
+  const activateTransformTool = (mode: TransformMode = 'warp', projOverride?: Project) => {
     lastTransformModeRef.current = mode;
+    const targetProj = projOverride || projectRef.current;
     const session = createTransformSession(
-      project,
-      currentFrameIndex,
-      activeLayerId,
+      targetProj,
+      currentFrameIndexRef.current,
+      activeLayerIdRef.current,
       selection,
       mode
     );
@@ -6140,6 +6171,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     });
   };
 
+  const handleChangeTransformWarpGridSize = (gridSize: TransformWarpGridSize) => {
+    setTransformSession((prev) => (prev ? resizeTransformWarpGrid(prev, gridSize) : null));
+  };
+
+  const handleToggleTransformWarpSoft = () => {
+    setTransformSession((prev) =>
+      prev ? { ...prev, warpSoftMode: !prev.warpSoftMode } : null
+    );
+  };
+
   const handleResetTransform = () => {
     if (!transformSession) return;
     setTransformSession((prev) =>
@@ -6147,7 +6188,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         ? {
             ...prev,
             corners: createInitialQuad(prev.sourceBounds),
-            warpPoints: createInitialWarpPoints(prev.sourceBounds),
+            warpPoints: createInitialWarpPoints(prev.sourceBounds, prev.warpGridSize),
           }
         : null
     );
@@ -7323,41 +7364,6 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
   };
 
-  const stopMoveRepeat = (shouldCommit = true) => {
-    if (moveRepeatTimerRef.current !== null) {
-      window.clearInterval(moveRepeatTimerRef.current);
-      moveRepeatTimerRef.current = null;
-    }
-    if (shouldCommit && moveRepeatMovedRef.current) {
-      moveRepeatMovedRef.current = false;
-      commitLiveStateSnapshot();
-    } else {
-      moveRepeatMovedRef.current = false;
-    }
-  };
-
-  useEffect(() => {
-    return () => stopMoveRepeat(false);
-  }, []);
-
-  const startMoveRepeat = (dx: number, dy: number) => {
-    stopMoveRepeat(false);
-    moveRepeatMovedRef.current = true;
-    updateActiveLayerLiveTransform((curr) => ({
-      ...curr,
-      offsetX: Math.round(curr.offsetX + dx),
-      offsetY: Math.round(curr.offsetY + dy),
-    }));
-    moveRepeatTimerRef.current = window.setInterval(() => {
-      moveRepeatMovedRef.current = true;
-      updateActiveLayerLiveTransform((curr) => ({
-        ...curr,
-        offsetX: Math.round(curr.offsetX + dx * 1.5),
-        offsetY: Math.round(curr.offsetY + dy * 1.5),
-      }));
-    }, 55);
-  };
-
   const handleResetMoveObject = () => {
     const latest = projectRef.current;
     const nextLayers = latest.layers.map((l) =>
@@ -7367,29 +7373,33 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg('Posición, rotación y bucle restablecidos');
   };
 
-  const handleBakeMoveObjectPosition = () => {
+  const handleBakeMoveObjectPosition = (silent = false): Project | null => {
     const latest = projectRef.current;
     const layer = latest.layers.find((l) => l.id === activeLayerIdRef.current);
     const frame = latest.frames[currentFrameIndexRef.current];
-    if (!layer || !frame) return;
+    if (!layer || !frame) return null;
     const layerEls = frame.elements.filter((el) => el.layerId === activeLayerIdRef.current);
-    if (layerEls.length === 0) return;
+    if (layerEls.length === 0) return null;
 
-    const cx = latest.width / 2;
-    const cy = latest.height / 2;
+    const customPivot =
+      layer.liveTransform?.motionLoop?.mode === 'custom-path'
+        ? layer.liveTransform.motionLoop.customPathPivot
+        : undefined;
+    const cx = customPivot ? customPivot.x : latest.width / 2;
+    const cy = customPivot ? customPivot.y : latest.height / 2;
     const evalT = evaluateLayerLiveTransform(layer.liveTransform, liveTimeSecRef.current);
 
     const bakedCanvas = document.createElement('canvas');
     bakedCanvas.width = latest.width;
     bakedCanvas.height = latest.height;
     const bCtx = bakedCanvas.getContext('2d');
-    if (!bCtx) return;
+    if (!bCtx) return null;
 
     const tempCanvas = document.createElement('canvas');
     tempCanvas.width = latest.width;
     tempCanvas.height = latest.height;
     const tCtx = tempCanvas.getContext('2d');
-    if (!tCtx) return;
+    if (!tCtx) return null;
 
     const captured = captureLayerArtwork(
       latest,
@@ -7397,13 +7407,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       activeLayerIdRef.current,
       null
     );
-    if (!captured) return;
+    if (!captured) return null;
     tCtx.drawImage(captured.canvas, captured.bounds.x, captured.bounds.y);
 
     bCtx.save();
     bCtx.translate(cx + evalT.offsetX, cy + evalT.offsetY);
     bCtx.rotate((evalT.rotation * Math.PI) / 180);
-    bCtx.scale(evalT.scale, evalT.scale);
+    bCtx.scale(evalT.scale * evalT.scaleX, evalT.scale * evalT.scaleY);
     bCtx.translate(-cx, -cy);
     bCtx.drawImage(tempCanvas, 0, 0);
     bCtx.restore();
@@ -7439,13 +7449,28 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const nextLayers = latest.layers.map((l) =>
       l.id === activeLayerIdRef.current ? { ...l, liveTransform: null } : l
     );
-    commitProjectChange({
+    const updatedProj: Project = {
       ...latest,
       layers: nextLayers,
       frames: nextFrames,
       updatedAt: Date.now(),
-    });
-    showToastMsg(`Posición fijada en F${currentFrameIndexRef.current + 1}`);
+    };
+    commitProjectChange(updatedProj);
+    if (!silent) {
+      showToastMsg(`Posición fijada en F${currentFrameIndexRef.current + 1}`);
+    }
+    return updatedProj;
+  };
+
+  const handleSwitchMoveObjectToMesh = () => {
+    const latest = projectRef.current;
+    const layer = latest.layers.find((l) => l.id === activeLayerIdRef.current);
+    let nextProj = latest;
+    if (hasAnyActiveLayerTransform(layer?.liveTransform)) {
+      nextProj = handleBakeMoveObjectPosition(true) || latest;
+    }
+    setMoveObjectPinned(false);
+    activateTransformTool('warp', nextProj);
   };
 
   const handleApplyEffects = () => {
@@ -8507,7 +8532,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (t === 'transform') {
-      activateTransformTool('uniform');
+      activateTransformTool(lastTransformModeRef.current || 'warp');
       return;
     }
     if (t === 'rotate-3d-2d') {
@@ -9511,7 +9536,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    // Move Object Tool interaction (Mover Objeto + Rotar)
+    // Move Object Tool interaction (Manual ibisPaint-style corners, edges, rotate, move)
     if (selectedTool === 'move-object') {
       const currLayerEls = (project.frames[currentFrameIndex]?.elements || []).filter(
         (el) => el.layerId === activeLayerId
@@ -9523,36 +9548,89 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         height: project.height * 0.5,
       };
       const lt = getActiveLayerLiveTransform();
+      const customPivot =
+        lt.motionLoop?.mode === 'custom-path' ? lt.motionLoop.customPathPivot : undefined;
       const evalT = evaluateLayerLiveTransform(lt, liveTimeSecRef.current);
-      const cx = project.width / 2 + evalT.offsetX;
-      const cy = project.height / 2 + evalT.offsetY;
-      const stalk = Math.max(28, project.width / 22);
-      const relY = bounds.y - project.height / 2;
-      const topReach = Math.min(-40, Math.min(relY, -bounds.height / 2));
-      const localY = topReach * evalT.scale - stalk;
-      const rad = (evalT.rotation * Math.PI) / 180;
-      const rotHandle = { x: cx - localY * Math.sin(rad), y: cy + localY * Math.cos(rad) };
-      const hitRadius = Math.max(28, 44 / (baseScale * zoom));
+      const geom = getMoveObjectWorldGeometry(
+        bounds,
+        project.width,
+        project.height,
+        evalT,
+        customPivot
+      );
+      const hitRadius = Math.max(26, 42 / (baseScale * zoom));
 
-      if (Math.hypot(rotHandle.x - pt.x, rotHandle.y - pt.y) <= hitRadius) {
-        moveObjectHandleRef.current = 'rotate';
-        setMoveObjectHandle('rotate');
+      let picked: MoveObjectHandle = null;
+      if (Math.hypot(geom.rotateHandle.x - pt.x, geom.rotateHandle.y - pt.y) <= hitRadius) {
+        picked = 'rotate';
       } else {
-        moveObjectHandleRef.current = 'move';
-        setMoveObjectHandle('move');
+        let bestCorner = -1;
+        let bestD = hitRadius;
+        geom.corners.forEach((cp, idx) => {
+          const d = Math.hypot(cp.x - pt.x, cp.y - pt.y);
+          if (d <= bestD) {
+            bestD = d;
+            bestCorner = idx;
+          }
+        });
+        if (bestCorner >= 0) {
+          picked = `corner:${bestCorner}` as MoveObjectHandle;
+        } else {
+          let bestEdge = -1;
+          let bestED = hitRadius;
+          geom.edgeMidpoints.forEach((mp, idx) => {
+            const d = Math.hypot(mp.x - pt.x, mp.y - pt.y);
+            if (d <= bestED) {
+              bestED = d;
+              bestEdge = idx;
+            }
+          });
+          if (bestEdge >= 0) {
+            picked = `edge:${bestEdge}` as MoveObjectHandle;
+          } else if (isPointInQuad(pt, geom.corners)) {
+            picked = 'move';
+          } else {
+            picked = 'rotate';
+          }
+        }
       }
+
+      moveObjectHandleRef.current = picked;
+      setMoveObjectHandle(picked);
       moveObjectLastPtRef.current = pt;
+      moveObjectDragStartRef.current = {
+        startPt: pt,
+        startOffsetX: lt.offsetX || 0,
+        startOffsetY: lt.offsetY || 0,
+        startRotation: lt.rotation || 0,
+        startScale: lt.scale || 1,
+        startScaleX: lt.scaleX ?? 1,
+        startScaleY: lt.scaleY ?? 1,
+        pivotBaseX: customPivot ? customPivot.x : project.width / 2,
+        pivotBaseY: customPivot ? customPivot.y : project.height / 2,
+        boxCenter: geom.boxCenter,
+        corners: geom.corners,
+        edgeMidpoints: geom.edgeMidpoints,
+        bounds,
+      };
       return;
     }
 
-    // Transform Tool interaction
+    // Transform Tool interaction (ibisPaint manual mesh & quad handles)
     if (selectedTool === 'transform') {
       if (!transformSession) {
-        activateTransformTool('uniform');
+        activateTransformTool(lastTransformModeRef.current || 'warp');
         return;
       }
       const hitRadius = Math.max(26, 40 / (baseScale * zoom));
       if (transformSession.mode === 'warp') {
+        const rotPos = getWarpTopRotateHandlePos(transformSession, project.width);
+        if (Math.hypot(rotPos.x - pt.x, rotPos.y - pt.y) <= hitRadius) {
+          activeTransformHandleRef.current = 'rotate';
+          setActiveTransformHandle('rotate');
+          transformDragLastRef.current = pt;
+          return;
+        }
         let bestIdx = -1;
         let bestD = hitRadius;
         transformSession.warpPoints.forEach((wp, idx) => {
@@ -9565,6 +9643,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         if (bestIdx >= 0) {
           activeTransformHandleRef.current = bestIdx;
           setActiveTransformHandle(bestIdx);
+          transformDragLastRef.current = pt;
+        } else if (isPointInWarpMesh(pt, transformSession)) {
+          activeTransformHandleRef.current = 'move';
+          setActiveTransformHandle('move');
+          transformDragLastRef.current = pt;
+        } else {
+          activeTransformHandleRef.current = 'rotate';
+          setActiveTransformHandle('rotate');
+          transformDragLastRef.current = pt;
         }
       } else {
         const rotPos = getRotateHandlePos(transformSession.corners, project.width);
@@ -9587,10 +9674,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           activeTransformHandleRef.current = bestCorner;
           setActiveTransformHandle(bestCorner);
           transformDragLastRef.current = pt;
-        } else if (isPointInQuad(pt, transformSession.corners)) {
-          activeTransformHandleRef.current = 'move';
-          setActiveTransformHandle('move');
-          transformDragLastRef.current = pt;
+        } else {
+          const edgeMids = getTransformEdgeMidpoints(transformSession.corners);
+          let bestEdge = -1;
+          let bestED = hitRadius;
+          edgeMids.forEach((mp, idx) => {
+            const d = Math.hypot(mp.x - pt.x, mp.y - pt.y);
+            if (d <= bestED) {
+              bestED = d;
+              bestEdge = idx;
+            }
+          });
+          if (bestEdge >= 0) {
+            activeTransformHandleRef.current = `edge:${bestEdge}` as TransformHandle;
+            setActiveTransformHandle(`edge:${bestEdge}` as TransformHandle);
+            transformDragLastRef.current = pt;
+          } else if (isPointInQuad(pt, transformSession.corners)) {
+            activeTransformHandleRef.current = 'move';
+            setActiveTransformHandle('move');
+            transformDragLastRef.current = pt;
+          } else {
+            activeTransformHandleRef.current = 'rotate';
+            setActiveTransformHandle('rotate');
+            transformDragLastRef.current = pt;
+          }
         }
       }
       return;
@@ -11025,43 +11132,145 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    if (selectedTool === 'move-object' && moveObjectHandleRef.current) {
-      const lastPt = moveObjectLastPtRef.current || pt;
+    if (selectedTool === 'move-object' && moveObjectHandleRef.current && moveObjectDragStartRef.current) {
+      const handle = moveObjectHandleRef.current;
+      const start = moveObjectDragStartRef.current;
       moveObjectLastPtRef.current = pt;
 
-      if (moveObjectHandleRef.current === 'move') {
-        const dx = pt.x - lastPt.x;
-        const dy = pt.y - lastPt.y;
+      const bcLocalX = start.bounds.x + start.bounds.width / 2 - start.pivotBaseX;
+      const bcLocalY = start.bounds.y + start.bounds.height / 2 - start.pivotBaseY;
+      const computeOffsetForBoxCenter = (
+        targetBoxCenter: Point,
+        rotDeg: number,
+        sc: number,
+        scX: number,
+        scY: number
+      ) => {
+        const rad = (rotDeg * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const rx = bcLocalX * sc * scX;
+        const ry = bcLocalY * sc * scY;
+        const px = targetBoxCenter.x - (rx * cos - ry * sin);
+        const py = targetBoxCenter.y - (rx * sin + ry * cos);
+        return {
+          offsetX: Math.round((px - start.pivotBaseX) * 10) / 10,
+          offsetY: Math.round((py - start.pivotBaseY) * 10) / 10,
+        };
+      };
+
+      if (handle === 'move') {
+        const dx = pt.x - start.startPt.x;
+        const dy = pt.y - start.startPt.y;
         updateActiveLayerLiveTransform((curr) => ({
           ...curr,
-          offsetX: Math.round((curr.offsetX + dx) * 10) / 10,
-          offsetY: Math.round((curr.offsetY + dy) * 10) / 10,
+          offsetX: Math.round((start.startOffsetX + dx) * 10) / 10,
+          offsetY: Math.round((start.startOffsetY + dy) * 10) / 10,
         }));
-      } else if (moveObjectHandleRef.current === 'rotate') {
-        const currLayerEls = (project.frames[currentFrameIndex]?.elements || []).filter(
-          (el) => el.layerId === activeLayerId
+      } else if (handle === 'rotate') {
+        const a0 = Math.atan2(
+          start.startPt.y - start.boxCenter.y,
+          start.startPt.x - start.boxCenter.x
         );
-        const bounds = computeLayerElementsBounds(project.width, project.height, currLayerEls) || {
-          x: project.width * 0.25,
-          y: project.height * 0.25,
-          width: project.width * 0.5,
-          height: project.height * 0.5,
-        };
-        const lt = getActiveLayerLiveTransform();
-        const evalT = evaluateLayerLiveTransform(lt, liveTimeSecRef.current);
-        const cx = project.width / 2 + evalT.offsetX;
-        const cy = project.height / 2 + evalT.offsetY;
-        const a0 = Math.atan2(lastPt.y - cy, lastPt.x - cx);
-        const a1 = Math.atan2(pt.y - cy, pt.x - cx);
+        const a1 = Math.atan2(pt.y - start.boxCenter.y, pt.x - start.boxCenter.x);
         let dDeg = ((a1 - a0) * 180) / Math.PI;
         if (dDeg > 180) dDeg -= 360;
         if (dDeg < -180) dDeg += 360;
-        updateActiveLayerLiveTransform((curr) => {
-          let nextRot = (curr.rotation || 0) + dDeg;
-          while (nextRot > 180) nextRot -= 360;
-          while (nextRot < -180) nextRot += 360;
-          return { ...curr, rotation: Math.round(nextRot * 10) / 10 };
-        });
+        let nextRot = start.startRotation + dDeg;
+        while (nextRot > 180) nextRot -= 360;
+        while (nextRot < -180) nextRot += 360;
+        nextRot = Math.round(nextRot * 10) / 10;
+        const { offsetX, offsetY } = computeOffsetForBoxCenter(
+          start.boxCenter,
+          nextRot,
+          start.startScale,
+          start.startScaleX,
+          start.startScaleY
+        );
+        updateActiveLayerLiveTransform((curr) => ({
+          ...curr,
+          rotation: nextRot,
+          offsetX,
+          offsetY,
+        }));
+      } else if (handle.startsWith('corner:')) {
+        const cIdx = Number(handle.slice(7));
+        const oppIdx = (cIdx + 2) % 4;
+        const anchor = start.corners[oppIdx];
+        const origCorner = start.corners[cIdx];
+        const diagX = origCorner.x - anchor.x;
+        const diagY = origCorner.y - anchor.y;
+        const origLen = Math.hypot(diagX, diagY);
+        if (origLen >= 1) {
+          const ux = diagX / origLen;
+          const uy = diagY / origLen;
+          const proj = (pt.x - anchor.x) * ux + (pt.y - anchor.y) * uy;
+          const newLen = Math.max(24, proj);
+          const factor = Math.max(0.12, Math.min(8, newLen / origLen));
+          const nextScale =
+            Math.round(Math.max(0.1, Math.min(6, start.startScale * factor)) * 1000) / 1000;
+          const actualFactor = nextScale / Math.max(0.08, start.startScale);
+          const nextBoxCenter = {
+            x: anchor.x + (start.boxCenter.x - anchor.x) * actualFactor,
+            y: anchor.y + (start.boxCenter.y - anchor.y) * actualFactor,
+          };
+          const { offsetX, offsetY } = computeOffsetForBoxCenter(
+            nextBoxCenter,
+            start.startRotation,
+            nextScale,
+            start.startScaleX,
+            start.startScaleY
+          );
+          updateActiveLayerLiveTransform((curr) => ({
+            ...curr,
+            scale: nextScale,
+            offsetX,
+            offsetY,
+          }));
+        }
+      } else if (handle.startsWith('edge:')) {
+        const eIdx = Number(handle.slice(5));
+        const oppIdx = (eIdx + 2) % 4;
+        const edgeMid = start.edgeMidpoints[eIdx];
+        const oppMid = start.edgeMidpoints[oppIdx];
+        const vx = edgeMid.x - oppMid.x;
+        const vy = edgeMid.y - oppMid.y;
+        const origLen = Math.hypot(vx, vy);
+        if (origLen >= 1) {
+          const ux = vx / origLen;
+          const uy = vy / origLen;
+          const proj = (pt.x - oppMid.x) * ux + (pt.y - oppMid.y) * uy;
+          const newLen = Math.max(20, proj);
+          const factor = Math.max(0.12, Math.min(8, newLen / origLen));
+          const isVertical = eIdx === 0 || eIdx === 2;
+          const nextScaleX = isVertical
+            ? start.startScaleX
+            : Math.round(Math.max(0.1, Math.min(6, start.startScaleX * factor)) * 1000) / 1000;
+          const nextScaleY = isVertical
+            ? Math.round(Math.max(0.1, Math.min(6, start.startScaleY * factor)) * 1000) / 1000
+            : start.startScaleY;
+          const actualFactor = isVertical
+            ? nextScaleY / Math.max(0.08, start.startScaleY)
+            : nextScaleX / Math.max(0.08, start.startScaleX);
+          const nextBoxCenter = {
+            x: oppMid.x + (start.boxCenter.x - oppMid.x) * actualFactor,
+            y: oppMid.y + (start.boxCenter.y - oppMid.y) * actualFactor,
+          };
+          const { offsetX, offsetY } = computeOffsetForBoxCenter(
+            nextBoxCenter,
+            start.startRotation,
+            start.startScale,
+            nextScaleX,
+            nextScaleY
+          );
+          updateActiveLayerLiveTransform((curr) => ({
+            ...curr,
+            scaleX: nextScaleX,
+            scaleY: nextScaleY,
+            offsetX,
+            offsetY,
+          }));
+        }
       }
       return;
     }
@@ -11076,34 +11285,23 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setTransformSession((prev) => {
         if (!prev) return null;
         if (prev.mode === 'warp' && typeof handle === 'number') {
-          const nextWarp = prev.warpPoints.map((wp, idx) => (idx === handle ? pt : wp));
-          return { ...prev, warpPoints: nextWarp };
+          return applyTransformWarpNodeDrag(prev, handle, pt);
         }
         if (handle === 'move') {
-          const moved: [Point, Point, Point, Point] = [
-            { x: prev.corners[0].x + dx, y: prev.corners[0].y + dy },
-            { x: prev.corners[1].x + dx, y: prev.corners[1].y + dy },
-            { x: prev.corners[2].x + dx, y: prev.corners[2].y + dy },
-            { x: prev.corners[3].x + dx, y: prev.corners[3].y + dy },
-          ];
-          return { ...prev, corners: moved };
+          return moveTransformSession(prev, dx, dy);
         }
         if (handle === 'rotate') {
-          const center = getQuadCenter(prev.corners);
+          const center = getTransformSessionCenter(prev);
           const a0 = Math.atan2(lastPt.y - center.y, lastPt.x - center.x);
           const a1 = Math.atan2(pt.y - center.y, pt.x - center.x);
-          const dA = a1 - a0;
-          const cos = Math.cos(dA);
-          const sin = Math.sin(dA);
-          const rotated = prev.corners.map((c) => {
-            const rx = c.x - center.x;
-            const ry = c.y - center.y;
-            return {
-              x: center.x + rx * cos - ry * sin,
-              y: center.y + rx * sin + ry * cos,
-            };
-          }) as [Point, Point, Point, Point];
-          return { ...prev, corners: rotated };
+          return rotateTransformSession(prev, center, a1 - a0);
+        }
+        if (typeof handle === 'string' && handle.startsWith('edge:')) {
+          const eIdx = Number(handle.slice(5)) as 0 | 1 | 2 | 3;
+          return {
+            ...prev,
+            corners: scaleQuadFromEdge(prev.corners, eIdx, pt, prev.mode),
+          };
         }
         if (typeof handle === 'number') {
           if (prev.mode === 'uniform') {
@@ -12162,6 +12360,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const hadHandle = moveObjectHandleRef.current !== null;
       moveObjectHandleRef.current = null;
       moveObjectLastPtRef.current = null;
+      moveObjectDragStartRef.current = null;
       setMoveObjectHandle(null);
       if (hadHandle) {
         commitLiveStateSnapshot();
@@ -15742,12 +15941,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <button
               onClick={() => {
                 commitLiveStateSnapshot();
-                activateTransformTool('uniform');
+                activateTransformTool('warp');
               }}
               className="px-2.5 py-1 bg-neutral-800/80 hover:bg-neutral-700 text-white text-xs font-semibold rounded-xl flex items-center gap-1 min-h-[34px] whitespace-nowrap shrink-0"
-              title="Girar, inclinar o deformar en 3D"
+              title="Dar forma manual con la malla"
             >
-              <Maximize2 className="w-3.5 h-3.5" /> Rotar/3D
+              <Maximize2 className="w-3.5 h-3.5" /> Malla / Transformar
             </button>
             <button
               onClick={() => {
@@ -15761,382 +15960,191 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </div>
         )}
 
-        {/* MOVER OBJETO FLOATING CONTROL BAR (Arriba/Abajo, Izq/Der, Rotación y Bucle Automático) */}
+        {/* MOVER OBJETO COMPACT MANUAL BAR (ibisPaint-style: handles directos en el lienzo, sin menú de escala/rotación) */}
         {(selectedTool === 'move-object' || moveObjectPinned) && !isPlaying && (() => {
           const lt = getActiveLayerLiveTransform();
           const activeLayerObj = project.layers.find((l) => l.id === activeLayerId);
           return (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-3 left-1/2 -translate-x-1/2 w-[96vw] max-w-xl bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl p-2.5 shadow-2xl z-30 space-y-2"
+              className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 shadow-2xl z-30 space-y-2"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Move className="w-4 h-4 text-neutral-300 shrink-0" />
-                  <span className="text-xs font-bold text-white truncate">
-                    Mover Objeto · {activeLayerObj?.name || 'Capa'} (F{currentFrameIndex + 1})
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                <div className="flex items-center gap-1.5 pr-1 shrink-0">
+                  <Move className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="text-[11px] font-bold text-white whitespace-nowrap max-w-[115px] truncate">
+                    {activeLayerObj?.name || 'Capa'} · F{currentFrameIndex + 1}
                   </span>
-                  <button
-                    onClick={() => setMoveObjectPanelExpanded((v) => !v)}
-                    className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] font-semibold text-neutral-300"
-                  >
-                    {moveObjectPanelExpanded ? 'Ocultar' : 'Controles'}
-                  </button>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
-                  {selectedTool !== 'move-object' && (
-                    <button
-                      onClick={() => handleSelectToolUnified('move-object')}
-                      className="px-2 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[11px] font-semibold min-h-[34px] flex items-center gap-1"
-                      title="Activar arrastre directo en el lienzo"
-                    >
-                      <Move className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Arrastrar</span>
-                    </button>
-                  )}
+                {selectedTool !== 'move-object' && (
                   <button
-                    onClick={() => setMoveObjectPinned((p) => !p)}
-                    className={`px-2 py-1 rounded-xl border text-[11px] font-semibold min-h-[34px] flex items-center gap-1 ${
-                      moveObjectPinned
-                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                        : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-300'
-                    }`}
-                    title="Mantener este panel fijo en todos los fotogramas aunque cambies de herramienta"
+                    onClick={() => handleSelectToolUnified('move-object')}
+                    className="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[11px] font-semibold min-h-[34px] flex items-center gap-1 whitespace-nowrap shrink-0"
+                    title="Activar manipulación directa en el lienzo"
                   >
-                    {moveObjectPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
-                    <span className="hidden sm:inline">{moveObjectPinned ? 'Fijado' : 'Fijar Panel'}</span>
+                    <Move className="w-3.5 h-3.5" />
+                    <span>Manipular</span>
                   </button>
-                  <button
-                    onClick={handleResetMoveObject}
-                    className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px] min-w-[34px] flex items-center justify-center"
-                    title="Restablecer posición, rotación y bucle"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={handleBakeMoveObjectPosition}
-                    className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold min-h-[34px] flex items-center gap-1"
-                    title="Fijar posición actual en el fotograma"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Fijar</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setMoveObjectPinned(false);
-                      if (selectedTool === 'move-object') setSelectedTool('pencil');
-                    }}
-                    className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold min-h-[34px]"
-                    title="Cerrar panel de Mover Objeto y volver al pincel"
-                  >
-                    Listo
-                  </button>
-                </div>
+                )}
+
+                <button
+                  onClick={handleSwitchMoveObjectToMesh}
+                  className="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-100 text-[11px] font-semibold min-h-[34px] flex items-center gap-1 whitespace-nowrap shrink-0"
+                  title="Dar forma manualmente con malla ibisPaint"
+                >
+                  <Grid3x3 className="w-3.5 h-3.5" />
+                  <span>Malla</span>
+                </button>
+
+                <button
+                  onClick={() => setMoveObjectLoopOpen((v) => !v)}
+                  className={`px-2 py-1 rounded-xl border text-[11px] font-semibold min-h-[34px] flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                    lt.motionLoop?.enabled || moveObjectLoopOpen
+                      ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-100'
+                      : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-300'
+                  }`}
+                  title="Bucle automático de animación"
+                >
+                  <InfinityIcon className="w-3.5 h-3.5" />
+                  <span>Bucle</span>
+                </button>
+
+                <button
+                  onClick={() => setMoveObjectPinned((p) => !p)}
+                  className={`p-1.5 rounded-xl border min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0 ${
+                    moveObjectPinned
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                      : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-300'
+                  }`}
+                  title={moveObjectPinned ? 'Desfijar barra' : 'Fijar barra'}
+                >
+                  {moveObjectPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+                </button>
+
+                <button
+                  onClick={handleResetMoveObject}
+                  className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
+                  title="Restablecer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  onClick={() => handleBakeMoveObjectPosition(false)}
+                  className="px-2.5 py-1 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-[11px] font-semibold min-h-[34px] flex items-center gap-1 whitespace-nowrap shrink-0"
+                  title="Fijar en el fotograma actual"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Fijar</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setMoveObjectPinned(false);
+                    setMoveObjectLoopOpen(false);
+                    if (selectedTool === 'move-object') setSelectedTool('pencil');
+                  }}
+                  className="px-2.5 py-1 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-[11px] font-semibold min-h-[34px] whitespace-nowrap shrink-0"
+                  title="Cerrar y volver al pincel"
+                >
+                  Listo
+                </button>
               </div>
 
-              {moveObjectPanelExpanded && (
-                <div className="space-y-2 pt-1 border-t border-neutral-800">
-                  {/* Directional D-Pad + Rotation + Scale */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
-                      <button
-                        onPointerDown={() => startMoveRepeat(-6, 0)}
-                        onPointerUp={() => stopMoveRepeat(true)}
-                        onPointerLeave={() => stopMoveRepeat(true)}
-                        onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
-                        title="Mover izquierda"
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        onPointerDown={() => startMoveRepeat(0, -6)}
-                        onPointerUp={() => stopMoveRepeat(true)}
-                        onPointerLeave={() => stopMoveRepeat(true)}
-                        onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
-                        title="Mover arriba"
-                      >
-                        <ArrowUp className="w-4 h-4" />
-                      </button>
-                      <button
-                        onPointerDown={() => startMoveRepeat(0, 6)}
-                        onPointerUp={() => stopMoveRepeat(true)}
-                        onPointerLeave={() => stopMoveRepeat(true)}
-                        onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
-                        title="Mover abajo"
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </button>
-                      <button
-                        onPointerDown={() => startMoveRepeat(6, 0)}
-                        onPointerUp={() => stopMoveRepeat(true)}
-                        onPointerLeave={() => stopMoveRepeat(true)}
-                        onPointerCancel={() => stopMoveRepeat(true)}
-                        className="w-9 h-9 rounded-lg bg-neutral-800 hover:bg-neutral-800/40 active:bg-neutral-700 text-white flex items-center justify-center"
-                        title="Mover derecha"
-                      >
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <div className="flex-1 min-w-[170px] bg-neutral-950 px-2.5 py-1.5 rounded-xl border border-neutral-800 space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-neutral-300 flex items-center gap-1">
-                          <RotateCw className="w-3 h-3 text-neutral-300" /> Rotación
-                        </span>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() =>
-                              updateActiveLayerLiveTransform(
-                                (c) => ({
-                                  ...c,
-                                  rotation: Math.max(-180, Math.round(c.rotation - 15)),
-                                }),
-                                true
-                              )
-                            }
-                            className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] font-mono text-neutral-200"
-                          >
-                            -15°
-                          </button>
-                          <span className="font-mono tabular-nums text-neutral-300 w-10 text-center">
-                            {Math.round(lt.rotation)}°
-                          </span>
-                          <button
-                            onClick={() =>
-                              updateActiveLayerLiveTransform(
-                                (c) => ({
-                                  ...c,
-                                  rotation: Math.min(180, Math.round(c.rotation + 15)),
-                                }),
-                                true
-                              )
-                            }
-                            className="px-1.5 py-0.5 rounded bg-neutral-800 text-[10px] font-mono text-neutral-200"
-                          >
-                            +15°
-                          </button>
-                        </div>
-                      </div>
-                      <input
-                        type="range"
-                        min={-180}
-                        max={180}
-                        step={1}
-                        value={lt.rotation}
-                        onChange={(e) =>
-                          updateActiveLayerLiveTransform((c) => ({
+              {moveObjectLoopOpen && (
+                <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      onClick={() =>
+                        updateActiveLayerLiveTransform(
+                          (c) => ({
                             ...c,
-                            rotation: Number(e.target.value),
-                          }))
-                        }
-                        onPointerUp={commitLiveStateSnapshot}
-                        onPointerCancel={commitLiveStateSnapshot}
-                        className="w-full studio-slider"
-                      />
-                    </div>
-
-                    <div className="w-32 bg-neutral-950 px-2.5 py-1.5 rounded-xl border border-neutral-800 space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-neutral-300">Escala</span>
-                        <span className="font-mono tabular-nums text-neutral-300">
-                          {Math.round((lt.scale || 1) * 100)}%
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0.25}
-                        max={2.5}
-                        step={0.05}
-                        value={lt.scale || 1}
-                        onChange={(e) =>
-                          updateActiveLayerLiveTransform((c) => ({
-                            ...c,
-                            scale: Number(e.target.value),
-                          }))
-                        }
-                        onPointerUp={commitLiveStateSnapshot}
-                        onPointerCancel={commitLiveStateSnapshot}
-                        className="w-full studio-slider"
-                      />
-                    </div>
+                            motionLoop: {
+                              ...c.motionLoop,
+                              enabled: !c.motionLoop.enabled,
+                              mode:
+                                c.motionLoop.mode === 'none'
+                                  ? 'vertical'
+                                  : c.motionLoop.mode,
+                            },
+                          }),
+                          true
+                        )
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border ${
+                        lt.motionLoop?.enabled
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-900 border-neutral-700 text-neutral-300 hover:bg-neutral-800'
+                      }`}
+                    >
+                      <InfinityIcon className="w-3.5 h-3.5" />
+                      <span>
+                        {lt.motionLoop?.enabled
+                          ? 'Bucle Movimiento: ON'
+                          : 'Activar Bucle Automático'}
+                      </span>
+                    </button>
                   </div>
 
-                  {/* Autonomous Real-Time Loop Motion */}
-                  <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-2 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        onClick={() =>
-                          updateActiveLayerLiveTransform(
-                            (c) => ({
-                              ...c,
-                              motionLoop: {
-                                ...c.motionLoop,
-                                enabled: !c.motionLoop.enabled,
-                                mode:
-                                  c.motionLoop.mode === 'none'
-                                    ? 'vertical'
-                                    : c.motionLoop.mode,
-                              },
-                            }),
-                            true
-                          )
-                        }
-                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 border ${
-                          lt.motionLoop?.enabled
-                            ? 'bg-neutral-700 border-neutral-400 text-white'
-                            : 'bg-neutral-900 border-neutral-700 text-neutral-300 hover:bg-neutral-800'
-                        }`}
-                      >
-                        <InfinityIcon className="w-3.5 h-3.5" />
-                        <span>
-                          {lt.motionLoop?.enabled
-                            ? 'Bucle Movimiento: ON'
-                            : 'Activar Bucle Automático'}
-                        </span>
-                      </button>
+                  {lt.motionLoop?.enabled && (
+                    <>
+                      <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                        {(
+                          [
+                            { id: 'vertical', label: 'Arriba/Abajo' },
+                            { id: 'horizontal', label: 'Izq/Der' },
+                            { id: 'circle', label: 'Órbita' },
+                            { id: 'figure8', label: 'Figura 8' },
+                            { id: 'rotate', label: 'Rotar 360°' },
+                            { id: 'swing', label: 'Vaivén' },
+                            ...(lt.motionLoop.customPath && lt.motionLoop.customPath.length >= 2
+                              ? [{ id: 'custom-path' as LayerObjectMotionMode, label: 'Trazo Propio' }]
+                              : []),
+                          ] as { id: LayerObjectMotionMode; label: string }[]
+                        ).map((m) => (
+                          <button
+                            key={m.id}
+                            onClick={() =>
+                              updateActiveLayerLiveTransform(
+                                (c) => ({
+                                  ...c,
+                                  motionLoop: { ...c.motionLoop, enabled: true, mode: m.id },
+                                }),
+                                true
+                              )
+                            }
+                            className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                              lt.motionLoop.mode === m.id
+                                ? 'bg-neutral-700 text-white'
+                                : 'bg-neutral-800 text-neutral-300 hover:text-white'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
 
-                      <span className="text-[10px] font-mono text-neutral-400">
-                        X:{Math.round(lt.offsetX)} Y:{Math.round(lt.offsetY)}
-                      </span>
-                    </div>
-
-                    {lt.motionLoop?.enabled && (
-                      <>
-                        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                          {(
-                            [
-                              { id: 'vertical', label: 'Arriba/Abajo' },
-                              { id: 'horizontal', label: 'Izq/Der' },
-                              { id: 'circle', label: 'Órbita' },
-                              { id: 'figure8', label: 'Figura 8' },
-                              { id: 'rotate', label: 'Rotar 360°' },
-                              { id: 'swing', label: 'Vaivén' },
-                              ...(lt.motionLoop.customPath && lt.motionLoop.customPath.length >= 2
-                                ? [{ id: 'custom-path' as LayerObjectMotionMode, label: 'Trazo Propio' }]
-                                : []),
-                            ] as { id: LayerObjectMotionMode; label: string }[]
-                          ).map((m) => (
-                            <button
-                              key={m.id}
-                              onClick={() =>
-                                updateActiveLayerLiveTransform(
-                                  (c) => ({
-                                    ...c,
-                                    motionLoop: { ...c.motionLoop, enabled: true, mode: m.id },
-                                  }),
-                                  true
-                                )
-                              }
-                              className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                                lt.motionLoop.mode === m.id
-                                  ? 'bg-neutral-700 text-white'
-                                  : 'bg-neutral-800 text-neutral-300 hover:text-white'
-                              }`}
-                            >
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2.5">
-                          {lt.motionLoop.mode === 'swing' ? (
-                            <div>
-                              <div className="flex justify-between text-[10px] mb-0.5">
-                                <span className="text-neutral-300">Ángulo Vaivén</span>
-                                <span className="font-mono text-neutral-300">
-                                  {lt.motionLoop.rotateAngle}°
-                                </span>
-                              </div>
-                              <input
-                                type="range"
-                                min={4}
-                                max={90}
-                                value={lt.motionLoop.rotateAngle}
-                                onChange={(e) =>
-                                  updateActiveLayerLiveTransform((c) => ({
-                                    ...c,
-                                    motionLoop: {
-                                      ...c.motionLoop,
-                                      rotateAngle: Number(e.target.value),
-                                    },
-                                  }))
-                                }
-                                onPointerUp={commitLiveStateSnapshot}
-                                onPointerCancel={commitLiveStateSnapshot}
-                                className="w-full studio-slider"
-                              />
-                            </div>
-                          ) : lt.motionLoop.mode !== 'rotate' ? (
-                            <div>
-                              <div className="flex justify-between text-[10px] mb-0.5">
-                                <span className="text-neutral-300">Rango / Amplitud</span>
-                                <span className="font-mono text-neutral-300">
-                                  {lt.motionLoop.mode === 'horizontal'
-                                    ? lt.motionLoop.amplitudeX
-                                    : lt.motionLoop.amplitudeY}
-                                  px
-                                </span>
-                              </div>
-                              <input
-                                type="range"
-                                min={4}
-                                max={180}
-                                value={
-                                  lt.motionLoop.mode === 'horizontal'
-                                    ? lt.motionLoop.amplitudeX
-                                    : lt.motionLoop.amplitudeY
-                                }
-                                onChange={(e) => {
-                                  const v = Number(e.target.value);
-                                  updateActiveLayerLiveTransform((c) => ({
-                                    ...c,
-                                    motionLoop: {
-                                      ...c.motionLoop,
-                                      amplitudeX:
-                                        c.motionLoop.mode === 'vertical'
-                                          ? c.motionLoop.amplitudeX
-                                          : v,
-                                      amplitudeY:
-                                        c.motionLoop.mode === 'horizontal'
-                                          ? c.motionLoop.amplitudeY
-                                          : v,
-                                    },
-                                  }));
-                                }}
-                                onPointerUp={commitLiveStateSnapshot}
-                                onPointerCancel={commitLiveStateSnapshot}
-                                className="w-full studio-slider"
-                              />
-                            </div>
-                          ) : (
-                            <div className="text-[10px] text-neutral-400 flex items-center">
-                              Rotación continua 360° en tiempo real
-                            </div>
-                          )}
-
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {lt.motionLoop.mode === 'swing' ? (
                           <div>
                             <div className="flex justify-between text-[10px] mb-0.5">
-                              <span className="text-neutral-300">Velocidad</span>
+                              <span className="text-neutral-300">Ángulo Vaivén</span>
                               <span className="font-mono text-neutral-300">
-                                {lt.motionLoop.speed.toFixed(1)}x
+                                {lt.motionLoop.rotateAngle}°
                               </span>
                             </div>
                             <input
                               type="range"
-                              min={0.2}
-                              max={3}
-                              step={0.1}
-                              value={lt.motionLoop.speed}
+                              min={4}
+                              max={90}
+                              value={lt.motionLoop.rotateAngle}
                               onChange={(e) =>
                                 updateActiveLayerLiveTransform((c) => ({
                                   ...c,
                                   motionLoop: {
                                     ...c.motionLoop,
-                                    speed: Number(e.target.value),
+                                    rotateAngle: Number(e.target.value),
                                   },
                                 }))
                               }
@@ -16145,59 +16153,157 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               className="w-full studio-slider"
                             />
                           </div>
+                        ) : lt.motionLoop.mode !== 'rotate' ? (
+                          <div>
+                            <div className="flex justify-between text-[10px] mb-0.5">
+                              <span className="text-neutral-300">Rango / Amplitud</span>
+                              <span className="font-mono text-neutral-300">
+                                {lt.motionLoop.mode === 'horizontal'
+                                  ? lt.motionLoop.amplitudeX
+                                  : lt.motionLoop.amplitudeY}
+                                px
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={4}
+                              max={180}
+                              value={
+                                lt.motionLoop.mode === 'horizontal'
+                                  ? lt.motionLoop.amplitudeX
+                                  : lt.motionLoop.amplitudeY
+                              }
+                              onChange={(e) => {
+                                const v = Number(e.target.value);
+                                updateActiveLayerLiveTransform((c) => ({
+                                  ...c,
+                                  motionLoop: {
+                                    ...c.motionLoop,
+                                    amplitudeX:
+                                      c.motionLoop.mode === 'vertical'
+                                        ? c.motionLoop.amplitudeX
+                                        : v,
+                                    amplitudeY:
+                                      c.motionLoop.mode === 'horizontal'
+                                        ? c.motionLoop.amplitudeY
+                                        : v,
+                                  },
+                                }));
+                              }}
+                              onPointerUp={commitLiveStateSnapshot}
+                              onPointerCancel={commitLiveStateSnapshot}
+                              className="w-full studio-slider"
+                            />
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-neutral-400 flex items-center">
+                            Rotación continua 360° en tiempo real
+                          </div>
+                        )}
+
+                        <div>
+                          <div className="flex justify-between text-[10px] mb-0.5">
+                            <span className="text-neutral-300">Velocidad</span>
+                            <span className="font-mono text-neutral-300">
+                              {lt.motionLoop.speed.toFixed(1)}x
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.2}
+                            max={3}
+                            step={0.1}
+                            value={lt.motionLoop.speed}
+                            onChange={(e) =>
+                              updateActiveLayerLiveTransform((c) => ({
+                                ...c,
+                                motionLoop: {
+                                  ...c.motionLoop,
+                                  speed: Number(e.target.value),
+                                },
+                              }))
+                            }
+                            onPointerUp={commitLiveStateSnapshot}
+                            onPointerCancel={commitLiveStateSnapshot}
+                            className="w-full studio-slider"
+                          />
                         </div>
-                      </>
-                    )}
-                  </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>
           );
         })()}
 
-        {/* TRANSFORM FLOATING CONTROL BAR */}
+        {/* TRANSFORM FLOATING CONTROL BAR (ibisPaint Manual Malla / Escala+Giro / Libre / Perspectiva) */}
         {selectedTool === 'transform' && !isPlaying && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-neutral-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
+            className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/50 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
           >
             {([
-              { id: 'uniform', label: 'Fijo (Escala+Giro)' },
+              { id: 'warp', label: 'Malla' },
+              { id: 'uniform', label: 'Escala+Giro' },
               { id: 'free', label: 'Libre' },
               { id: 'perspective', label: 'Perspectiva' },
-              { id: 'warp', label: 'Deformar' },
-              { id: 'building', label: 'Edificio 3D' },
-              { id: 'tube', label: 'Tubo 3D' },
-              { id: 'planet', label: 'Planeta 3D' },
             ] as { id: TransformMode; label: string }[]).map((m) => (
               <button
                 key={m.id}
                 onClick={() => handleChangeTransformMode(m.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[34px] shrink-0 ${
                   transformSession?.mode === m.id
-                    ? m.id === 'perspective'
-                      ? 'bg-neutral-700 text-white'
-                      : m.id === 'building' || m.id === 'tube' || m.id === 'planet'
-                      ? 'bg-neutral-700 text-white'
-                      : 'bg-neutral-700 text-white'
-                    : 'bg-neutral-800 text-neutral-300'
+                    ? 'bg-sky-500 text-white shadow'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
                 }`}
               >
                 {m.label}
               </button>
             ))}
+
+            {transformSession?.mode === 'warp' && (
+              <div className="flex items-center gap-1 pl-1 border-l border-neutral-700 shrink-0">
+                {([3, 4, 5, 6] as TransformWarpGridSize[]).map((sz) => (
+                  <button
+                    key={sz}
+                    onClick={() => handleChangeTransformWarpGridSize(sz)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-mono font-semibold min-h-[32px] ${
+                      transformSession.warpGridSize === sz
+                        ? 'bg-neutral-600 text-white'
+                        : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
+                    }`}
+                    title={`Malla ${sz}×${sz}`}
+                  >
+                    {sz}×{sz}
+                  </button>
+                ))}
+                <button
+                  onClick={handleToggleTransformWarpSoft}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold min-h-[32px] whitespace-nowrap ${
+                    transformSession.warpSoftMode
+                      ? 'bg-cyan-500/25 border border-cyan-400/60 text-cyan-100'
+                      : 'bg-neutral-800 hover:bg-neutral-700 text-neutral-300'
+                  }`}
+                  title="Arrastre suave con nodos cercanos"
+                >
+                  Suave
+                </button>
+              </div>
+            )}
+
             {transformSession ? (
               <>
                 <button
                   onClick={handleResetTransform}
-                  className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
-                  title="Restablecer malla"
+                  className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
+                  title="Restablecer"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
                 <button
                   onClick={handleApplyTransform}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-600 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600/90 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[34px] flex items-center gap-1 shrink-0"
                 >
                   <Check className="w-3.5 h-3.5" /> Aplicar
                 </button>
@@ -16212,7 +16318,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 setTransformSession(null);
                 setSelectedTool('pencil');
               }}
-              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
+              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white min-h-[34px] min-w-[34px] flex items-center justify-center shrink-0"
               title="Cancelar"
             >
               <X className="w-4 h-4" />
@@ -24017,7 +24123,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 ? 'bg-neutral-700 text-white shadow'
                 : 'text-neutral-300 hover:text-white hover:bg-neutral-800/80'
             }`}
-            title="Mover Objeto (Arriba/Abajo, Izq/Der, Rotar y Bucle)"
+            title="Mover Objeto (manual con esquinas, bordes, rotación y malla)"
           >
             <Move className="w-4 h-4 icon-anim-spark" />
             <span className="hidden md:inline">Mover Obj.</span>

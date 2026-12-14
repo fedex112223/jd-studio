@@ -2,6 +2,16 @@ import { MotionPathMode, MotionPathShape, Point, Project, SelectionState } from 
 import { drawElement, getCachedBitmap, registerBitmapCanvas } from './canvasRenderer';
 
 export type TransformMode = 'uniform' | 'free' | 'perspective' | 'warp' | 'building' | 'tube' | 'planet';
+export type TransformWarpGridSize = 3 | 4 | 5 | 6;
+export type TransformHandle =
+  | number
+  | 'rotate'
+  | 'move'
+  | 'edge:0'
+  | 'edge:1'
+  | 'edge:2'
+  | 'edge:3'
+  | null;
 
 export interface TransformSession {
   layerId: string;
@@ -14,7 +24,9 @@ export interface TransformSession {
   mode: TransformMode;
   /** 4 corners in order: [TL, TR, BR, BL] */
   corners: [Point, Point, Point, Point];
-  /** 3x3 grid of 9 points (row-major) for warp mode */
+  /** N x N grid of points (row-major) for warp/malla mode */
+  warpGridSize: TransformWarpGridSize;
+  warpSoftMode?: boolean;
   warpPoints: Point[];
 }
 
@@ -33,18 +45,22 @@ export function createInitialQuad(bounds: {
   ];
 }
 
-export function createInitialWarpPoints(bounds: {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}): Point[] {
+export function createInitialWarpPoints(
+  bounds: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  },
+  gridSize: TransformWarpGridSize = 4
+): Point[] {
   const pts: Point[] = [];
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 3; c++) {
+  const denom = Math.max(1, gridSize - 1);
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
       pts.push({
-        x: bounds.x + (c / 2) * bounds.width,
-        y: bounds.y + (r / 2) * bounds.height,
+        x: bounds.x + (c / denom) * bounds.width,
+        y: bounds.y + (r / denom) * bounds.height,
       });
     }
   }
@@ -188,7 +204,8 @@ export function createTransformSession(
   frameIndex: number,
   preferredLayerId: string,
   selection: SelectionState | null,
-  mode: TransformMode = 'free'
+  mode: TransformMode = 'warp',
+  warpGridSize: TransformWarpGridSize = 4
 ): TransformSession | null {
   const captured = captureLayerArtwork(project, frameIndex, preferredLayerId, selection);
   if (!captured) return null;
@@ -203,7 +220,9 @@ export function createTransformSession(
     selection,
     mode,
     corners: createInitialQuad(captured.bounds),
-    warpPoints: createInitialWarpPoints(captured.bounds),
+    warpGridSize,
+    warpSoftMode: false,
+    warpPoints: createInitialWarpPoints(captured.bounds, warpGridSize),
   };
 }
 
@@ -255,25 +274,116 @@ function evalHomographyQuad(corners: [Point, Point, Point, Point], u: number, v:
   };
 }
 
-function evalWarpGrid(warpPoints: Point[], u: number, v: number): Point {
-  const b0 = (t: number) => (1 - t) * (1 - 2 * t);
-  const b1 = (t: number) => 4 * t * (1 - t);
-  const b2 = (t: number) => t * (2 * t - 1);
+function evalCatmullRom1D(v0: number, v1: number, v2: number, v3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * v1 +
+      (-v0 + v2) * t +
+      (2 * v0 - 5 * v1 + 4 * v2 - v3) * t2 +
+      (-v0 + 3 * v1 - 3 * v2 + v3) * t3)
+  );
+}
 
-  const bu = [b0(u), b1(u), b2(u)];
-  const bv = [b0(v), b1(v), b2(v)];
+function evalCatmullRomSlice(pts: Point[], u: number): Point {
+  const n = pts.length;
+  if (n === 0) return { x: 0, y: 0 };
+  if (n === 1) return pts[0];
+  const clamped = Math.max(0, Math.min(1, u));
+  const scaled = clamped * (n - 1);
+  const seg = Math.min(n - 2, Math.floor(scaled));
+  const t = scaled - seg;
+  const p1 = pts[seg];
+  const p2 = pts[seg + 1];
+  const p0 = seg > 0 ? pts[seg - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+  const p3 = seg + 2 < n ? pts[seg + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+  return {
+    x: evalCatmullRom1D(p0.x, p1.x, p2.x, p3.x, t),
+    y: evalCatmullRom1D(p0.y, p1.y, p2.y, p3.y, t),
+  };
+}
 
-  let x = 0;
-  let y = 0;
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 3; c++) {
-      const weight = bv[r] * bu[c];
-      const pt = warpPoints[r * 3 + c];
-      x += pt.x * weight;
-      y += pt.y * weight;
+function resolveWarpGridSize(warpPoints: Point[], explicitSize?: number): TransformWarpGridSize {
+  if (explicitSize === 3 || explicitSize === 4 || explicitSize === 5 || explicitSize === 6) {
+    if (warpPoints.length === explicitSize * explicitSize) return explicitSize;
+  }
+  const inferred = Math.round(Math.sqrt(warpPoints.length));
+  if (inferred === 3 || inferred === 4 || inferred === 5 || inferred === 6) return inferred;
+  return 3;
+}
+
+export function evalWarpGrid(
+  warpPoints: Point[],
+  u: number,
+  v: number,
+  gridSize?: TransformWarpGridSize
+): Point {
+  const g = resolveWarpGridSize(warpPoints, gridSize);
+  const colSampled: Point[] = new Array(g);
+  for (let r = 0; r < g; r++) {
+    const rowSlice = warpPoints.slice(r * g, (r + 1) * g);
+    colSampled[r] = evalCatmullRomSlice(rowSlice, u);
+  }
+  return evalCatmullRomSlice(colSampled, v);
+}
+
+export function resizeTransformWarpGrid(
+  session: TransformSession,
+  newGridSize: TransformWarpGridSize
+): TransformSession {
+  const curSize = resolveWarpGridSize(session.warpPoints, session.warpGridSize);
+  if (curSize === newGridSize) {
+    return { ...session, warpGridSize: newGridSize };
+  }
+  const nextPoints: Point[] = [];
+  const denom = Math.max(1, newGridSize - 1);
+  for (let r = 0; r < newGridSize; r++) {
+    const v = r / denom;
+    for (let c = 0; c < newGridSize; c++) {
+      const u = c / denom;
+      nextPoints.push(evalWarpGrid(session.warpPoints, u, v, curSize));
     }
   }
-  return { x, y };
+  return {
+    ...session,
+    warpGridSize: newGridSize,
+    warpPoints: nextPoints,
+  };
+}
+
+export function applyTransformWarpNodeDrag(
+  session: TransformSession,
+  nodeIdx: number,
+  nextPt: Point
+): TransformSession {
+  const curTarget = session.warpPoints[nodeIdx];
+  if (!curTarget) return session;
+  const dx = nextPt.x - curTarget.x;
+  const dy = nextPt.y - curTarget.y;
+
+  if (!session.warpSoftMode) {
+    return {
+      ...session,
+      warpPoints: session.warpPoints.map((wp, idx) => (idx === nodeIdx ? nextPt : wp)),
+    };
+  }
+
+  const radius = Math.max(
+    64,
+    Math.max(session.sourceBounds.width, session.sourceBounds.height) * 0.45
+  );
+  const nextPoints = session.warpPoints.map((wp, idx) => {
+    if (idx === nodeIdx) return nextPt;
+    const d = Math.hypot(wp.x - curTarget.x, wp.y - curTarget.y);
+    if (d >= radius) return wp;
+    const w = Math.pow(1 - d / radius, 1.75) * 0.72;
+    return {
+      x: wp.x + dx * w,
+      y: wp.y + dy * w,
+    };
+  });
+  return { ...session, warpPoints: nextPoints };
 }
 
 export function drawTexturedTriangle(
@@ -377,8 +487,9 @@ function evalPlanetGrid(corners: [Point, Point, Point, Point], u: number, v: num
 }
 
 export function renderTransformPreview(ctx: CanvasRenderingContext2D, session: TransformSession) {
-  const cols = 12;
-  const rows = 12;
+  const isWarp = session.mode === 'warp';
+  const cols = isWarp ? 18 : 12;
+  const rows = isWarp ? 18 : 12;
   const sw = session.sourceWidth;
   const sh = session.sourceHeight;
   const stride = cols + 1;
@@ -392,16 +503,15 @@ export function renderTransformPreview(ctx: CanvasRenderingContext2D, session: T
       const u = c / cols;
       const idx = r * stride + c;
       srcGrid[idx] = { x: u * sw, y: v * sh };
-      dstGrid[idx] =
-        session.mode === 'warp'
-          ? evalWarpGrid(session.warpPoints, u, v)
-          : session.mode === 'building'
-          ? evalBuildingGrid(session.corners, u, v)
-          : session.mode === 'tube'
-          ? evalTubeGrid(session.corners, u, v)
-          : session.mode === 'planet'
-          ? evalPlanetGrid(session.corners, u, v)
-          : evalHomographyQuad(session.corners, u, v);
+      dstGrid[idx] = isWarp
+        ? evalWarpGrid(session.warpPoints, u, v, session.warpGridSize)
+        : session.mode === 'building'
+        ? evalBuildingGrid(session.corners, u, v)
+        : session.mode === 'tube'
+        ? evalTubeGrid(session.corners, u, v)
+        : session.mode === 'planet'
+        ? evalPlanetGrid(session.corners, u, v)
+        : evalHomographyQuad(session.corners, u, v);
     }
   }
 
@@ -517,6 +627,199 @@ export function scaleQuadUniformFromCorner(
   })) as [Point, Point, Point, Point];
 }
 
+export function getTransformSessionCenter(session: TransformSession): Point {
+  if (session.mode === 'warp' && session.warpPoints.length > 0) {
+    let sx = 0;
+    let sy = 0;
+    for (const p of session.warpPoints) {
+      sx += p.x;
+      sy += p.y;
+    }
+    return { x: sx / session.warpPoints.length, y: sy / session.warpPoints.length };
+  }
+  return getQuadCenter(session.corners);
+}
+
+export function moveTransformSession(
+  session: TransformSession,
+  dx: number,
+  dy: number
+): TransformSession {
+  return {
+    ...session,
+    corners: session.corners.map((c) => ({ x: c.x + dx, y: c.y + dy })) as [
+      Point,
+      Point,
+      Point,
+      Point,
+    ],
+    warpPoints: session.warpPoints.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+  };
+}
+
+export function rotateTransformSession(
+  session: TransformSession,
+  center: Point,
+  dAngleRad: number
+): TransformSession {
+  const cos = Math.cos(dAngleRad);
+  const sin = Math.sin(dAngleRad);
+  const rotPt = (p: Point): Point => {
+    const rx = p.x - center.x;
+    const ry = p.y - center.y;
+    return {
+      x: center.x + rx * cos - ry * sin,
+      y: center.y + rx * sin + ry * cos,
+    };
+  };
+  return {
+    ...session,
+    corners: session.corners.map(rotPt) as [Point, Point, Point, Point],
+    warpPoints: session.warpPoints.map(rotPt),
+  };
+}
+
+export function getTransformEdgeMidpoints(
+  corners: [Point, Point, Point, Point]
+): [Point, Point, Point, Point] {
+  return [
+    { x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2 }, // Top (0-1)
+    { x: (corners[1].x + corners[2].x) / 2, y: (corners[1].y + corners[2].y) / 2 }, // Right (1-2)
+    { x: (corners[2].x + corners[3].x) / 2, y: (corners[2].y + corners[3].y) / 2 }, // Bottom (2-3)
+    { x: (corners[3].x + corners[0].x) / 2, y: (corners[3].y + corners[0].y) / 2 }, // Left (3-0)
+  ];
+}
+
+export function scaleQuadFromEdge(
+  corners: [Point, Point, Point, Point],
+  edgeIdx: 0 | 1 | 2 | 3,
+  pointerPt: Point,
+  mode: TransformMode
+): [Point, Point, Point, Point] {
+  const edgePairs: readonly [number, number][] = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 0],
+  ];
+  const oppPairs: readonly [number, number][] = [
+    [3, 2],
+    [0, 3],
+    [1, 0],
+    [2, 1],
+  ];
+  const [aIdx, bIdx] = edgePairs[edgeIdx];
+  const [oaIdx, obIdx] = oppPairs[edgeIdx];
+  const next = corners.map((p) => ({ ...p })) as [Point, Point, Point, Point];
+
+  const edgeMid = {
+    x: (corners[aIdx].x + corners[bIdx].x) / 2,
+    y: (corners[aIdx].y + corners[bIdx].y) / 2,
+  };
+  const oppMid = {
+    x: (corners[oaIdx].x + corners[obIdx].x) / 2,
+    y: (corners[oaIdx].y + corners[obIdx].y) / 2,
+  };
+
+  if (mode === 'uniform') {
+    const vx = edgeMid.x - oppMid.x;
+    const vy = edgeMid.y - oppMid.y;
+    const origLen = Math.hypot(vx, vy);
+    if (origLen < 1e-3) return corners;
+    const ux = vx / origLen;
+    const uy = vy / origLen;
+    const proj = (pointerPt.x - oppMid.x) * ux + (pointerPt.y - oppMid.y) * uy;
+    const newLen = Math.max(16, proj);
+    const ratio = newLen / origLen;
+    next[aIdx] = {
+      x: corners[oaIdx].x + (corners[aIdx].x - corners[oaIdx].x) * ratio,
+      y: corners[oaIdx].y + (corners[aIdx].y - corners[oaIdx].y) * ratio,
+    };
+    next[bIdx] = {
+      x: corners[obIdx].x + (corners[bIdx].x - corners[obIdx].x) * ratio,
+      y: corners[obIdx].y + (corners[bIdx].y - corners[obIdx].y) * ratio,
+    };
+    return next;
+  }
+
+  const dx = pointerPt.x - edgeMid.x;
+  const dy = pointerPt.y - edgeMid.y;
+
+  if (mode === 'perspective') {
+    // Symmetric flare/taper along edge direction + stretch along normal
+    const ex = corners[bIdx].x - corners[aIdx].x;
+    const ey = corners[bIdx].y - corners[aIdx].y;
+    const eLen = Math.hypot(ex, ey) || 1;
+    const eux = ex / eLen;
+    const euy = ey / eLen;
+    const nux = edgeMid.x - oppMid.x;
+    const nuy = edgeMid.y - oppMid.y;
+    const nLen = Math.hypot(nux, nuy) || 1;
+    const nx = nux / nLen;
+    const ny = nuy / nLen;
+    const alongN = dx * nx + dy * ny;
+    const alongE = dx * eux + dy * euy;
+    next[aIdx] = {
+      x: corners[aIdx].x + nx * alongN - eux * alongE,
+      y: corners[aIdx].y + ny * alongN - euy * alongE,
+    };
+    next[bIdx] = {
+      x: corners[bIdx].x + nx * alongN + eux * alongE,
+      y: corners[bIdx].y + ny * alongN + euy * alongE,
+    };
+    return next;
+  }
+
+  // 'free': drag entire edge (stretch or skew manually)
+  next[aIdx] = { x: corners[aIdx].x + dx, y: corners[aIdx].y + dy };
+  next[bIdx] = { x: corners[bIdx].x + dx, y: corners[bIdx].y + dy };
+  return next;
+}
+
+export function getWarpTopRotateHandlePos(
+  session: TransformSession,
+  canvasWidth: number
+): Point {
+  const g = resolveWarpGridSize(session.warpPoints, session.warpGridSize);
+  const topLeft = session.warpPoints[0];
+  const topRight = session.warpPoints[g - 1];
+  const topMid = {
+    x: (topLeft.x + topRight.x) / 2,
+    y: (topLeft.y + topRight.y) / 2,
+  };
+  const dx = topRight.x - topLeft.x;
+  const dy = topRight.y - topLeft.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = dy / len;
+  const ny = -dx / len;
+  const dist = Math.max(36, canvasWidth * 0.045);
+  return {
+    x: topMid.x + nx * dist,
+    y: topMid.y + ny * dist,
+  };
+}
+
+export function isPointInWarpMesh(pt: Point, session: TransformSession): boolean {
+  const g = resolveWarpGridSize(session.warpPoints, session.warpGridSize);
+  const perimeter: Point[] = [];
+  for (let c = 0; c < g; c++) perimeter.push(session.warpPoints[c]);
+  for (let r = 1; r < g; r++) perimeter.push(session.warpPoints[r * g + (g - 1)]);
+  for (let c = g - 2; c >= 0; c--) perimeter.push(session.warpPoints[(g - 1) * g + c]);
+  for (let r = g - 2; r >= 1; r--) perimeter.push(session.warpPoints[r * g]);
+
+  let inside = false;
+  for (let i = 0, j = perimeter.length - 1; i < perimeter.length; j = i++) {
+    const xi = perimeter[i].x;
+    const yi = perimeter[i].y;
+    const xj = perimeter[j].x;
+    const yj = perimeter[j].y;
+    const intersect =
+      yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-6) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 export function getRotateHandlePos(
   corners: [Point, Point, Point, Point],
   canvasWidth: number
@@ -542,56 +845,105 @@ export function drawTransformOverlay(
   ctx: CanvasRenderingContext2D,
   session: TransformSession,
   canvasWidth: number,
-  activeHandleIndex: number | 'rotate' | 'move' | null
+  activeHandleIndex: TransformHandle
 ) {
   const scaleFactor = Math.max(1, canvasWidth / 850);
-  const lineW = 2.2 * scaleFactor;
-  const handleR = 11 * scaleFactor;
+  const lineW = 2.1 * scaleFactor;
+  const handleR = 10.5 * scaleFactor;
 
   ctx.save();
   if (session.mode === 'warp') {
-    // Draw 3x3 curved mesh lines
-    ctx.strokeStyle = 'rgba(37, 99, 235, 0.75)';
-    ctx.lineWidth = lineW;
-    const steps = 16;
-    for (let r = 0; r < 3; r++) {
-      const v = r / 2;
+    const g = resolveWarpGridSize(session.warpPoints, session.warpGridSize);
+    const denom = Math.max(1, g - 1);
+    const steps = 20;
+
+    // Draw N×N curved spline mesh lines (ibisPaint Mesh Form style)
+    for (let r = 0; r < g; r++) {
+      const v = r / denom;
+      const isOuter = r === 0 || r === g - 1;
+      ctx.strokeStyle = isOuter ? 'rgba(56, 189, 248, 0.95)' : 'rgba(56, 189, 248, 0.52)';
+      ctx.lineWidth = isOuter ? lineW * 1.15 : lineW * 0.78;
       ctx.beginPath();
       for (let s = 0; s <= steps; s++) {
-        const pt = evalWarpGrid(session.warpPoints, s / steps, v);
+        const pt = evalWarpGrid(session.warpPoints, s / steps, v, g);
         if (s === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
       }
       ctx.stroke();
     }
-    for (let c = 0; c < 3; c++) {
-      const u = c / 2;
+    for (let c = 0; c < g; c++) {
+      const u = c / denom;
+      const isOuter = c === 0 || c === g - 1;
+      ctx.strokeStyle = isOuter ? 'rgba(56, 189, 248, 0.95)' : 'rgba(56, 189, 248, 0.52)';
+      ctx.lineWidth = isOuter ? lineW * 1.15 : lineW * 0.78;
       ctx.beginPath();
       for (let s = 0; s <= steps; s++) {
-        const pt = evalWarpGrid(session.warpPoints, u, s / steps);
+        const pt = evalWarpGrid(session.warpPoints, u, s / steps, g);
         if (s === 0) ctx.moveTo(pt.x, pt.y);
         else ctx.lineTo(pt.x, pt.y);
       }
       ctx.stroke();
     }
 
-    // Draw 9 warp handles
+    // Center crosshair
+    const center = getTransformSessionCenter(session);
+    const ch = 8 * scaleFactor;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 1.6 * scaleFactor;
+    ctx.beginPath();
+    ctx.moveTo(center.x - ch, center.y);
+    ctx.lineTo(center.x + ch, center.y);
+    ctx.moveTo(center.x, center.y - ch);
+    ctx.lineTo(center.x, center.y + ch);
+    ctx.stroke();
+
+    // Top rotation handle stalk + circle for whole-mesh rotation
+    const topLeft = session.warpPoints[0];
+    const topRight = session.warpPoints[g - 1];
+    const topMid = { x: (topLeft.x + topRight.x) / 2, y: (topLeft.y + topRight.y) / 2 };
+    const rotPos = getWarpTopRotateHandlePos(session, canvasWidth);
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = lineW;
+    ctx.beginPath();
+    ctx.moveTo(topMid.x, topMid.y);
+    ctx.lineTo(rotPos.x, rotPos.y);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(rotPos.x, rotPos.y, handleR * 0.92, 0, Math.PI * 2);
+    ctx.fillStyle = activeHandleIndex === 'rotate' ? '#f59e0b' : '#10b981';
+    ctx.fill();
+    ctx.lineWidth = 2.4 * scaleFactor;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // Draw N×N mesh control nodes
+    const nodeR = Math.max(7.2, (g >= 5 ? 8.5 : 10) * scaleFactor);
     session.warpPoints.forEach((pt, idx) => {
+      const r = Math.floor(idx / g);
+      const c = idx % g;
+      const isCorner = (r === 0 || r === g - 1) && (c === 0 || c === g - 1);
       const active = activeHandleIndex === idx;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, handleR, 0, Math.PI * 2);
-      ctx.fillStyle = active ? '#f59e0b' : '#2563eb';
+      ctx.arc(pt.x, pt.y, isCorner ? nodeR * 1.12 : nodeR * 0.92, 0, Math.PI * 2);
+      ctx.fillStyle = active
+        ? '#f59e0b'
+        : isCorner
+        ? '#2563eb'
+        : session.warpSoftMode
+        ? '#0ea5e9'
+        : '#38bdf8';
       ctx.fill();
-      ctx.lineWidth = 2.5 * scaleFactor;
+      ctx.lineWidth = 2.2 * scaleFactor;
       ctx.strokeStyle = '#ffffff';
       ctx.stroke();
     });
   } else {
     const [p0, p1, p2, p3] = session.corners;
-    // Subtle perspective grid inside quad
-    ctx.strokeStyle = 'rgba(37, 99, 235, 0.35)';
-    ctx.lineWidth = 1.4 * scaleFactor;
-    for (const t of [0.333, 0.666]) {
+    // 4×4 internal visual mesh inside quad
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
+    ctx.lineWidth = 1.3 * scaleFactor;
+    for (const t of [0.25, 0.5, 0.75]) {
       const top = evalHomographyQuad(session.corners, t, 0);
       const bot = evalHomographyQuad(session.corners, t, 1);
       ctx.beginPath();
@@ -608,12 +960,13 @@ export function drawTransformOverlay(
     }
 
     // Outer boundary
-    ctx.strokeStyle =
+    const frameColor =
       session.mode === 'perspective'
-        ? '#7c3aed'
+        ? '#8b5cf6'
         : session.mode === 'uniform'
-        ? '#e4e4e7'
+        ? '#38bdf8'
         : '#2563eb';
+    ctx.strokeStyle = frameColor;
     ctx.lineWidth = lineW;
     ctx.beginPath();
     ctx.moveTo(p0.x, p0.y);
@@ -623,9 +976,23 @@ export function drawTransformOverlay(
     ctx.closePath();
     ctx.stroke();
 
+    // Center crosshair
+    const center = getQuadCenter(session.corners);
+    const ch = 8 * scaleFactor;
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = 1.6 * scaleFactor;
+    ctx.beginPath();
+    ctx.moveTo(center.x - ch, center.y);
+    ctx.lineTo(center.x + ch, center.y);
+    ctx.moveTo(center.x, center.y - ch);
+    ctx.lineTo(center.x, center.y + ch);
+    ctx.stroke();
+
     // Rotation handle stalk
     const topMid = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
     const rotPos = getRotateHandlePos(session.corners, canvasWidth);
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = lineW;
     ctx.beginPath();
     ctx.moveTo(topMid.x, topMid.y);
     ctx.lineTo(rotPos.x, rotPos.y);
@@ -639,18 +1006,26 @@ export function drawTransformOverlay(
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
 
+    // 4 edge midpoint handles (for manual horizontal/vertical/perspective edge dragging)
+    const edges = getTransformEdgeMidpoints(session.corners);
+    edges.forEach((ep, eIdx) => {
+      const active = activeHandleIndex === `edge:${eIdx}`;
+      const size = handleR * 0.86;
+      ctx.beginPath();
+      ctx.rect(ep.x - size, ep.y - size, size * 2, size * 2);
+      ctx.fillStyle = active ? '#f59e0b' : frameColor;
+      ctx.fill();
+      ctx.lineWidth = 2.2 * scaleFactor;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+    });
+
     // 4 corner handles
     session.corners.forEach((pt, idx) => {
       const active = activeHandleIndex === idx;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, handleR, 0, Math.PI * 2);
-      ctx.fillStyle = active
-        ? '#f59e0b'
-        : session.mode === 'perspective'
-        ? '#7c3aed'
-        : session.mode === 'uniform'
-        ? '#27272a'
-        : '#2563eb';
+      ctx.fillStyle = active ? '#f59e0b' : frameColor;
       ctx.fill();
       ctx.lineWidth = 2.5 * scaleFactor;
       ctx.strokeStyle = '#ffffff';
