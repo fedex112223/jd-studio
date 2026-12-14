@@ -46,7 +46,9 @@ import {
   getDeviceStorageDiagnostics,
   loadMaterialsFromDevice,
   saveMaterialsToDevice,
+  syncPrivateVaultsFromDevice,
 } from '../utils/deviceStorage';
+import { rememberOwnedVaultId } from '../utils/privateVaultCrypto';
 import { parseAndImportJdFile } from '../utils/jdImporter';
 import {
   apiUrl,
@@ -154,6 +156,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [privateSearchQuery, setPrivateSearchQuery] = useState('');
   const [privateVaults, setPrivateVaults] = useState<PrivateProjectPublicSummary[]>([]);
   const [privateSearchLoading, setPrivateSearchLoading] = useState(false);
+  const [, setOwnedSyncTick] = useState(0);
   const [createPrivateOpen, setCreatePrivateOpen] = useState(false);
   const [createPrivateSourceId, setCreatePrivateSourceId] = useState<string | null>(null);
   const [unlockModalState, setUnlockModalState] = useState<{
@@ -278,6 +281,31 @@ export const HomeView: React.FC<HomeViewProps> = ({
       window.clearTimeout(timer);
     };
   }, [privateSearchQuery, firebaseUser?.uid]);
+
+  // Hydrate owned remote vault IDs from IndexedDB so project creators keep Nombre y Clave access
+  useEffect(() => {
+    let active = true;
+    syncPrivateVaultsFromDevice()
+      .then((records) => {
+        if (!active || !records.length) return;
+        let restored = false;
+        for (const rec of records) {
+          if (rec.createdByMe) {
+            rememberOwnedVaultId(rec.id);
+            restored = true;
+          }
+        }
+        if (restored) {
+          setOwnedSyncTick((tick) => tick + 1);
+        }
+      })
+      .catch(() => {
+        // ignore device storage read failures
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Live subscription to creator-published community invitation cards visible across the entire server
   useEffect(() => {
@@ -634,10 +662,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <button
             onClick={() => setCreatorOpen(true)}
-            className="h-10 sm:h-11 px-3 sm:px-4 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 studio-sheen-btn"
+            aria-label="Nuevo Lienzo"
+            className="h-10 sm:h-11 px-2.5 sm:px-4 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0 studio-sheen-btn"
           >
-            <Plus className="w-4 h-4 icon-anim-plus" />
-            <span>Nuevo Lienzo</span>
+            <Plus className="w-4 h-4 icon-anim-plus shrink-0" />
+            <span className="hidden sm:inline">Nuevo Lienzo</span>
+            <span className="sm:hidden">Lienzo</span>
           </button>
         </div>
       </header>
@@ -1340,7 +1370,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {privateVaults.map((vault) => {
                 const isOwner = isVaultOwnedByCurrentUser(vault, firebaseUser);
                 const canEditMeta = creatorMode || isOwner;
-                const canDelete = !vault.ownerUid || vault.ownerUid === firebaseUser?.uid;
+                const canDelete = creatorMode || isOwner || !vault.ownerUid;
                 const isOpening = openingVaultId === vault.id;
                 const sourceLabel =
                   vault.source === 'cloud'

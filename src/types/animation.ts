@@ -1173,6 +1173,8 @@ export interface UnlockedPrivateSession {
   authProof: string;
   dekBase64?: string;
   wrappedDek?: string;
+  saltBase64?: string;
+  iterations?: number;
   keyVersion?: number;
   createdByMe?: boolean;
   openedByCreator?: boolean;

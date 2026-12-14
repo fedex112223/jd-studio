@@ -1114,6 +1114,11 @@ function toPublicSummary(v: StoredServerVault) {
     frameCount: v.frameCount,
     layerCount: v.layerCount,
     authSalt: v.authSalt,
+    algorithm: v.crypto?.algorithm,
+    kdf: v.crypto?.kdf,
+    iterations: v.crypto?.iterations,
+    saltBase64: v.crypto?.saltBase64,
+    ivBase64: v.crypto?.ivBase64,
     wrappedDek: v.crypto?.wrappedDek,
     keyVersion: v.crypto?.keyVersion,
     createdAt: v.createdAt,
@@ -1369,6 +1374,23 @@ app.post('/api/private-vaults', async (req, res) => {
   }
 });
 
+app.get('/api/private-vaults/:id', async (req, res) => {
+  try {
+    const vaultId = String(req.params.id || '');
+    if (!SAFE_VAULT_ID_RE.test(vaultId)) {
+      return res.status(400).json({ error: 'Identificador de proyecto inválido.' });
+    }
+    const record = await readVaultRecord(vaultId);
+    if (!record) {
+      return res.status(404).json({ error: 'Proyecto remoto cifrado no encontrado.' });
+    }
+    res.json({ summary: toPublicSummary(record) });
+  } catch (err) {
+    console.error('Error reading private vault summary:', err);
+    res.status(500).json({ error: 'No se pudo consultar el resumen del proyecto remoto.' });
+  }
+});
+
 app.post('/api/private-vaults/:id/unlock', async (req, res) => {
   try {
     const vaultId = String(req.params.id || '');
@@ -1496,9 +1518,17 @@ app.put('/api/private-vaults/:id', async (req, res) => {
         : nextCrypto.wrappedDek;
     const nextKeyVersion =
       body.keyVersion === 2 ? 2 : body.keyVersion === 1 ? 1 : nextCrypto.keyVersion;
+    const bodyIterations = Math.round(Number(body.iterations) || 0);
+    const nextIterations =
+      bodyIterations >= 10000 && bodyIterations <= 2000000
+        ? bodyIterations
+        : nextCrypto.iterations;
     const mergedCrypto: StoredServerVault['crypto'] = {
       ...nextCrypto,
-      ...(typeof body.saltBase64 === 'string' && body.saltBase64.length >= 8
+      iterations: nextIterations,
+      ...(typeof body.saltBase64 === 'string' &&
+      body.saltBase64.length >= 8 &&
+      body.saltBase64.length <= 256
         ? { saltBase64: body.saltBase64 }
         : {}),
       ...(nextWrappedDek ? { wrappedDek: nextWrappedDek } : {}),
@@ -1570,6 +1600,19 @@ app.delete('/api/private-vaults/:id', async (req, res) => {
     const record = await readVaultRecord(vaultId);
     if (!record) {
       return res.status(404).json({ error: 'Proyecto remoto cifrado no encontrado.' });
+    }
+
+    const hasOwnershipLock = Boolean(record.ownerUid || record.ownerDeviceHash);
+    const role = await resolvePrivilegedVaultRole(req, record);
+    const authProof = extractBearerAuthProof(req);
+    const validProof = authProof
+      ? verifyServerAuthProof(authProof, record.serverAuthSalt, record.serverAuthHash)
+      : false;
+
+    if (hasOwnershipLock && !role && !validProof) {
+      return res.status(403).json({
+        error: 'Solo el creador de JD studio o el dueño del proyecto pueden eliminarlo.',
+      });
     }
 
     await fs.unlink(filePath);

@@ -37,6 +37,7 @@ import {
 } from '../utils/firebaseClient';
 import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
 import { EditableNumericBadge } from './EditableNumericBadge';
+import { isCreatorUser } from '../utils/themeTokens';
 
 interface CreatePrivateVaultModalProps {
   open: boolean;
@@ -785,7 +786,10 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
 
   const isDelete = mode === 'delete';
   const isCloudOwnedByOther = Boolean(
-    isDelete && vault.ownerUid && firebaseUser?.uid !== vault.ownerUid
+    isDelete &&
+      vault.ownerUid &&
+      firebaseUser?.uid !== vault.ownerUid &&
+      !isCreatorUser(firebaseUser)
   );
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -834,9 +838,9 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden studio-modal-content"
+        className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden studio-modal-content"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${
@@ -865,7 +869,7 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 touch-scroll-y flex-1 min-h-0">
           {/* Public Info Summary */}
           <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-3 flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -1020,6 +1024,7 @@ export const EditPrivateVaultModal: React.FC<EditPrivateVaultModalProps> = ({
   onClose,
   onUpdated,
 }) => {
+  const { user: firebaseUser } = useFirebaseAuthState();
   const [publicName, setPublicName] = useState('');
   const [ownerAlias, setOwnerAlias] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -1028,7 +1033,9 @@ export const EditPrivateVaultModal: React.FC<EditPrivateVaultModalProps> = ({
   const [needsLegacyCurrentPassword, setNeedsLegacyCurrentPassword] = useState(false);
   const [showPasswords, setShowPasswords] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
   const [error, setError] = useState('');
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
 
   useEffect(() => {
     if (!vault) return;
@@ -1040,9 +1047,32 @@ export const EditPrivateVaultModal: React.FC<EditPrivateVaultModalProps> = ({
     setNeedsLegacyCurrentPassword(false);
     setShowPasswords(false);
     setError('');
+    setUnauthorizedDomain(null);
   }, [vault?.id]);
 
   if (!vault || typeof document === 'undefined') return null;
+
+  const needsCloudAuthForSave = Boolean(
+    vault.source === 'cloud' && (!firebaseUser || !firebaseUser.emailVerified)
+  );
+
+  const handleConnectGoogle = async () => {
+    setError('');
+    setUnauthorizedDomain(null);
+    setAuthLoading(true);
+    try {
+      await signInWithGoogle();
+    } catch (err: any) {
+      const formatted = formatFirebaseAuthError(err);
+      if (formatted.unauthorizedDomain) {
+        setUnauthorizedDomain(formatted.unauthorizedDomain);
+      } else if (!formatted.cancelled) {
+        setError(formatted.message);
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  };
 
   const passwordStrength =
     newPassword.length >= 10
@@ -1108,9 +1138,9 @@ export const EditPrivateVaultModal: React.FC<EditPrivateVaultModalProps> = ({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden studio-modal-content"
+        className="frosted-matte border border-white/15 rounded-3xl w-full max-w-md max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden studio-modal-content"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">
               <KeyRound className="w-5 h-5" />
@@ -1133,10 +1163,34 @@ export const EditPrivateVaultModal: React.FC<EditPrivateVaultModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 touch-scroll-y flex-1 min-h-0">
           {error && (
             <div className="bg-rose-950/75 border border-rose-500/50 text-rose-200 rounded-xl px-3.5 py-2.5 text-xs">
               {error}
+            </div>
+          )}
+
+          {unauthorizedDomain && (
+            <UnauthorizedDomainNotice
+              domain={unauthorizedDomain}
+              onDismiss={() => setUnauthorizedDomain(null)}
+            />
+          )}
+
+          {needsCloudAuthForSave && (
+            <div className="bg-sky-950/50 border border-sky-500/40 rounded-2xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-sky-100">
+              <span className="leading-snug">
+                Conecta tu cuenta Google para guardar el nombre y la nueva clave en la nube.
+              </span>
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={handleConnectGoogle}
+                className="px-3 py-1.5 bg-sky-400 hover:bg-sky-300 disabled:opacity-60 text-neutral-950 font-bold rounded-xl text-[11px] flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                {authLoading ? 'Conectando...' : 'Conectar Google'}
+              </button>
             </div>
           )}
 

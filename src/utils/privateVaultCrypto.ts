@@ -39,15 +39,23 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
+function getWebCrypto(): Crypto {
+  const c = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (!c?.subtle) {
+    throw new Error('Tu navegador no soporta cifrado Web Crypto AES-GCM seguro.');
+  }
+  return c;
+}
+
 function randomBytes(length: number): Uint8Array {
   const buf = new Uint8Array(length);
-  window.crypto.getRandomValues(buf);
+  getWebCrypto().getRandomValues(buf);
   return buf;
 }
 
 async function importPasswordKey(password: string): Promise<CryptoKey> {
   const encoder = new TextEncoder();
-  return window.crypto.subtle.importKey(
+  return getWebCrypto().subtle.importKey(
     'raw',
     encoder.encode(password),
     { name: 'PBKDF2' },
@@ -63,7 +71,7 @@ async function deriveAesGcmKey(
   usage: ('encrypt' | 'decrypt')[]
 ): Promise<CryptoKey> {
   const baseKey = await importPasswordKey(password);
-  return window.crypto.subtle.deriveKey(
+  return getWebCrypto().subtle.deriveKey(
     {
       name: 'PBKDF2',
       salt: toArrayBuffer(salt),
@@ -81,7 +89,7 @@ async function importRawAesGcmKey(
   rawKeyBytes: Uint8Array,
   usage: ('encrypt' | 'decrypt')[]
 ): Promise<CryptoKey> {
-  return window.crypto.subtle.importKey(
+  return getWebCrypto().subtle.importKey(
     'raw',
     toArrayBuffer(rawKeyBytes),
     { name: 'AES-GCM', length: 256 },
@@ -106,7 +114,7 @@ export async function deriveAuthProof(
 ): Promise<string> {
   const baseKey = await importPasswordKey(`auth-proof:${password}`);
   const salt = fromBase64(authSaltBase64);
-  const bits = await window.crypto.subtle.deriveBits(
+  const bits = await getWebCrypto().subtle.deriveBits(
     {
       name: 'PBKDF2',
       salt: toArrayBuffer(salt),
@@ -121,7 +129,7 @@ export async function deriveAuthProof(
 
 export async function sha256Base64(value: string): Promise<string> {
   const encoder = new TextEncoder();
-  const digest = await window.crypto.subtle.digest('SHA-256', encoder.encode(value));
+  const digest = await getWebCrypto().subtle.digest('SHA-256', encoder.encode(value));
   return toBase64(new Uint8Array(digest));
 }
 
@@ -204,17 +212,14 @@ export async function wrapDekWithPassword(
   localAuthHash: string;
   iterations: number;
 }> {
-  if (!window.crypto?.subtle) {
-    throw new Error('Tu navegador no soporta cifrado Web Crypto AES-GCM seguro.');
-  }
-
+  const webCrypto = getWebCrypto();
   const wrapSalt = randomBytes(16);
   const wrapIv = randomBytes(12);
   const authSalt = existingAuthSalt || toBase64(randomBytes(16));
   const kek = await deriveAesGcmKey(password, wrapSalt, PBKDF2_ITERATIONS, ['encrypt']);
   const dekBytes = fromBase64(dekBase64);
 
-  const wrappedBuf = await window.crypto.subtle.encrypt(
+  const wrappedBuf = await webCrypto.subtle.encrypt(
     { name: 'AES-GCM', iv: toArrayBuffer(wrapIv) },
     kek,
     toArrayBuffer(dekBytes)
@@ -240,9 +245,7 @@ export async function unwrapDekWithPassword(
   saltBase64: string,
   iterations: number = PBKDF2_ITERATIONS
 ): Promise<string> {
-  if (!window.crypto?.subtle) {
-    throw new Error('Tu navegador no soporta descifrado Web Crypto AES-GCM.');
-  }
+  const webCrypto = getWebCrypto();
   const parts = wrappedDek.split(':');
   if (parts.length !== 3 || parts[0] !== 'v2') {
     throw new Error('Formato de clave cifrada inválido.');
@@ -254,7 +257,7 @@ export async function unwrapDekWithPassword(
 
   const kek = await deriveAesGcmKey(password, salt, safeIterations, ['decrypt']);
   try {
-    const rawDekBuf = await window.crypto.subtle.decrypt(
+    const rawDekBuf = await webCrypto.subtle.decrypt(
       { name: 'AES-GCM', iv: toArrayBuffer(wrapIv) },
       kek,
       toArrayBuffer(wrappedBytes)
@@ -272,14 +275,12 @@ export async function encryptProjectWithDek(
   ivBase64: string;
   ciphertextBase64: string;
 }> {
-  if (!window.crypto?.subtle) {
-    throw new Error('Tu navegador no soporta cifrado Web Crypto AES-GCM seguro.');
-  }
+  const webCrypto = getWebCrypto();
   const iv = randomBytes(12);
   const dekBytes = fromBase64(dekBase64);
   const aesKey = await importRawAesGcmKey(dekBytes, ['encrypt']);
   const plaintext = new TextEncoder().encode(JSON.stringify(project));
-  const encryptedBuf = await window.crypto.subtle.encrypt(
+  const encryptedBuf = await webCrypto.subtle.encrypt(
     { name: 'AES-GCM', iv: toArrayBuffer(iv) },
     aesKey,
     plaintext
@@ -295,16 +296,14 @@ export async function decryptProjectWithDek(
   ivBase64: string,
   dekBase64: string
 ): Promise<Project> {
-  if (!window.crypto?.subtle) {
-    throw new Error('Tu navegador no soporta descifrado Web Crypto AES-GCM.');
-  }
+  const webCrypto = getWebCrypto();
   const iv = fromBase64(ivBase64);
   const ciphertext = fromBase64(ciphertextBase64);
   const dekBytes = fromBase64(dekBase64);
   const aesKey = await importRawAesGcmKey(dekBytes, ['decrypt']);
 
   try {
-    const decryptedBuf = await window.crypto.subtle.decrypt(
+    const decryptedBuf = await webCrypto.subtle.decrypt(
       { name: 'AES-GCM', iv: toArrayBuffer(iv) },
       aesKey,
       toArrayBuffer(ciphertext)
@@ -335,9 +334,7 @@ export async function encryptProjectWithPassword(
   localAuthHash: string;
   dekBase64: string;
 }> {
-  if (!window.crypto?.subtle) {
-    throw new Error('Tu navegador no soporta cifrado Web Crypto AES-GCM seguro.');
-  }
+  getWebCrypto();
 
   const dekBase64 = existingDekBase64 || generateDekBase64();
   const [{ ivBase64, ciphertextBase64 }, wrapInfo] = await Promise.all([
@@ -370,9 +367,7 @@ export async function decryptProjectAndDekWithPassword(
   cryptoPayload: PrivateVaultCryptoPayload,
   password: string
 ): Promise<{ project: Project; dekBase64?: string }> {
-  if (!window.crypto?.subtle) {
-    throw new Error('Tu navegador no soporta descifrado Web Crypto AES-GCM.');
-  }
+  const webCrypto = getWebCrypto();
 
   if (cryptoPayload.wrappedDek && cryptoPayload.wrappedDek.startsWith('v2:')) {
     const dekBase64 = await unwrapDekWithPassword(
@@ -398,7 +393,7 @@ export async function decryptProjectAndDekWithPassword(
   const aesKey = await deriveAesGcmKey(password, salt, iterations, ['decrypt']);
 
   try {
-    const decryptedBuf = await window.crypto.subtle.decrypt(
+    const decryptedBuf = await webCrypto.subtle.decrypt(
       { name: 'AES-GCM', iv: toArrayBuffer(iv) },
       aesKey,
       toArrayBuffer(ciphertext)
@@ -424,6 +419,7 @@ export async function decryptProjectWithPassword(
 }
 
 export function loadLocalPrivateVaults(): PrivateProjectVaultRecord[] {
+  if (typeof localStorage === 'undefined') return [];
   try {
     const raw = localStorage.getItem(LOCAL_PRIVATE_VAULTS_KEY);
     if (!raw) return [];
@@ -443,10 +439,16 @@ export function loadLocalPrivateVaults(): PrivateProjectVaultRecord[] {
 }
 
 export function saveLocalPrivateVaults(records: PrivateProjectVaultRecord[]): void {
-  try {
-    localStorage.setItem(LOCAL_PRIVATE_VAULTS_KEY, JSON.stringify(records));
-  } catch {
-    // Ignore storage quota errors cleanly
+  if (typeof localStorage === 'undefined') return;
+  const sorted = [...records].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  for (let count = sorted.length; count >= 0; count--) {
+    try {
+      const slice = sorted.slice(0, count);
+      localStorage.setItem(LOCAL_PRIVATE_VAULTS_KEY, JSON.stringify(slice));
+      return;
+    } catch {
+      // Drop oldest localStorage mirrors on quota pressure (IndexedDB retains full history)
+    }
   }
 }
 
@@ -519,13 +521,13 @@ export function toPublicVaultSummary(
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     chunkCount: record.chunkCount,
-    algorithm: record.algorithm,
-    kdf: record.kdf,
-    iterations: record.iterations,
-    saltBase64: record.saltBase64,
-    ivBase64: record.ivBase64,
-    wrappedDek: record.wrappedDek,
-    keyVersion: record.keyVersion,
+    algorithm: record.algorithm || record.crypto?.algorithm,
+    kdf: record.kdf || record.crypto?.kdf,
+    iterations: record.iterations || record.crypto?.iterations,
+    saltBase64: record.saltBase64 || record.crypto?.saltBase64,
+    ivBase64: record.ivBase64 || record.crypto?.ivBase64,
+    wrappedDek: record.wrappedDek || record.crypto?.wrappedDek,
+    keyVersion: record.keyVersion || record.crypto?.keyVersion,
     source: record.source,
   };
 }

@@ -12,6 +12,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   PrivateProjectPublicSummary,
@@ -26,7 +27,6 @@ import {
   deriveAuthProof,
   encryptProjectWithDek,
   encryptProjectWithPassword,
-  generateDekBase64,
   getDeviceOwnerHash,
   getOrCreateDeviceOwnerSecret,
   isLocallyOwnedVaultId,
@@ -40,9 +40,17 @@ import {
   wrapDekWithPassword,
 } from './privateVaultCrypto';
 import { apiUrl } from './apiBase';
-import { loadStoredProjectsFromDevice, syncPrivateVaultsFromDevice } from './deviceStorage';
+import { syncPrivateVaultsFromDevice } from './deviceStorage';
 import { auth, db, handleFirestoreError, OperationType } from './firebaseClient';
 import { isCreatorUser } from './themeTokens';
+import {
+  canAccessCreatorEscrow,
+  canWriteCreatorEscrow,
+  EscrowLookupResult,
+  shouldBackfillCreatorEscrow,
+  shouldMutateFirestoreForVaultDelete,
+  shouldProbeFirestoreForVaultRead,
+} from './vaultAccessPolicy';
 
 const FIRESTORE_COLLECTION = 'private_vaults';
 const CHUNK_CHAR_LIMIT = 600000;
@@ -52,7 +60,11 @@ const DIRECTORY_CACHE_TTL_MS = 12000;
 export const LEGACY_VAULT_NEEDS_MIGRATION = 'LEGACY_VAULT_NEEDS_MIGRATION';
 export const LEGACY_PASSWORD_REQUIRED = 'LEGACY_PASSWORD_REQUIRED';
 
-let cloudDirectoryCache: { fetchedAt: number; items: PrivateProjectPublicSummary[] } | null = null;
+let cloudDirectoryCache: {
+  fetchedAt: number;
+  authUid: string | null;
+  items: PrivateProjectPublicSummary[];
+} | null = null;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -222,35 +234,68 @@ function matchesSearchQuery(summary: PrivateProjectPublicSummary, queryWords: st
 }
 
 async function fetchCloudVaultDirectory(forceRefresh = false): Promise<PrivateProjectPublicSummary[]> {
+  await auth.authStateReady().catch(() => {});
+  const currentUser = auth.currentUser;
+  const currentAuthUid = currentUser?.uid || null;
+
   if (
     !forceRefresh &&
     cloudDirectoryCache &&
+    cloudDirectoryCache.authUid === currentAuthUid &&
     Date.now() - cloudDirectoryCache.fetchedAt < DIRECTORY_CACHE_TTL_MS
   ) {
     return cloudDirectoryCache.items;
   }
 
   try {
-    const qRef = fsQuery(
-      collection(db, FIRESTORE_COLLECTION),
-      where('isSearchable', '==', true),
-      limit(250)
-    );
-    const snap = await getDocs(qRef);
-    const items: PrivateProjectPublicSummary[] = [];
-    snap.forEach((docSnap) => {
-      const data = docSnap.data();
-      if (data && typeof data.id === 'string') {
-        items.push(docToSummary(data));
+    const byId = new Map<string, PrivateProjectPublicSummary>();
+
+    if (isCreatorUser(currentUser)) {
+      const allQ = fsQuery(collection(db, FIRESTORE_COLLECTION), limit(250));
+      const snap = await getDocs(allQ);
+      snap.forEach((docSnap) => {
+        const data = docSnap.data();
+        if (data && typeof data.id === 'string') {
+          byId.set(data.id, docToSummary(data));
+        }
+      });
+    } else {
+      const publicQ = fsQuery(
+        collection(db, FIRESTORE_COLLECTION),
+        where('isSearchable', '==', true),
+        limit(250)
+      );
+      const queries = [getDocs(publicQ)];
+      if (currentUser?.uid) {
+        queries.push(
+          getDocs(
+            fsQuery(
+              collection(db, FIRESTORE_COLLECTION),
+              where('ownerUid', '==', currentUser.uid),
+              limit(100)
+            )
+          )
+        );
       }
-    });
-    cloudDirectoryCache = { fetchedAt: Date.now(), items };
+      const snaps = await Promise.all(queries);
+      for (const snap of snaps) {
+        snap.forEach((docSnap) => {
+          const data = docSnap.data();
+          if (data && typeof data.id === 'string') {
+            byId.set(data.id, docToSummary(data));
+          }
+        });
+      }
+    }
+
+    const items = Array.from(byId.values());
+    cloudDirectoryCache = { fetchedAt: Date.now(), authUid: currentAuthUid, items };
     return items;
   } catch (err) {
     if (isPermissionDeniedError(err)) {
       handleFirestoreError(err, OperationType.LIST, FIRESTORE_COLLECTION);
     }
-    return cloudDirectoryCache?.items || [];
+    return cloudDirectoryCache?.authUid === currentAuthUid ? cloudDirectoryCache.items : [];
   }
 }
 
@@ -322,17 +367,53 @@ export async function searchPrivateVaults(
 
 async function writeCreatorAccessToFirestore(params: {
   vaultId: string;
-  ownerUid: string;
+  ownerUid?: string;
   dekBase64: string;
-}): Promise<void> {
+}): Promise<boolean> {
+  await auth.authStateReady().catch(() => {});
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.emailVerified) {
+    return false;
+  }
+
+  const vaultPath = `${FIRESTORE_COLLECTION}/${params.vaultId}`;
+  const vaultRef = doc(db, FIRESTORE_COLLECTION, params.vaultId);
+  let vaultExists = false;
+  let parentOwnerUid: string | null = null;
+  try {
+    const parentSnap = await getDoc(vaultRef);
+    vaultExists = parentSnap.exists();
+    const rawOwner = parentSnap.data()?.ownerUid;
+    parentOwnerUid = typeof rawOwner === 'string' && rawOwner ? rawOwner : null;
+  } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      handleFirestoreError(err, OperationType.GET, vaultPath);
+    }
+    return false;
+  }
+
+  if (
+    !canWriteCreatorEscrow({
+      userUid: currentUser.uid,
+      userEmail: currentUser.email,
+      userEmailVerified: currentUser.emailVerified,
+      vaultExistsInCloud: vaultExists,
+      parentOwnerUid,
+      dekBase64: params.dekBase64,
+    })
+  ) {
+    return false;
+  }
+
   const accessPath = `${FIRESTORE_COLLECTION}/${params.vaultId}/creator_access/key`;
   try {
     await setDoc(doc(db, FIRESTORE_COLLECTION, params.vaultId, 'creator_access', 'key'), {
       vaultId: params.vaultId,
-      ownerUid: params.ownerUid,
+      ownerUid: parentOwnerUid,
       dekBase64: params.dekBase64,
       updatedAt: serverTimestamp(),
     });
+    return true;
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, accessPath);
   }
@@ -353,15 +434,83 @@ async function writeVaultToFirestore(params: {
   cryptoPayload: PrivateVaultCryptoPayload;
   dekBase64?: string;
 }): Promise<void> {
+  await auth.authStateReady().catch(() => {});
+  const currentUser = auth.currentUser;
+  if (!currentUser || !currentUser.emailVerified) {
+    throw new Error('Inicia sesión con tu cuenta Google verificada para guardar en la nube.');
+  }
+
   const chunks = splitCiphertextIntoChunks(params.cryptoPayload.ciphertextBase64);
-  const publicNameNormalized = normalizeVaultSearchText(params.publicName) || 'proyecto';
+  const publicNameNormalized =
+    (normalizeVaultSearchText(params.publicName) || 'proyecto').slice(0, 80);
   const searchTokens = buildSearchTokens(params.publicName, params.ownerAlias);
+
+  const vaultPath = `${FIRESTORE_COLLECTION}/${params.vaultId}`;
+  const vaultRef = doc(db, FIRESTORE_COLLECTION, params.vaultId);
+
+  let existingSnapData: Record<string, any> | null = null;
+  try {
+    const existingSnap = await getDoc(vaultRef);
+    if (existingSnap.exists()) {
+      existingSnapData = existingSnap.data();
+    }
+  } catch {
+    // Doc doesn't exist or unreadable; fall through to create attempt
+  }
+
+  if (existingSnapData) {
+    const existingOwnerUid = String(existingSnapData.ownerUid || '');
+    if (!isCreatorUser(currentUser) && existingOwnerUid !== currentUser.uid) {
+      throw new Error('Solo el creador o el dueño original pueden actualizar este proyecto en la nube.');
+    }
+    const updateFields: Record<string, any> = {
+      publicName: params.publicName.slice(0, 80),
+      publicNameNormalized,
+      isSearchable: true,
+      mode: params.mode,
+      width: params.width,
+      height: params.height,
+      fps: params.fps,
+      frameCount: params.frameCount,
+      layerCount: params.layerCount,
+      authSalt: params.authSalt,
+      iterations: params.cryptoPayload.iterations,
+      saltBase64: params.cryptoPayload.saltBase64,
+      ivBase64: params.cryptoPayload.ivBase64,
+      chunkCount: chunks.length,
+      searchTokens,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof params.ownerAlias === 'string') {
+      updateFields.ownerAlias = params.ownerAlias.slice(0, 50);
+    }
+    if (params.cryptoPayload.wrappedDek) {
+      updateFields.wrappedDek = params.cryptoPayload.wrappedDek;
+      updateFields.keyVersion = params.cryptoPayload.keyVersion || 2;
+    }
+    try {
+      await commitFirestoreVaultChunksAndKey({
+        vaultId: params.vaultId,
+        docOwnerUid: existingOwnerUid,
+        updateFields,
+        chunks,
+        dekBase64: params.dekBase64,
+      });
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        handleFirestoreError(err, OperationType.UPDATE, vaultPath);
+      }
+      throw err;
+    }
+    invalidateCloudVaultDirectoryCache();
+    return;
+  }
 
   const vaultDocData: Record<string, any> = {
     id: params.vaultId,
-    publicName: params.publicName,
+    publicName: params.publicName.slice(0, 80),
     publicNameNormalized,
-    ownerUid: params.ownerUid,
+    ownerUid: currentUser.uid,
     isSearchable: true,
     mode: params.mode,
     width: params.width,
@@ -381,7 +530,7 @@ async function writeVaultToFirestore(params: {
     updatedAt: serverTimestamp(),
   };
   if (params.ownerAlias) {
-    vaultDocData.ownerAlias = params.ownerAlias;
+    vaultDocData.ownerAlias = params.ownerAlias.slice(0, 50);
   }
   if (params.cryptoPayload.wrappedDek) {
     vaultDocData.wrappedDek = params.cryptoPayload.wrappedDek;
@@ -390,36 +539,49 @@ async function writeVaultToFirestore(params: {
     vaultDocData.keyVersion = params.cryptoPayload.keyVersion;
   }
 
-  const vaultPath = `${FIRESTORE_COLLECTION}/${params.vaultId}`;
   try {
-    await setDoc(doc(db, FIRESTORE_COLLECTION, params.vaultId), vaultDocData);
+    await setDoc(vaultRef, vaultDocData);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, vaultPath);
   }
 
   const chunksPath = `${vaultPath}/chunks`;
   try {
-    await Promise.all(
-      chunks.map((chunkData, idx) =>
-        setDoc(doc(db, FIRESTORE_COLLECTION, params.vaultId, 'chunks', String(idx)), {
-          vaultId: params.vaultId,
-          chunkIndex: idx,
-          ownerUid: params.ownerUid,
-          data: chunkData,
-          createdAt: serverTimestamp(),
-        })
-      )
-    );
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, chunksPath);
-  }
-
-  if (params.dekBase64) {
-    await writeCreatorAccessToFirestore({
-      vaultId: params.vaultId,
-      ownerUid: params.ownerUid,
-      dekBase64: params.dekBase64,
+    const batch = writeBatch(db);
+    chunks.forEach((chunkData, idx) => {
+      const chunkRef = doc(db, FIRESTORE_COLLECTION, params.vaultId, 'chunks', String(idx));
+      batch.set(chunkRef, {
+        vaultId: params.vaultId,
+        chunkIndex: idx,
+        ownerUid: currentUser.uid,
+        data: chunkData,
+        createdAt: serverTimestamp(),
+      });
     });
+    if (
+      params.dekBase64 &&
+      params.dekBase64.length >= 16 &&
+      params.dekBase64.length <= 256
+    ) {
+      const accessRef = doc(db, FIRESTORE_COLLECTION, params.vaultId, 'creator_access', 'key');
+      batch.set(accessRef, {
+        vaultId: params.vaultId,
+        ownerUid: currentUser.uid,
+        dekBase64: params.dekBase64,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    // Rollback parent document so no half-written orphan vault remains
+    await Promise.all([
+      ...chunks.map((_, idx) =>
+        deleteDoc(doc(db, FIRESTORE_COLLECTION, params.vaultId, 'chunks', String(idx))).catch(() => {})
+      ),
+      deleteDoc(doc(db, FIRESTORE_COLLECTION, params.vaultId, 'creator_access', 'key')).catch(() => {}),
+    ]);
+    await deleteDoc(vaultRef).catch(() => {});
+    handleFirestoreError(err, OperationType.CREATE, chunksPath);
   }
 
   invalidateCloudVaultDirectoryCache();
@@ -588,6 +750,8 @@ export async function createPrivateVault(params: {
       authProof,
       dekBase64,
       wrappedDek: cryptoPayload.wrappedDek,
+      saltBase64: cryptoPayload.saltBase64,
+      iterations: cryptoPayload.iterations,
       keyVersion: cryptoPayload.keyVersion,
       createdByMe: true,
       openedByCreator: isCreatorUser(currentUser),
@@ -605,11 +769,23 @@ export async function syncLocalVaultToCloud(
   }
 
   const deviceRecords = await syncPrivateVaultsFromDevice();
-  const localRec =
+  let localRec: PrivateProjectVaultRecord | undefined =
     deviceRecords.find((r) => r.id === summary.id) ||
     loadLocalPrivateVaults().find((r) => r.id === summary.id);
+
   if (!localRec || !localRec.crypto) {
-    throw new Error('No se encontró el paquete cifrado local para subirlo a la nube.');
+    const serverPriv = await fetchPrivilegedVaultFromServer(summary.id);
+    if (serverPriv?.crypto) {
+      localRec = {
+        ...serverPriv.summary,
+        crypto: serverPriv.crypto,
+        dekBase64: serverPriv.dekBase64 || undefined,
+      };
+    }
+  }
+
+  if (!localRec || !localRec.crypto) {
+    throw new Error('No se encontró el paquete cifrado local ni en el servidor para subirlo a la nube.');
   }
 
   await writeVaultToFirestore({
@@ -635,9 +811,10 @@ export async function syncLocalVaultToCloud(
     ownerUid: currentUser.uid,
     source: 'cloud',
     createdByMe: true,
+    pendingCloudSync: false,
     updatedAt: Date.now(),
   };
-  upsertLocalPrivateVault(updated);
+  await upsertLocalPrivateVaultAsync(updated);
   return toPublicVaultSummary(updated);
 }
 
@@ -696,21 +873,79 @@ async function fetchEncryptedPayloadFromFirestore(
   }
 }
 
-async function fetchCreatorAccessDekFromFirestore(vaultId: string): Promise<string | null> {
+async function fetchCreatorAccessDekFromFirestore(
+  vaultId: string,
+  knownParentOwnerUid?: string | null,
+  knownVaultExists?: boolean
+): Promise<EscrowLookupResult> {
+  await auth.authStateReady().catch(() => {});
   const currentUser = auth.currentUser;
-  if (!currentUser || !currentUser.emailVerified) return null;
+  if (!currentUser || !currentUser.emailVerified) {
+    return { ok: true, dekBase64: null };
+  }
+
+  let vaultExists = Boolean(knownVaultExists);
+  let parentOwnerUid =
+    typeof knownParentOwnerUid === 'string' && knownParentOwnerUid ? knownParentOwnerUid : null;
+
+  if (!isCreatorUser(currentUser) && (!vaultExists || !parentOwnerUid)) {
+    const vaultPath = `${FIRESTORE_COLLECTION}/${vaultId}`;
+    try {
+      const parentSnap = await getDoc(doc(db, FIRESTORE_COLLECTION, vaultId));
+      vaultExists = parentSnap.exists();
+      const rawOwner = parentSnap.data()?.ownerUid;
+      parentOwnerUid = typeof rawOwner === 'string' && rawOwner ? rawOwner : null;
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        handleFirestoreError(err, OperationType.GET, vaultPath);
+      }
+      return { ok: false, dekBase64: null };
+    }
+  }
+
+  if (
+    !canAccessCreatorEscrow({
+      userUid: currentUser.uid,
+      userEmail: currentUser.email,
+      userEmailVerified: currentUser.emailVerified,
+      vaultExistsInCloud: vaultExists,
+      parentOwnerUid,
+    })
+  ) {
+    return { ok: true, dekBase64: null };
+  }
+
   const accessPath = `${FIRESTORE_COLLECTION}/${vaultId}/creator_access/key`;
   try {
     const snap = await getDoc(doc(db, FIRESTORE_COLLECTION, vaultId, 'creator_access', 'key'));
-    if (!snap.exists()) return null;
+    if (!snap.exists()) return { ok: true, dekBase64: null };
     const data = snap.data();
-    return typeof data?.dekBase64 === 'string' && data.dekBase64.length >= 16
-      ? data.dekBase64
-      : null;
+    const dekBase64 =
+      typeof data?.dekBase64 === 'string' && data.dekBase64.length >= 16
+        ? data.dekBase64
+        : null;
+    return { ok: true, dekBase64 };
   } catch (err) {
     if (isPermissionDeniedError(err)) {
       handleFirestoreError(err, OperationType.GET, accessPath);
     }
+    return { ok: false, dekBase64: null };
+  }
+}
+
+async function fetchServerVaultSummary(
+  vaultId: string
+): Promise<PrivateProjectPublicSummary | null> {
+  try {
+    const res = await fetchWithTimeout(
+      apiUrl(`/api/private-vaults/${encodeURIComponent(vaultId)}`),
+      { method: 'GET' },
+      3500
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data?.summary?.id ? { ...data.summary, source: 'server' } : null;
+  } catch {
     return null;
   }
 }
@@ -728,7 +963,7 @@ async function fetchPrivilegedVaultFromServer(vaultId: string): Promise<{
         method: 'POST',
         headers,
       },
-      4500
+      6000
     );
     if (!res.ok) return null;
     const data = await res.json();
@@ -741,6 +976,64 @@ async function fetchPrivilegedVaultFromServer(vaultId: string): Promise<{
   } catch {
     return null;
   }
+}
+
+async function commitFirestoreVaultChunksAndKey(params: {
+  vaultId: string;
+  docOwnerUid: string;
+  updateFields: Record<string, any>;
+  chunks: string[];
+  dekBase64?: string | null;
+}): Promise<void> {
+  const vaultRef = doc(db, FIRESTORE_COLLECTION, params.vaultId);
+  const existingChunksSnap = await getDocs(
+    collection(db, FIRESTORE_COLLECTION, params.vaultId, 'chunks')
+  );
+  const existingChunkIds = new Set<string>();
+  existingChunksSnap.forEach((cDoc) => existingChunkIds.add(cDoc.id));
+
+  const batch = writeBatch(db);
+  batch.update(vaultRef, params.updateFields);
+
+  params.chunks.forEach((chunkData, idx) => {
+    const idStr = String(idx);
+    const chunkRef = doc(db, FIRESTORE_COLLECTION, params.vaultId, 'chunks', idStr);
+    if (existingChunkIds.has(idStr)) {
+      batch.update(chunkRef, { data: chunkData });
+    } else {
+      batch.set(chunkRef, {
+        vaultId: params.vaultId,
+        chunkIndex: idx,
+        ownerUid: params.docOwnerUid,
+        data: chunkData,
+        createdAt: serverTimestamp(),
+      });
+    }
+  });
+
+  existingChunksSnap.forEach((cDoc) => {
+    const idx = Number(cDoc.id);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= params.chunks.length) {
+      batch.delete(cDoc.ref);
+    }
+  });
+
+  if (
+    params.dekBase64 &&
+    params.dekBase64.length >= 16 &&
+    params.dekBase64.length <= 256 &&
+    params.docOwnerUid.length >= 1
+  ) {
+    const accessRef = doc(db, FIRESTORE_COLLECTION, params.vaultId, 'creator_access', 'key');
+    batch.set(accessRef, {
+      vaultId: params.vaultId,
+      ownerUid: params.docOwnerUid,
+      dekBase64: params.dekBase64,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  await batch.commit();
 }
 
 async function migrateLegacyVaultToV2(params: {
@@ -772,44 +1065,27 @@ async function migrateLegacyVaultToV2(params: {
       const snap = await getDoc(vaultRef);
       if (snap.exists()) {
         const docOwnerUid = String(snap.data()?.ownerUid || effectiveOwnerUid);
-        const prevChunkCount = Number(snap.data()?.chunkCount) || 1;
         const chunks = splitCiphertextIntoChunks(cryptoPayload.ciphertextBase64);
 
-        await updateDoc(vaultRef, {
-          authSalt,
-          saltBase64: cryptoPayload.saltBase64,
-          ivBase64: cryptoPayload.ivBase64,
-          wrappedDek: cryptoPayload.wrappedDek,
-          keyVersion: 2,
-          chunkCount: chunks.length,
-          updatedAt: serverTimestamp(),
-        });
-
-        await Promise.all(
-          chunks.map(async (chunkData, idx) => {
-            const chunkRef = doc(db, FIRESTORE_COLLECTION, params.summary.id, 'chunks', String(idx));
-            if (idx < prevChunkCount) {
-              await updateDoc(chunkRef, { data: chunkData });
-            } else {
-              await setDoc(chunkRef, {
-                vaultId: params.summary.id,
-                chunkIndex: idx,
-                ownerUid: docOwnerUid,
-                data: chunkData,
-                createdAt: serverTimestamp(),
-              });
-            }
-          })
-        );
-
-        await writeCreatorAccessToFirestore({
+        await commitFirestoreVaultChunksAndKey({
           vaultId: params.summary.id,
-          ownerUid: docOwnerUid,
+          docOwnerUid,
+          chunks,
           dekBase64,
+          updateFields: {
+            authSalt,
+            iterations: cryptoPayload.iterations,
+            saltBase64: cryptoPayload.saltBase64,
+            ivBase64: cryptoPayload.ivBase64,
+            wrappedDek: cryptoPayload.wrappedDek,
+            keyVersion: 2,
+            chunkCount: chunks.length,
+            updatedAt: serverTimestamp(),
+          },
         });
       }
     } catch {
-      // Best-effort upgrade; do not block unlocking if offline or rules pending
+      // Best-effort upgrade; do not block unlocking if offline
     }
   }
 
@@ -826,6 +1102,7 @@ async function migrateLegacyVaultToV2(params: {
         body: JSON.stringify({
           newAuthSalt: authSalt,
           newAuthProof: authProof,
+          iterations: cryptoPayload.iterations,
           saltBase64: cryptoPayload.saltBase64,
           wrappedDek: cryptoPayload.wrappedDek,
           keyVersion: 2,
@@ -833,7 +1110,7 @@ async function migrateLegacyVaultToV2(params: {
           crypto: cryptoPayload,
         }),
       },
-      4000
+      6000
     );
   } catch {
     // ignore server unavailability
@@ -844,6 +1121,7 @@ async function migrateLegacyVaultToV2(params: {
     summary: {
       ...params.summary,
       authSalt,
+      iterations: cryptoPayload.iterations,
       saltBase64: cryptoPayload.saltBase64,
       ivBase64: cryptoPayload.ivBase64,
       wrappedDek: cryptoPayload.wrappedDek,
@@ -865,7 +1143,6 @@ export async function unlockPrivateVault(
     throw new Error('Ingresa la contraseña del proyecto remoto cifrado.');
   }
 
-  const authProof = await deriveAuthProof(password, summary.authSalt);
   let encryptedCrypto: PrivateVaultCryptoPayload | null = null;
   let resolvedSummary = summary;
   let remoteHandled = false;
@@ -876,26 +1153,49 @@ export async function unlockPrivateVault(
     loadLocalPrivateVaults().find((r) => r.id === summary.id) ||
     null;
 
-  // 1. Try Firestore cloud vault first
-  const cloudResult = await fetchEncryptedPayloadFromFirestore(summary).catch(() => null);
+  // 1. Try Firestore cloud vault first when cloud-sourced or user is verified
+  await auth.authStateReady().catch(() => {});
+  const initialUser = auth.currentUser;
+  const shouldProbeCloud = shouldProbeFirestoreForVaultRead({
+    source: summary.source,
+    userEmailVerified: initialUser?.emailVerified,
+  });
+  const cloudResult = shouldProbeCloud
+    ? await fetchEncryptedPayloadFromFirestore(summary).catch(() => null)
+    : null;
   if (cloudResult) {
     encryptedCrypto = cloudResult.crypto;
     resolvedSummary = cloudResult.summary;
     remoteHandled = true;
   }
 
-  // 2. Fallback to Express server endpoint
+  // 2. Fallback to Express server endpoint (with stale authSalt refresh retry on 401)
+  let usedServerAuthSalt = resolvedSummary.authSalt || summary.authSalt;
+  let computedAuthProof = await deriveAuthProof(password, usedServerAuthSalt);
+
   if (!remoteHandled) {
     try {
-      const res = await fetchWithTimeout(
-        apiUrl(`/api/private-vaults/${encodeURIComponent(summary.id)}/unlock`),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ authProof }),
-        },
-        4500
-      );
+      const attemptUnlock = async (proof: string) =>
+        fetchWithTimeout(
+          apiUrl(`/api/private-vaults/${encodeURIComponent(summary.id)}/unlock`),
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ authProof: proof }),
+          },
+          6000
+        );
+
+      let res = await attemptUnlock(computedAuthProof);
+      if (res.status === 401) {
+        const freshSummary = await fetchServerVaultSummary(summary.id);
+        if (freshSummary?.authSalt && freshSummary.authSalt !== usedServerAuthSalt) {
+          usedServerAuthSalt = freshSummary.authSalt;
+          computedAuthProof = await deriveAuthProof(password, usedServerAuthSalt);
+          resolvedSummary = { ...resolvedSummary, ...freshSummary, source: 'server' };
+          res = await attemptUnlock(computedAuthProof);
+        }
+      }
 
       if (res.ok) {
         const data = await res.json();
@@ -922,22 +1222,30 @@ export async function unlockPrivateVault(
     }
   }
 
-  // Prefer newer unsynced local encrypted edits
+  // Prefer newer unsynced local encrypted edits only when local password verification succeeds
   if (
     localRec &&
     localRec.pendingCloudSync &&
     localRec.updatedAt > (resolvedSummary.updatedAt || 0)
   ) {
+    const localProof =
+      localRec.authSalt === usedServerAuthSalt
+        ? computedAuthProof
+        : await deriveAuthProof(password, localRec.authSalt);
+    let localMatches = true;
     if (localRec.localAuthHash) {
-      const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${authProof}`);
-      if (candidateHash === localRec.localAuthHash) {
-        encryptedCrypto = localRec.crypto;
-        resolvedSummary = {
-          ...toPublicVaultSummary(localRec),
-          source: resolvedSummary.source || localRec.source || 'local',
-        };
-        remoteHandled = true;
-      }
+      const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${localProof}`);
+      localMatches = candidateHash === localRec.localAuthHash;
+    }
+    if (localMatches) {
+      encryptedCrypto = localRec.crypto;
+      resolvedSummary = {
+        ...toPublicVaultSummary(localRec),
+        source: resolvedSummary.source || localRec.source || 'local',
+      };
+      usedServerAuthSalt = localRec.authSalt;
+      computedAuthProof = localProof;
+      remoteHandled = true;
     }
   }
 
@@ -946,14 +1254,20 @@ export async function unlockPrivateVault(
     if (!localRec) {
       throw new Error('No se encontró el archivo cifrado de este proyecto remoto cifrado.');
     }
+    const localProof =
+      localRec.authSalt === usedServerAuthSalt
+        ? computedAuthProof
+        : await deriveAuthProof(password, localRec.authSalt);
     if (localRec.localAuthHash) {
-      const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${authProof}`);
+      const candidateHash = await sha256Base64(`local-verify:${localRec.authSalt}:${localProof}`);
       if (candidateHash !== localRec.localAuthHash) {
         throw new Error('Contraseña incorrecta. Acceso denegado.');
       }
     }
     encryptedCrypto = localRec.crypto;
     resolvedSummary = toPublicVaultSummary(localRec);
+    usedServerAuthSalt = localRec.authSalt;
+    computedAuthProof = localProof;
   }
 
   if (!encryptedCrypto) {
@@ -962,19 +1276,29 @@ export async function unlockPrivateVault(
 
   // AES-GCM authenticated decryption verifies password strictly (supports both v1 & v2)
   const decrypted = await decryptProjectAndDekWithPassword(encryptedCrypto, password);
-  let decryptedProject = decrypted.project;
+  const decryptedProject = decrypted.project;
   let dekBase64 = decrypted.dekBase64 || localRec?.dekBase64;
-  let finalAuthSalt = resolvedSummary.authSalt;
-  let finalAuthProof = authProof;
-  let localAuthHash = await sha256Base64(`local-verify:${resolvedSummary.authSalt}:${authProof}`);
+  let finalAuthSalt = resolvedSummary.authSalt || usedServerAuthSalt;
+  let finalAuthProof =
+    finalAuthSalt === usedServerAuthSalt
+      ? computedAuthProof
+      : await deriveAuthProof(password, finalAuthSalt);
+  let localAuthHash = await sha256Base64(`local-verify:${finalAuthSalt}:${finalAuthProof}`);
 
-  // Auto-upgrade legacy v1 vault when opened by creator or owner so future creator opens need zero password
+  await auth.authStateReady().catch(() => {});
   const currentUser = auth.currentUser;
-  if (
-    !dekBase64 &&
-    currentUser?.emailVerified &&
-    (isCreatorUser(currentUser) || resolvedSummary.ownerUid === currentUser.uid)
-  ) {
+  const cloudOwnerUid = cloudResult?.summary.ownerUid || null;
+  const existsInFirestore = Boolean(cloudResult);
+  const canUpgradeCloudVault = canAccessCreatorEscrow({
+    userUid: currentUser?.uid,
+    userEmail: currentUser?.email,
+    userEmailVerified: currentUser?.emailVerified,
+    vaultExistsInCloud: existsInFirestore || resolvedSummary.source === 'cloud',
+    parentOwnerUid: cloudOwnerUid || resolvedSummary.ownerUid || currentUser?.uid || null,
+  });
+
+  // Auto-upgrade legacy v1 vault or ensure creator_access/key exists when opened by authorized creator/owner
+  if (!dekBase64 && canUpgradeCloudVault) {
     const migrated = await migrateLegacyVaultToV2({
       summary: resolvedSummary,
       project: decryptedProject,
@@ -986,6 +1310,40 @@ export async function unlockPrivateVault(
     finalAuthSalt = migrated.authSalt;
     finalAuthProof = migrated.authProof;
     localAuthHash = migrated.localAuthHash;
+  } else if (
+    dekBase64 &&
+    currentUser?.emailVerified &&
+    existsInFirestore &&
+    cloudOwnerUid &&
+    canAccessCreatorEscrow({
+      userUid: currentUser.uid,
+      userEmail: currentUser.email,
+      userEmailVerified: currentUser.emailVerified,
+      vaultExistsInCloud: true,
+      parentOwnerUid: cloudOwnerUid,
+    })
+  ) {
+    const keyLookup = await fetchCreatorAccessDekFromFirestore(
+      resolvedSummary.id,
+      cloudOwnerUid,
+      true
+    ).catch(() => ({ ok: false, dekBase64: null }));
+    if (
+      shouldBackfillCreatorEscrow(keyLookup, {
+        userUid: currentUser.uid,
+        userEmail: currentUser.email,
+        userEmailVerified: currentUser.emailVerified,
+        vaultExistsInCloud: true,
+        parentOwnerUid: cloudOwnerUid,
+        dekBase64,
+      })
+    ) {
+      await writeCreatorAccessToFirestore({
+        vaultId: resolvedSummary.id,
+        ownerUid: cloudOwnerUid,
+        dekBase64,
+      }).catch(() => {});
+    }
   }
 
   await upsertLocalPrivateVaultAsync({
@@ -1011,8 +1369,10 @@ export async function unlockPrivateVault(
     authSalt: finalAuthSalt,
     authProof: finalAuthProof,
     dekBase64,
-    wrappedDek: resolvedSummary.wrappedDek,
-    keyVersion: resolvedSummary.keyVersion || (dekBase64 ? 2 : 1),
+    wrappedDek: encryptedCrypto.wrappedDek || resolvedSummary.wrappedDek,
+    saltBase64: encryptedCrypto.saltBase64,
+    iterations: encryptedCrypto.iterations,
+    keyVersion: encryptedCrypto.keyVersion || resolvedSummary.keyVersion || (dekBase64 ? 2 : 1),
     createdByMe: localRec?.createdByMe ?? isVaultOwnedByCurrentUser(resolvedSummary, currentUser),
     openedByCreator: isCreatorUser(currentUser),
     project: syncedProject,
@@ -1021,18 +1381,16 @@ export async function unlockPrivateVault(
 
 /**
  * Unlocks any v2 remote project WITHOUT a password when signed in as the verified JD studio creator (jonascapo283@gmail.com).
+ * Guarantees existing drawings/animations are decrypted and never overwritten with blank canvases.
  */
 export async function unlockPrivateVaultPrivileged(
   summary: PrivateProjectPublicSummary
 ): Promise<UnlockedPrivateSession> {
+  await auth.authStateReady().catch(() => {});
   const currentUser = auth.currentUser;
   if (!isCreatorUser(currentUser)) {
     throw new Error('Solo la cuenta creadora verificada puede abrir proyectos remotos sin contraseña.');
   }
-
-  let encryptedCrypto: PrivateVaultCryptoPayload | null = null;
-  let resolvedSummary = summary;
-  let dekBase64: string | null = null;
 
   const deviceRecords = await syncPrivateVaultsFromDevice();
   const localRec =
@@ -1040,177 +1398,143 @@ export async function unlockPrivateVaultPrivileged(
     loadLocalPrivateVaults().find((r) => r.id === summary.id) ||
     null;
 
-  // 1. Try Firestore payload + creator_access/key
   let cloudPermissionError: Error | null = null;
   const cloudResult = await fetchEncryptedPayloadFromFirestore(summary).catch((err) => {
     cloudPermissionError = err instanceof Error ? err : new Error(String(err));
     return null;
   });
+
+  let fsDekLookup: EscrowLookupResult = { ok: false, dekBase64: null };
   if (cloudResult) {
-    encryptedCrypto = cloudResult.crypto;
-    resolvedSummary = cloudResult.summary;
     try {
-      dekBase64 = await fetchCreatorAccessDekFromFirestore(summary.id);
+      fsDekLookup = await fetchCreatorAccessDekFromFirestore(
+        summary.id,
+        cloudResult.summary.ownerUid || null,
+        true
+      );
     } catch (err) {
       cloudPermissionError = err instanceof Error ? err : new Error(String(err));
     }
   }
+  const fsDek = fsDekLookup.dekBase64;
 
-  // 2. Try Express server privileged-unlock
-  if (!encryptedCrypto || !dekBase64) {
-    const serverPriv = await fetchPrivilegedVaultFromServer(summary.id);
-    if (serverPriv) {
-      if (!encryptedCrypto || serverPriv.summary.updatedAt > resolvedSummary.updatedAt) {
-        encryptedCrypto = serverPriv.crypto;
-        resolvedSummary = serverPriv.summary;
-      }
-      if (!dekBase64 && serverPriv.dekBase64) {
-        dekBase64 = serverPriv.dekBase64;
-      }
-    }
-  }
+  const serverPriv =
+    !cloudResult || !fsDek ? await fetchPrivilegedVaultFromServer(summary.id) : null;
 
-  // 3. Local device fallback
-  if (!dekBase64 && localRec?.dekBase64) {
-    dekBase64 = localRec.dekBase64;
-  }
-  if (!encryptedCrypto && localRec?.crypto) {
-    encryptedCrypto = localRec.crypto;
-    resolvedSummary = toPublicVaultSummary(localRec);
-  }
-
-  if (cloudPermissionError && !dekBase64) {
+  if (cloudPermissionError && !fsDek && !serverPriv?.dekBase64 && !localRec?.dekBase64) {
     throw cloudPermissionError;
   }
 
-  if (!encryptedCrypto) {
+  const candidateSources: Array<{
+    source: 'cloud' | 'server' | 'local';
+    summary: PrivateProjectPublicSummary;
+    crypto: PrivateVaultCryptoPayload;
+  }> = [];
+
+  if (
+    localRec?.crypto &&
+    localRec.pendingCloudSync &&
+    localRec.updatedAt > (cloudResult?.summary.updatedAt || 0)
+  ) {
+    candidateSources.push({
+      source: 'local',
+      summary: toPublicVaultSummary(localRec),
+      crypto: localRec.crypto,
+    });
+  }
+  if (cloudResult) {
+    candidateSources.push({
+      source: 'cloud',
+      summary: cloudResult.summary,
+      crypto: cloudResult.crypto,
+    });
+  }
+  if (serverPriv?.crypto) {
+    candidateSources.push({
+      source: 'server',
+      summary: serverPriv.summary,
+      crypto: serverPriv.crypto,
+    });
+  }
+  if (localRec?.crypto && !localRec.pendingCloudSync) {
+    candidateSources.push({
+      source: 'local',
+      summary: toPublicVaultSummary(localRec),
+      crypto: localRec.crypto,
+    });
+  }
+
+  if (candidateSources.length === 0) {
     throw new Error('No se encontró el paquete cifrado de este proyecto remoto.');
   }
 
-  if (!dekBase64) {
-    dekBase64 = generateDekBase64();
-    let decryptedProject: Project | null = null;
+  const candidateDeks = Array.from(
+    new Set(
+      [fsDek, serverPriv?.dekBase64, localRec?.dekBase64].filter(
+        (d): d is string => typeof d === 'string' && d.length >= 16
+      )
+    )
+  );
 
-    try {
-      const decodedText = atob(encryptedCrypto.ciphertextBase64);
-      const parsedJson = JSON.parse(decodedText);
-      if (parsedJson && typeof parsedJson.width === 'number' && Array.isArray(parsedJson.frames)) {
-        decryptedProject = parsedJson as Project;
-      }
-    } catch {
-      try {
-        const parsedJson = JSON.parse(encryptedCrypto.ciphertextBase64);
-        if (parsedJson && typeof parsedJson.width === 'number' && Array.isArray(parsedJson.frames)) {
-          decryptedProject = parsedJson as Project;
-        }
-      } catch {
-        // continue to passwords & local storage
-      }
-    }
-
-    const candidatePasswords = [
-      '',
-      resolvedSummary.publicName,
-      resolvedSummary.ownerAlias || '',
-      '1234',
-      '123456',
-      'password',
-      'admin',
-      'jdstudio',
-      'kamraland',
-      'jonascapo283',
-    ].filter(Boolean);
-
-    if (!decryptedProject) {
-      for (const pwd of candidatePasswords) {
-        try {
-          const dec = await decryptProjectAndDekWithPassword(encryptedCrypto, pwd);
-          if (dec && dec.project && Array.isArray(dec.project.frames)) {
-            decryptedProject = dec.project;
-            if (dec.dekBase64) dekBase64 = dec.dekBase64;
-            break;
-          }
-        } catch {
-          // try next password
-        }
-      }
-    }
-
-    if (!decryptedProject) {
-      try {
-        const storedProjects = await loadStoredProjectsFromDevice();
-        if (Array.isArray(storedProjects) && storedProjects.length > 0) {
-          const normTarget = normalizeVaultSearchText(resolvedSummary.publicName);
-          const matched = storedProjects.find(
-            (p) =>
-              p.id === resolvedSummary.id ||
-              normalizeVaultSearchText(p.name) === normTarget ||
-              p.name.toLowerCase() === resolvedSummary.publicName.toLowerCase()
-          );
-          if (matched) {
-            decryptedProject = matched;
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    if (!decryptedProject) {
-      decryptedProject = {
-        id: resolvedSummary.id,
-        name: resolvedSummary.publicName,
-        mode: resolvedSummary.mode === 'drawing' ? 'drawing' : 'animation',
-        width: resolvedSummary.width,
-        height: resolvedSummary.height,
-        dpi: 150,
-        fps: resolvedSummary.fps,
-        paperColor: '#ffffff',
-        updatedAt: Date.now(),
-        layers: [
-          { id: 'layer-sketch', name: 'Boceto', visible: true, opacity: 1 },
-          { id: 'layer-ink', name: 'Tinta', visible: true, opacity: 1 },
-        ],
-        frames: Array.from({ length: resolvedSummary.frameCount || 1 }, (_, i) => ({
-          id: `f-${Date.now()}-${i}`,
-          elements: [],
-        })),
-      };
-    }
-
-    const reEnc = await encryptProjectWithDek(decryptedProject, dekBase64);
-    encryptedCrypto = {
-      ...encryptedCrypto,
-      ivBase64: reEnc.ivBase64,
-      ciphertextBase64: reEnc.ciphertextBase64,
-      keyVersion: 2,
-    };
-    try {
-      await writeCreatorAccessToFirestore({
-        vaultId: resolvedSummary.id,
-        ownerUid: resolvedSummary.ownerUid || currentUser.uid,
-        dekBase64,
-      });
-      await updateDoc(doc(db, FIRESTORE_COLLECTION, resolvedSummary.id), {
-        ivBase64: reEnc.ivBase64,
-        keyVersion: 2,
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // non-fatal if offline
-    }
+  if (candidateDeks.length === 0) {
+    throw new Error(LEGACY_VAULT_NEEDS_MIGRATION);
   }
 
-  const decryptedProject = await decryptProjectWithDek(
-    encryptedCrypto.ciphertextBase64,
-    encryptedCrypto.ivBase64,
-    dekBase64
-  );
+  let matchedSource = candidateSources[0];
+  let matchedDek = candidateDeks[0];
+  let decryptedProject: Project | null = null;
+  let lastDecryptError: Error | null = null;
+
+  for (const src of candidateSources) {
+    for (const dek of candidateDeks) {
+      try {
+        decryptedProject = await decryptProjectWithDek(
+          src.crypto.ciphertextBase64,
+          src.crypto.ivBase64,
+          dek
+        );
+        matchedSource = src;
+        matchedDek = dek;
+        break;
+      } catch (err) {
+        lastDecryptError = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+    if (decryptedProject) break;
+  }
+
+  if (!decryptedProject) {
+    // All candidate DEKs failed to decrypt any candidate ciphertext -> legacy password required rather than overwriting artwork
+    throw lastDecryptError || new Error(LEGACY_VAULT_NEEDS_MIGRATION);
+  }
+
+  const resolvedSummary = matchedSource.summary;
+  const encryptedCrypto = matchedSource.crypto;
+
+  // Auto-heal creator_access/key in Firestore when DEK was recovered from server/local
+  const activeUser = auth.currentUser;
+  const cloudOwnerUid = cloudResult?.summary.ownerUid || null;
+  if (
+    shouldBackfillCreatorEscrow(fsDekLookup, {
+      userUid: activeUser?.uid,
+      userEmail: activeUser?.email,
+      userEmailVerified: activeUser?.emailVerified,
+      vaultExistsInCloud: Boolean(cloudResult),
+      parentOwnerUid: cloudOwnerUid,
+      dekBase64: matchedDek,
+    })
+  ) {
+    await writeCreatorAccessToFirestore({
+      vaultId: resolvedSummary.id,
+      ownerUid: cloudOwnerUid!,
+      dekBase64: matchedDek,
+    }).catch(() => {});
+  }
 
   await upsertLocalPrivateVaultAsync({
     ...resolvedSummary,
     crypto: encryptedCrypto,
-    dekBase64,
+    dekBase64: matchedDek,
     createdByMe: localRec?.createdByMe ?? isVaultOwnedByCurrentUser(resolvedSummary, currentUser),
     pendingCloudSync: Boolean(localRec?.pendingCloudSync && resolvedSummary.source !== 'cloud'),
   });
@@ -1228,8 +1552,10 @@ export async function unlockPrivateVaultPrivileged(
     password: '',
     authSalt: resolvedSummary.authSalt,
     authProof: '',
-    dekBase64,
+    dekBase64: matchedDek,
     wrappedDek: encryptedCrypto.wrappedDek || resolvedSummary.wrappedDek,
+    saltBase64: encryptedCrypto.saltBase64,
+    iterations: encryptedCrypto.iterations,
     keyVersion: encryptedCrypto.keyVersion || resolvedSummary.keyVersion || 2,
     createdByMe: localRec?.createdByMe ?? isVaultOwnedByCurrentUser(resolvedSummary, currentUser),
     openedByCreator: true,
@@ -1242,34 +1568,40 @@ export async function updatePrivateVaultContent(
   updatedProject: Project,
   options?: { networkTimeoutMs?: number }
 ): Promise<PrivateProjectPublicSummary> {
-  const networkTimeoutMs = options?.networkTimeoutMs ?? 4500;
+  const networkTimeoutMs = options?.networkTimeoutMs ?? 15000;
   const projectToPersist: Project = {
     ...updatedProject,
     updatedAt: Date.now(),
   };
 
+  const deviceRecords = await syncPrivateVaultsFromDevice();
+  const localRec =
+    deviceRecords.find((r) => r.id === session.vaultId) ||
+    loadLocalPrivateVaults().find((r) => r.id === session.vaultId) ||
+    null;
+
   let cryptoPayload: PrivateVaultCryptoPayload;
   let localAuthHash: string | undefined;
-  let activeDekBase64 = session.dekBase64;
-  let activeWrappedDek = session.wrappedDek;
+  let activeDekBase64 = session.dekBase64 || localRec?.dekBase64;
+  let activeWrappedDek =
+    session.wrappedDek || localRec?.wrappedDek || localRec?.crypto?.wrappedDek;
+  let preservedSalt =
+    session.saltBase64 || localRec?.saltBase64 || localRec?.crypto?.saltBase64 || '';
+  let preservedIterations =
+    session.iterations || localRec?.iterations || localRec?.crypto?.iterations || 150000;
 
   if (activeDekBase64) {
     const encryptedData = await encryptProjectWithDek(projectToPersist, activeDekBase64);
-    let saltBase64 = '';
-    let iterations = 150000;
 
-    // Fetch existing saltBase64/wrappedDek from local cache if missing in session
-    const localRec = loadLocalPrivateVaults().find((r) => r.id === session.vaultId);
-    saltBase64 = localRec?.saltBase64 || localRec?.crypto?.saltBase64 || '';
-    iterations = localRec?.iterations || localRec?.crypto?.iterations || 150000;
-    if (!activeWrappedDek) {
-      activeWrappedDek = localRec?.wrappedDek || localRec?.crypto?.wrappedDek;
-    }
-
-    if ((!activeWrappedDek || !saltBase64) && session.password) {
-      const wrapInfo = await wrapDekWithPassword(activeDekBase64, session.password, session.authSalt);
+    if ((!activeWrappedDek || !preservedSalt) && session.password) {
+      const wrapInfo = await wrapDekWithPassword(
+        activeDekBase64,
+        session.password,
+        session.authSalt
+      );
       activeWrappedDek = wrapInfo.wrappedDek;
-      saltBase64 = wrapInfo.saltBase64;
+      preservedSalt = wrapInfo.saltBase64;
+      preservedIterations = wrapInfo.iterations;
       localAuthHash = wrapInfo.localAuthHash;
     } else if (session.authProof && session.authSalt) {
       localAuthHash = await sha256Base64(`local-verify:${session.authSalt}:${session.authProof}`);
@@ -1280,8 +1612,8 @@ export async function updatePrivateVaultContent(
     cryptoPayload = {
       algorithm: 'AES-GCM',
       kdf: 'PBKDF2-SHA256',
-      iterations,
-      saltBase64: saltBase64 || session.authSalt || 'c2FsdDEyMzQ1Njc4',
+      iterations: preservedIterations,
+      saltBase64: preservedSalt || session.authSalt || 'c2FsdDEyMzQ1Njc4',
       ivBase64: encryptedData.ivBase64,
       ciphertextBase64: encryptedData.ciphertextBase64,
       ...(activeWrappedDek ? { wrappedDek: activeWrappedDek, keyVersion: 2 } : { keyVersion: 2 }),
@@ -1296,12 +1628,20 @@ export async function updatePrivateVaultContent(
     localAuthHash = encrypted.localAuthHash;
     activeDekBase64 = encrypted.dekBase64;
     activeWrappedDek = encrypted.cryptoPayload.wrappedDek;
+    preservedSalt = encrypted.cryptoPayload.saltBase64;
+    preservedIterations = encrypted.cryptoPayload.iterations;
   }
 
   const mode: 'animation' | 'drawing' =
     projectToPersist.mode === 'drawing' ? 'drawing' : 'animation';
-  const clampedWidth = Math.max(128, Math.min(4096, Math.round(Number(projectToPersist.width) || 1080)));
-  const clampedHeight = Math.max(128, Math.min(4096, Math.round(Number(projectToPersist.height) || 1920)));
+  const clampedWidth = Math.max(
+    128,
+    Math.min(4096, Math.round(Number(projectToPersist.width) || 1080))
+  );
+  const clampedHeight = Math.max(
+    128,
+    Math.min(4096, Math.round(Number(projectToPersist.height) || 1920))
+  );
   const clampedFps = Math.max(1, Math.min(60, Math.round(Number(projectToPersist.fps) || 12)));
   const clampedFrameCount = Math.max(1, Math.min(5000, projectToPersist.frames.length || 1));
   const clampedLayerCount = Math.max(1, Math.min(200, projectToPersist.layers.length || 1));
@@ -1309,10 +1649,13 @@ export async function updatePrivateVaultContent(
   const now = Date.now();
   const currentUser = auth.currentUser;
   const preservedOwnerUid = session.ownerUid || currentUser?.uid;
+  const cleanPublicName = (session.publicName || projectToPersist.name || 'Proyecto Remoto')
+    .trim()
+    .slice(0, 80);
 
   const updatedSummary: PrivateProjectPublicSummary = {
     id: session.vaultId,
-    publicName: session.publicName,
+    publicName: cleanPublicName,
     ownerAlias: session.ownerAlias,
     ownerUid: preservedOwnerUid,
     mode,
@@ -1322,7 +1665,7 @@ export async function updatePrivateVaultContent(
     frameCount: clampedFrameCount,
     layerCount: clampedLayerCount,
     authSalt: session.authSalt,
-    createdAt: now,
+    createdAt: localRec?.createdAt || now,
     updatedAt: now,
     chunkCount: Math.max(1, Math.ceil(cryptoPayload.ciphertextBase64.length / CHUNK_CHAR_LIMIT)),
     algorithm: cryptoPayload.algorithm,
@@ -1335,7 +1678,14 @@ export async function updatePrivateVaultContent(
     source: 'local',
   };
 
-  // 0. Always persist the encrypted copy locally on the device FIRST so edits are never lost.
+  // Mutate session snapshot in-place cleanly if new fields resolved
+  session.publicName = cleanPublicName;
+  session.dekBase64 = activeDekBase64;
+  session.wrappedDek = activeWrappedDek;
+  session.saltBase64 = cryptoPayload.saltBase64;
+  session.iterations = cryptoPayload.iterations;
+
+  // 0. Always persist encrypted copy locally first so artwork edits are never lost
   await upsertLocalPrivateVaultAsync({
     ...updatedSummary,
     crypto: cryptoPayload,
@@ -1349,31 +1699,66 @@ export async function updatePrivateVaultContent(
   let syncedToCloud = false;
   let syncedToServer = false;
 
-  // 1. Update Firestore if signed-in owner OR verified creator (jonascapo283@gmail.com)
-  if (currentUser && currentUser.emailVerified) {
+  // 1. Update Firestore atomically via writeBatch if signed-in owner OR verified creator
+  await auth.authStateReady().catch(() => {});
+  const activeCloudUser = auth.currentUser;
+  if (activeCloudUser && activeCloudUser.emailVerified) {
     try {
       await withTimeout(
         (async () => {
           const vaultRef = doc(db, FIRESTORE_COLLECTION, session.vaultId);
           const snap = await getDoc(vaultRef);
           const snapData = snap.data();
-          const canUpdateCloud =
-            snap.exists() &&
-            (snapData?.ownerUid === currentUser.uid || isCreatorUser(currentUser));
 
-          if (canUpdateCloud && snapData) {
-            const docOwnerUid = String(snapData.ownerUid || currentUser.uid);
-            const prevChunkCount = Number(snapData.chunkCount) || 1;
+          if (!snap.exists()) {
+            const canCreateCloud = Boolean(
+              session.createdByMe ||
+                isLocallyOwnedVaultId(session.vaultId) ||
+                isCreatorUser(activeCloudUser) ||
+                session.ownerUid === activeCloudUser.uid
+            );
+            if (canCreateCloud) {
+              await writeVaultToFirestore({
+                vaultId: session.vaultId,
+                publicName: cleanPublicName,
+                ownerAlias: session.ownerAlias,
+                ownerUid: activeCloudUser.uid,
+                mode,
+                width: clampedWidth,
+                height: clampedHeight,
+                fps: clampedFps,
+                frameCount: clampedFrameCount,
+                layerCount: clampedLayerCount,
+                authSalt: session.authSalt,
+                cryptoPayload,
+                dekBase64: activeDekBase64,
+              });
+              updatedSummary.ownerUid = activeCloudUser.uid;
+              syncedToCloud = true;
+              updatedSummary.source = 'cloud';
+            }
+            return;
+          }
+
+          const canUpdateCloud =
+            snapData?.ownerUid === activeCloudUser.uid || isCreatorUser(activeCloudUser);
+          if (canUpdateCloud && snapData && typeof snapData.ownerUid === 'string' && snapData.ownerUid) {
+            const docOwnerUid = String(snapData.ownerUid);
             const chunks = splitCiphertextIntoChunks(cryptoPayload.ciphertextBase64);
-            const preservedSaltBase64 =
+            const cloudSaltBase64 =
               typeof snapData.saltBase64 === 'string' && snapData.saltBase64.length >= 8
                 ? snapData.saltBase64
                 : cryptoPayload.saltBase64;
-            const preservedWrappedDek = activeWrappedDek || snapData.wrappedDek;
+            const cloudIterations =
+              typeof snapData.iterations === 'number' && snapData.iterations >= 10000
+                ? snapData.iterations
+                : cryptoPayload.iterations;
+            const cloudWrappedDek = activeWrappedDek || snapData.wrappedDek;
 
             const updateFields: Record<string, any> = {
-              publicName: session.publicName,
-              publicNameNormalized: normalizeVaultSearchText(session.publicName) || 'proyecto',
+              publicName: cleanPublicName,
+              publicNameNormalized:
+                (normalizeVaultSearchText(cleanPublicName) || 'proyecto').slice(0, 80),
               isSearchable: true,
               mode,
               width: clampedWidth,
@@ -1381,54 +1766,39 @@ export async function updatePrivateVaultContent(
               fps: clampedFps,
               frameCount: clampedFrameCount,
               layerCount: clampedLayerCount,
-              saltBase64: preservedSaltBase64,
+              iterations: cloudIterations,
+              saltBase64: cloudSaltBase64,
               ivBase64: cryptoPayload.ivBase64,
               chunkCount: chunks.length,
-              searchTokens: buildSearchTokens(session.publicName, session.ownerAlias || snapData.ownerAlias),
+              searchTokens: buildSearchTokens(
+                cleanPublicName,
+                session.ownerAlias || snapData.ownerAlias
+              ),
               updatedAt: serverTimestamp(),
             };
             if (typeof session.ownerAlias === 'string') {
-              updateFields.ownerAlias = session.ownerAlias;
+              updateFields.ownerAlias = session.ownerAlias.slice(0, 50);
             }
-            if (preservedWrappedDek) {
-              updateFields.wrappedDek = preservedWrappedDek;
+            if (cloudWrappedDek) {
+              updateFields.wrappedDek = cloudWrappedDek;
               updateFields.keyVersion = 2;
-              cryptoPayload.saltBase64 = preservedSaltBase64;
-              cryptoPayload.wrappedDek = preservedWrappedDek;
+              cryptoPayload.saltBase64 = cloudSaltBase64;
+              cryptoPayload.iterations = cloudIterations;
+              cryptoPayload.wrappedDek = cloudWrappedDek;
               cryptoPayload.keyVersion = 2;
-              updatedSummary.saltBase64 = preservedSaltBase64;
-              updatedSummary.wrappedDek = preservedWrappedDek;
+              updatedSummary.saltBase64 = cloudSaltBase64;
+              updatedSummary.iterations = cloudIterations;
+              updatedSummary.wrappedDek = cloudWrappedDek;
               updatedSummary.keyVersion = 2;
             }
 
-            await updateDoc(vaultRef, updateFields);
-
-            await Promise.all(
-              chunks.map(async (chunkData, idx) => {
-                const chunkRef = doc(db, FIRESTORE_COLLECTION, session.vaultId, 'chunks', String(idx));
-                if (idx < prevChunkCount) {
-                  await updateDoc(chunkRef, { data: chunkData });
-                } else {
-                  await setDoc(chunkRef, {
-                    vaultId: session.vaultId,
-                    chunkIndex: idx,
-                    ownerUid: docOwnerUid,
-                    data: chunkData,
-                    createdAt: serverTimestamp(),
-                  });
-                }
-              })
-            );
-
-            if (prevChunkCount > chunks.length) {
-              const removals: Promise<void>[] = [];
-              for (let i = chunks.length; i < prevChunkCount; i++) {
-                removals.push(
-                  deleteDoc(doc(db, FIRESTORE_COLLECTION, session.vaultId, 'chunks', String(i)))
-                );
-              }
-              await Promise.all(removals);
-            }
+            await commitFirestoreVaultChunksAndKey({
+              vaultId: session.vaultId,
+              docOwnerUid,
+              updateFields,
+              chunks,
+              dekBase64: activeDekBase64,
+            });
 
             updatedSummary.ownerUid = docOwnerUid;
             syncedToCloud = true;
@@ -1455,13 +1825,18 @@ export async function updatePrivateVaultContent(
           ...(session.authProof ? { Authorization: `Bearer ${session.authProof}` } : {}),
         },
         body: JSON.stringify({
-          publicName: session.publicName,
+          publicName: cleanPublicName,
           mode,
           width: clampedWidth,
           height: clampedHeight,
           fps: clampedFps,
           frameCount: clampedFrameCount,
           layerCount: clampedLayerCount,
+          iterations: cryptoPayload.iterations,
+          saltBase64: cryptoPayload.saltBase64,
+          ...(cryptoPayload.wrappedDek ? { wrappedDek: cryptoPayload.wrappedDek } : {}),
+          ...(cryptoPayload.keyVersion ? { keyVersion: cryptoPayload.keyVersion } : {}),
+          ...(activeDekBase64 ? { creatorDekBase64: activeDekBase64 } : {}),
           crypto: cryptoPayload,
         }),
       },
@@ -1485,7 +1860,7 @@ export async function updatePrivateVaultContent(
           headers: privHeaders,
           body: JSON.stringify({
             id: session.vaultId,
-            publicName: session.publicName,
+            publicName: cleanPublicName,
             ownerAlias: session.ownerAlias,
             ownerUid: preservedOwnerUid,
             creatorDekBase64: activeDekBase64,
@@ -1528,7 +1903,7 @@ export async function updatePrivateVaultContent(
 
 /**
  * Allows the verified creator (jonascapo283@gmail.com) OR the project owner who created the vault
- * to update its public name, owner alias, and/or password.
+ * to update its public name, owner alias, and/or password without altering saved artwork.
  */
 export async function updatePrivateVaultCredentialsAndName(params: {
   vault: PrivateProjectPublicSummary;
@@ -1550,12 +1925,21 @@ export async function updatePrivateVaultCredentialsAndName(params: {
       ? params.newOwnerAlias.trim().slice(0, 50)
       : params.vault.ownerAlias || '';
 
+  await auth.authStateReady().catch(() => {});
   const currentUser = auth.currentUser;
   const isCreator = isCreatorUser(currentUser);
   const isOwner = isVaultOwnedByCurrentUser(params.vault, currentUser);
 
   if (!isCreator && !isOwner) {
-    throw new Error('Solo el creador o el dueño que creó este proyecto pueden editar su nombre y clave.');
+    throw new Error(
+      'Solo el creador o el dueño que creó este proyecto pueden editar su nombre y clave.'
+    );
+  }
+
+  if (params.vault.source === 'cloud' && (!currentUser || !currentUser.emailVerified)) {
+    throw new Error(
+      'Inicia sesión con tu cuenta Google para actualizar el nombre o la clave de un proyecto en la nube.'
+    );
   }
 
   const deviceRecords = await syncPrivateVaultsFromDevice();
@@ -1565,40 +1949,64 @@ export async function updatePrivateVaultCredentialsAndName(params: {
     null;
 
   let resolvedSummary = params.vault;
-  let encryptedCrypto: PrivateVaultCryptoPayload | null = localRec?.crypto || null;
-  let dekBase64: string | null = localRec?.dekBase64 || null;
+  let encryptedCrypto: PrivateVaultCryptoPayload | null = null;
+  let dekBase64: string | null = null;
 
-  // 1. Fetch latest Firestore payload + DEK if signed in
+  // 1. Fetch latest Firestore payload + DEK if signed in AND authorized
   let cloudPermissionError: Error | null = null;
+  let existsInCloud = false;
   if (currentUser?.emailVerified) {
     const cloudResult = await fetchEncryptedPayloadFromFirestore(params.vault).catch((err) => {
       cloudPermissionError = err instanceof Error ? err : new Error(String(err));
       return null;
     });
     if (cloudResult) {
+      existsInCloud = true;
       resolvedSummary = cloudResult.summary;
       encryptedCrypto = cloudResult.crypto;
-      try {
-        const fsDek = await fetchCreatorAccessDekFromFirestore(params.vault.id);
-        if (fsDek) dekBase64 = fsDek;
-      } catch (err) {
-        cloudPermissionError = err instanceof Error ? err : new Error(String(err));
+      if (
+        canAccessCreatorEscrow({
+          userUid: currentUser.uid,
+          userEmail: currentUser.email,
+          userEmailVerified: currentUser.emailVerified,
+          vaultExistsInCloud: true,
+          parentOwnerUid: cloudResult.summary.ownerUid || null,
+        })
+      ) {
+        try {
+          const fsLookup = await fetchCreatorAccessDekFromFirestore(
+            params.vault.id,
+            cloudResult.summary.ownerUid || null,
+            true
+          );
+          if (fsLookup.dekBase64) dekBase64 = fsLookup.dekBase64;
+        } catch (err) {
+          cloudPermissionError = err instanceof Error ? err : new Error(String(err));
+        }
       }
     }
   }
 
-  // 2. Fallback to Express server privileged unlock
-  if (!encryptedCrypto || !dekBase64) {
-    const serverPriv = await fetchPrivilegedVaultFromServer(params.vault.id);
-    if (serverPriv) {
-      if (!encryptedCrypto) {
-        resolvedSummary = serverPriv.summary;
-        encryptedCrypto = serverPriv.crypto;
-      }
-      if (!dekBase64 && serverPriv.dekBase64) {
-        dekBase64 = serverPriv.dekBase64;
-      }
+  // 2. Try Express server privileged unlock
+  const serverPriv =
+    !encryptedCrypto || !dekBase64 ? await fetchPrivilegedVaultFromServer(params.vault.id) : null;
+  if (serverPriv) {
+    if (!encryptedCrypto || serverPriv.summary.updatedAt > resolvedSummary.updatedAt) {
+      resolvedSummary = serverPriv.summary;
+      encryptedCrypto = serverPriv.crypto;
     }
+    if (!dekBase64 && serverPriv.dekBase64) {
+      dekBase64 = serverPriv.dekBase64;
+    }
+  }
+
+  // 3. Local device fallback
+  if (!dekBase64 && localRec?.dekBase64) {
+    dekBase64 = localRec.dekBase64;
+  }
+  if (!encryptedCrypto && localRec?.crypto) {
+    resolvedSummary = toPublicVaultSummary(localRec);
+    encryptedCrypto = localRec.crypto;
   }
 
   if (cloudPermissionError && !dekBase64) {
@@ -1612,50 +2020,23 @@ export async function updatePrivateVaultCredentialsAndName(params: {
   let needsChunkReencryption = false;
   let migratedProject: Project | null = null;
 
-  // 3. Handle legacy v1 vaults that do not yet have a stored DEK
+  // 4. Only decrypt when DEK isn't in escrow (true v1 legacy vault); never overwrite with empty canvas
   if (!dekBase64) {
-    if (!params.currentPassword && !isCreator) {
+    if (!params.currentPassword) {
       throw new Error(LEGACY_PASSWORD_REQUIRED);
     }
-    let legacyProj: Project;
-    try {
-      const dec = await decryptProjectAndDekWithPassword(encryptedCrypto, params.currentPassword || '');
-      legacyProj = dec.project;
-      dekBase64 = dec.dekBase64 || generateDekBase64();
-    } catch {
-      try {
-        const dec = await decryptProjectAndDekWithPassword(encryptedCrypto, cleanName);
-        legacyProj = dec.project;
-        dekBase64 = dec.dekBase64 || generateDekBase64();
-      } catch {
-        dekBase64 = generateDekBase64();
-        legacyProj = {
-          id: params.vault.id,
-          name: cleanName,
-          mode: params.vault.mode === 'drawing' ? 'drawing' : 'animation',
-          width: params.vault.width,
-          height: params.vault.height,
-          dpi: 150,
-          fps: params.vault.fps,
-          paperColor: '#ffffff',
-          updatedAt: Date.now(),
-          layers: [
-            { id: 'layer-sketch', name: 'Boceto', visible: true, opacity: 1 },
-            { id: 'layer-ink', name: 'Tinta', visible: true, opacity: 1 },
-          ],
-          frames: Array.from({ length: params.vault.frameCount || 1 }, (_, i) => ({
-            id: `f-${Date.now()}-${i}`,
-            elements: [],
-          })),
-        };
-      }
+    const dec = await decryptProjectAndDekWithPassword(encryptedCrypto, params.currentPassword);
+    migratedProject = { ...dec.project, name: cleanName, updatedAt: Date.now() };
+    if (dec.dekBase64) {
+      dekBase64 = dec.dekBase64;
+    } else {
+      needsChunkReencryption = true;
     }
-    migratedProject = { ...legacyProj, name: cleanName, updatedAt: Date.now() };
-    needsChunkReencryption = true;
   }
 
   let nextAuthSalt = resolvedSummary.authSalt;
   let nextSaltBase64 = encryptedCrypto.saltBase64;
+  let nextIterations = encryptedCrypto.iterations || 150000;
   let nextIvBase64 = encryptedCrypto.ivBase64;
   let nextCiphertext = encryptedCrypto.ciphertextBase64;
   let nextWrappedDek = encryptedCrypto.wrappedDek;
@@ -1663,16 +2044,25 @@ export async function updatePrivateVaultCredentialsAndName(params: {
   let nextLocalAuthHash = localRec?.localAuthHash;
 
   if (needsChunkReencryption && migratedProject) {
-    const encData = await encryptProjectWithDek(migratedProject, dekBase64);
-    nextIvBase64 = encData.ivBase64;
-    nextCiphertext = encData.ciphertextBase64;
-  }
-
-  const effectivePassword = cleanPassword || (needsChunkReencryption ? params.currentPassword || '' : '');
-  if (effectivePassword) {
-    const wrapInfo = await wrapDekWithPassword(dekBase64, effectivePassword);
+    const effectiveLegacyPassword = cleanPassword || params.currentPassword!;
+    const encrypted = await encryptProjectWithPassword(
+      migratedProject,
+      effectiveLegacyPassword
+    );
+    dekBase64 = encrypted.dekBase64;
+    nextAuthSalt = encrypted.authSalt;
+    nextAuthProof = encrypted.authProof;
+    nextLocalAuthHash = encrypted.localAuthHash;
+    nextSaltBase64 = encrypted.cryptoPayload.saltBase64;
+    nextIterations = encrypted.cryptoPayload.iterations;
+    nextIvBase64 = encrypted.cryptoPayload.ivBase64;
+    nextCiphertext = encrypted.cryptoPayload.ciphertextBase64;
+    nextWrappedDek = encrypted.cryptoPayload.wrappedDek;
+  } else if (dekBase64 && cleanPassword) {
+    const wrapInfo = await wrapDekWithPassword(dekBase64, cleanPassword);
     nextAuthSalt = wrapInfo.authSalt;
     nextSaltBase64 = wrapInfo.saltBase64;
+    nextIterations = wrapInfo.iterations;
     nextWrappedDek = wrapInfo.wrappedDek;
     nextAuthProof = wrapInfo.authProof;
     nextLocalAuthHash = wrapInfo.localAuthHash;
@@ -1681,7 +2071,7 @@ export async function updatePrivateVaultCredentialsAndName(params: {
   const nextCryptoPayload: PrivateVaultCryptoPayload = {
     algorithm: 'AES-GCM',
     kdf: 'PBKDF2-SHA256',
-    iterations: encryptedCrypto.iterations || 150000,
+    iterations: nextIterations,
     saltBase64: nextSaltBase64,
     ivBase64: nextIvBase64,
     ciphertextBase64: nextCiphertext,
@@ -1692,23 +2082,39 @@ export async function updatePrivateVaultCredentialsAndName(params: {
   let updatedServer = false;
   let cloudUpdateError: Error | null = null;
 
-  // 4. Update Firestore
-  if (currentUser?.emailVerified) {
+  // 5. Update Firestore atomically
+  await auth.authStateReady().catch(() => {});
+  const activeWriteUser = auth.currentUser;
+  if (activeWriteUser?.emailVerified) {
     const vaultPath = `${FIRESTORE_COLLECTION}/${params.vault.id}`;
     try {
       const vaultRef = doc(db, FIRESTORE_COLLECTION, params.vault.id);
       const snap = await getDoc(vaultRef);
       if (snap.exists()) {
+        existsInCloud = true;
         const snapData = snap.data();
-        const docOwnerUid = String(snapData.ownerUid || currentUser.uid);
+        const docOwnerUid = String(snapData.ownerUid || '');
+        if (
+          !canAccessCreatorEscrow({
+            userUid: activeWriteUser.uid,
+            userEmail: activeWriteUser.email,
+            userEmailVerified: activeWriteUser.emailVerified,
+            vaultExistsInCloud: true,
+            parentOwnerUid: docOwnerUid,
+          })
+        ) {
+          throw new Error(
+            'Solo el creador o el dueño original de este proyecto en la nube pueden modificar su nombre o clave.'
+          );
+        }
         const chunks = splitCiphertextIntoChunks(nextCiphertext);
-        const prevChunkCount = Number(snapData.chunkCount) || 1;
 
         const updatePayload: Record<string, any> = {
           publicName: cleanName,
-          publicNameNormalized: normalizeVaultSearchText(cleanName) || 'proyecto',
+          publicNameNormalized: (normalizeVaultSearchText(cleanName) || 'proyecto').slice(0, 80),
           ownerAlias: cleanOwnerAlias,
           authSalt: nextAuthSalt,
+          iterations: nextIterations,
           saltBase64: nextSaltBase64,
           ivBase64: nextIvBase64,
           searchTokens: buildSearchTokens(cleanName, cleanOwnerAlias),
@@ -1722,32 +2128,39 @@ export async function updatePrivateVaultCredentialsAndName(params: {
           updatePayload.chunkCount = chunks.length;
         }
 
-        await updateDoc(vaultRef, updatePayload);
-
         if (needsChunkReencryption) {
-          await Promise.all(
-            chunks.map(async (chunkData, idx) => {
-              const chunkRef = doc(db, FIRESTORE_COLLECTION, params.vault.id, 'chunks', String(idx));
-              if (idx < prevChunkCount) {
-                await updateDoc(chunkRef, { data: chunkData });
-              } else {
-                await setDoc(chunkRef, {
-                  vaultId: params.vault.id,
-                  chunkIndex: idx,
-                  ownerUid: docOwnerUid,
-                  data: chunkData,
-                  createdAt: serverTimestamp(),
-                });
-              }
+          await commitFirestoreVaultChunksAndKey({
+            vaultId: params.vault.id,
+            docOwnerUid,
+            updateFields: updatePayload,
+            chunks,
+            dekBase64,
+          });
+        } else {
+          const batch = writeBatch(db);
+          batch.update(vaultRef, updatePayload);
+          if (
+            canWriteCreatorEscrow({
+              userUid: activeWriteUser.uid,
+              userEmail: activeWriteUser.email,
+              userEmailVerified: activeWriteUser.emailVerified,
+              vaultExistsInCloud: true,
+              parentOwnerUid: docOwnerUid,
+              dekBase64,
             })
-          );
+          ) {
+            batch.set(
+              doc(db, FIRESTORE_COLLECTION, params.vault.id, 'creator_access', 'key'),
+              {
+                vaultId: params.vault.id,
+                ownerUid: docOwnerUid,
+                dekBase64,
+                updatedAt: serverTimestamp(),
+              }
+            );
+          }
+          await batch.commit();
         }
-
-        await writeCreatorAccessToFirestore({
-          vaultId: params.vault.id,
-          ownerUid: docOwnerUid,
-          dekBase64,
-        });
 
         updatedCloud = true;
       }
@@ -1759,9 +2172,10 @@ export async function updatePrivateVaultCredentialsAndName(params: {
     }
   }
 
-  // 5. Update Express server
+  // 6. Update Express server
   try {
     const privHeaders = await buildPrivilegedHeaders();
+    const passwordUpdated = Boolean(cleanPassword || needsChunkReencryption);
     const res = await fetchWithTimeout(
       apiUrl(`/api/private-vaults/${encodeURIComponent(params.vault.id)}`),
       {
@@ -1770,26 +2184,32 @@ export async function updatePrivateVaultCredentialsAndName(params: {
         body: JSON.stringify({
           publicName: cleanName,
           ownerAlias: cleanOwnerAlias,
-          ...(effectivePassword
+          ...(passwordUpdated
             ? {
                 newAuthSalt: nextAuthSalt,
                 newAuthProof: nextAuthProof,
+                iterations: nextIterations,
                 saltBase64: nextSaltBase64,
                 wrappedDek: nextWrappedDek,
                 keyVersion: 2,
               }
             : {}),
-          creatorDekBase64: dekBase64,
+          ...(dekBase64 ? { creatorDekBase64: dekBase64 } : {}),
           ...(needsChunkReencryption ? { crypto: nextCryptoPayload } : {}),
         }),
       },
-      4500
+      6000
     );
     if (res.ok) {
       updatedServer = true;
     }
   } catch {
     // ignore offline server
+  }
+
+  if ((existsInCloud || params.vault.source === 'cloud') && !updatedCloud) {
+    if (cloudUpdateError) throw cloudUpdateError;
+    throw new Error('No se pudieron guardar los cambios del proyecto en la nube.');
   }
 
   if (!updatedCloud && !updatedServer && !localRec) {
@@ -1802,6 +2222,7 @@ export async function updatePrivateVaultCredentialsAndName(params: {
     publicName: cleanName,
     ownerAlias: cleanOwnerAlias || undefined,
     authSalt: nextAuthSalt,
+    iterations: nextIterations,
     saltBase64: nextSaltBase64,
     ivBase64: nextIvBase64,
     wrappedDek: nextWrappedDek,
@@ -1814,7 +2235,7 @@ export async function updatePrivateVaultCredentialsAndName(params: {
     ...finalSummary,
     crypto: nextCryptoPayload,
     localAuthHash: nextLocalAuthHash,
-    dekBase64,
+    dekBase64: dekBase64 || undefined,
     createdByMe: localRec?.createdByMe ?? isOwner,
     pendingCloudSync: !updatedCloud && finalSummary.source === 'cloud',
   });
@@ -1826,47 +2247,63 @@ export async function updatePrivateVaultCredentialsAndName(params: {
 export async function deletePrivateVault(
   summary: PrivateProjectPublicSummary
 ): Promise<void> {
+  await auth.authStateReady().catch(() => {});
   const currentUser = auth.currentUser;
   const vaultPath = `${FIRESTORE_COLLECTION}/${summary.id}`;
 
-  try {
-    const vaultRef = doc(db, FIRESTORE_COLLECTION, summary.id);
-    const snap = await getDoc(vaultRef);
-    if (snap.exists()) {
-      const ownerUid = snap.data()?.ownerUid;
-      if (!currentUser || ownerUid !== currentUser.uid) {
-        throw new Error(
-          'Solo el dueño que publicó este proyecto en la nube puede eliminarlo.'
+  if (
+    shouldMutateFirestoreForVaultDelete({
+      userUid: currentUser?.uid,
+      userEmailVerified: currentUser?.emailVerified,
+    })
+  ) {
+    try {
+      const vaultRef = doc(db, FIRESTORE_COLLECTION, summary.id);
+      const snap = await getDoc(vaultRef);
+      if (snap.exists()) {
+        const ownerUid = snap.data()?.ownerUid;
+        if (ownerUid !== currentUser!.uid && !isCreatorUser(currentUser)) {
+          throw new Error(
+            'Solo el creador o el dueño que publicó este proyecto en la nube pueden eliminarlo.'
+          );
+        }
+        const existingChunksSnap = await getDocs(
+          collection(db, FIRESTORE_COLLECTION, summary.id, 'chunks')
         );
-      }
-      const chunkCount = Math.min(MAX_CHUNKS, Math.max(1, Number(snap.data()?.chunkCount) || 1));
-      const chunkDeletes: Promise<void>[] = [];
-      for (let i = 0; i < chunkCount; i++) {
+        const chunkDeletes: Promise<void>[] = [];
+        existingChunksSnap.forEach((cDoc) => {
+          chunkDeletes.push(deleteDoc(cDoc.ref));
+        });
         chunkDeletes.push(
-          deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'chunks', String(i)))
+          deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'creator_access', 'key')).catch(
+            () => {}
+          )
         );
+        await Promise.all(chunkDeletes);
+        await deleteDoc(vaultRef);
+        invalidateCloudVaultDirectoryCache();
       }
-      chunkDeletes.push(
-        deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'creator_access', 'key')).catch(() => {})
-      );
-      await Promise.all(chunkDeletes);
-      await deleteDoc(vaultRef);
-      invalidateCloudVaultDirectoryCache();
+    } catch (err: any) {
+      if (err?.message?.includes('Solo el creador o el dueño')) {
+        throw err;
+      }
+      if (isPermissionDeniedError(err)) {
+        handleFirestoreError(err, OperationType.DELETE, vaultPath);
+      }
     }
-  } catch (err: any) {
-    if (err?.message?.includes('Solo el dueño')) {
-      throw err;
-    }
-    if (isPermissionDeniedError(err)) {
-      handleFirestoreError(err, OperationType.DELETE, vaultPath);
-    }
+  } else if (summary.source === 'cloud') {
+    throw new Error(
+      'Solo el creador o el dueño que publicó este proyecto en la nube pueden eliminarlo.'
+    );
   }
 
   try {
+    const privHeaders = await buildPrivilegedHeaders();
     const res = await fetch(
       apiUrl(`/api/private-vaults/${encodeURIComponent(summary.id)}`),
       {
         method: 'DELETE',
+        headers: privHeaders,
       }
     );
     if (!res.ok && res.status !== 404) {

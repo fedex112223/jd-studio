@@ -25,7 +25,8 @@ service cloud.firestore {
     function isCreator() {
       return isVerifiedUser()
         && 'email' in request.auth.token
-        && request.auth.token.email == 'jonascapo283@gmail.com';
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'jonascapo283@gmail.com';
     }
 
     function isValidId(id) {
@@ -503,7 +504,11 @@ service cloud.firestore {
 
     match /private_vaults/{vaultId} {
       allow get: if isValidId(vaultId)
-        && (existing().isSearchable == true || (isSignedIn() && (existing().ownerUid == request.auth.uid || isCreator())));
+        && (
+          resource == null
+          || existing().isSearchable == true
+          || (isSignedIn() && (existing().ownerUid == request.auth.uid || isCreator()))
+        );
 
       allow list: if existing().isSearchable == true
         || (isSignedIn() && (existing().ownerUid == request.auth.uid || isCreator()));
@@ -535,6 +540,7 @@ service cloud.firestore {
           'frameCount',
           'layerCount',
           'authSalt',
+          'iterations',
           'saltBase64',
           'ivBase64',
           'wrappedDek',
@@ -546,11 +552,12 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(vaultId)
-        && existing().ownerUid == request.auth.uid;
+        && (existing().ownerUid == request.auth.uid || isCreator());
 
       match /chunks/{chunkId} {
         allow get: if isValidId(vaultId)
           && isValidChunkId(chunkId)
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
           && (
             get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
             || (isSignedIn() && (get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid || isCreator()))
@@ -629,7 +636,7 @@ service cloud.firestore {
 
     match /community_invites/{inviteId} {
       allow get: if isValidId(inviteId)
-        && (existing().published == true || isCreator());
+        && (resource == null || existing().published == true || isCreator());
 
       allow list: if existing().published == true || isCreator();
 

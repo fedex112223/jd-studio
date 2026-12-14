@@ -190,7 +190,7 @@ export default function App() {
 
   const enqueuePrivateVaultSave = (
     sessionSnapshot: UnlockedPrivateSession,
-    networkTimeoutMs: number = 4500
+    networkTimeoutMs: number = 15000
   ): Promise<void> => {
     const run = privateSaveQueueRef.current
       .catch(() => {})
@@ -206,8 +206,10 @@ export default function App() {
   const handleUpdatePrivateProject = (updated: Project) => {
     const currentSession = privateSessionRef.current;
     if (!currentSession || closingPrivateRef.current) return;
+    const nextPublicName = updated.name?.trim().slice(0, 80) || currentSession.publicName;
     const nextSession: UnlockedPrivateSession = {
       ...currentSession,
+      publicName: nextPublicName,
       project: updated,
     };
     privateSessionRef.current = nextSession;
@@ -225,7 +227,7 @@ export default function App() {
         return;
       }
       try {
-        await enqueuePrivateVaultSave(latest, 4500);
+        await enqueuePrivateVaultSave(latest, 15000);
       } catch {
         // Keep in-memory state cleanly
       } finally {
@@ -250,10 +252,10 @@ export default function App() {
     try {
       if (latest) {
         setPrivateSaving(true);
-        const saveTask = enqueuePrivateVaultSave(latest, 3500);
+        const saveTask = enqueuePrivateVaultSave(latest, 12000);
         await Promise.race([
           saveTask,
-          new Promise<void>((resolve) => window.setTimeout(resolve, 4200)),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 13000)),
         ]);
       }
     } catch {
