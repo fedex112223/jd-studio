@@ -44,18 +44,46 @@ const NEW_25_THEME_IDS = [
   'portal-aperture',
 ] as const;
 
-test('UNLOCKABLE_THEME_IDS has 46 unique entries including all 25 new anime, series & game themes', () => {
-  assert.equal(UNLOCKABLE_THEME_IDS.length, 46);
-  const uniqueIds = new Set(UNLOCKABLE_THEME_IDS);
-  assert.equal(uniqueIds.size, 46);
+const BATCH_3_25_THEME_IDS = [
+  'starwars-saber',
+  'matrix-code',
+  'backtothefuture-delorean',
+  'jurassic-park',
+  'ghostbusters-ectoplasm',
+  'johnwick-continental',
+  'lotr-onering',
+  'tron-grid',
+  'toy-story',
+  'interstellar-gargantua',
+  'breakingbad-crystal',
+  'squidgame-arena',
+  'mandalorian-beskar',
+  'theboys-vought',
+  'peakyblinders-garrison',
+  'wednesday-nevermore',
+  'fallout-vaulttec',
+  'gta-vicecity',
+  'rdr2-outlaw',
+  'cuphead-inkwell',
+  'kirby-dreamland',
+  'resident-umbrella',
+  'lastofus-fireflies',
+  'pacman-arcade',
+  'metroid-samus',
+] as const;
 
-  for (const id of NEW_25_THEME_IDS) {
+test('UNLOCKABLE_THEME_IDS has 71 unique entries including both 25-theme expansions', () => {
+  assert.equal(UNLOCKABLE_THEME_IDS.length, 71);
+  const uniqueIds = new Set(UNLOCKABLE_THEME_IDS);
+  assert.equal(uniqueIds.size, 71);
+
+  for (const id of [...NEW_25_THEME_IDS, ...BATCH_3_25_THEME_IDS]) {
     assert.equal(isUnlockableThemeId(id), true, `${id} should be unlockable`);
     assert.equal(isValidUiGlassMode(id), true, `${id} should be valid UI glass mode`);
     assert.equal(isSignatureUiTheme(id), true, `${id} should be signature theme`);
   }
 
-  assert.equal(UI_GLASS_MODES.length, 56);
+  assert.equal(UI_GLASS_MODES.length, 81);
 });
 
 test('CREATOR_TOP_THEMES matches UNLOCKABLE_THEME_IDS 1:1 with valid codes, colors and metadata', () => {
@@ -81,6 +109,10 @@ test('CREATOR_TOP_THEMES matches UNLOCKABLE_THEME_IDS 1:1 with valid codes, colo
 
   assert.equal(getCreatorThemeMeta('simpsons-springfield')?.franchise, 'Los Simpsons');
   assert.equal(getCreatorThemeMeta('spongebob-bikinibottom')?.franchise, 'Bob Esponja');
+  assert.equal(getCreatorThemeMeta('starwars-saber')?.category, 'Película');
+  assert.equal(getCreatorThemeMeta('breakingbad-crystal')?.category, 'Serie');
+  assert.equal(getCreatorThemeMeta('gta-vicecity')?.category, 'Videojuego');
+  assert.equal(CREATOR_TOP_THEMES.filter((t) => t.isNew).length, 25);
 });
 
 test('every UI glass mode computes valid preview styles and home backdrop orbs', () => {
@@ -96,12 +128,13 @@ test('every UI glass mode computes valid preview styles and home backdrop orbs',
   }
 });
 
-test('Firestore rules, blueprint, ambient overlay, and CSS are 100% synced with all 46 unlockable themes', () => {
+test('Firestore rules, blueprint, ambient overlay, ornaments, and CSS are 100% synced with all 71 unlockable themes', () => {
   const root = process.cwd();
   const blueprint = JSON.parse(fs.readFileSync(path.join(root, 'firebase-blueprint.json'), 'utf8'));
   const draftRules = fs.readFileSync(path.join(root, 'DRAFT_firestore.rules'), 'utf8');
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
   const overlay = fs.readFileSync(path.join(root, 'src/components/SeasonalThemeOverlay.tsx'), 'utf8');
+  const ornaments = fs.readFileSync(path.join(root, 'src/components/ThemeMiscellaneousOrnaments.tsx'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
 
   const expectedIds = [...UNLOCKABLE_THEME_IDS];
@@ -120,5 +153,9 @@ test('Firestore rules, blueprint, ambient overlay, and CSS are 100% synced with 
     if (id !== 'custom-image') {
       assert.ok(overlay.includes(`'${id}'`), `SeasonalThemeOverlay.tsx missing ${id}`);
     }
+  }
+
+  for (const id of BATCH_3_25_THEME_IDS) {
+    assert.ok(ornaments.includes(`case '${id}'`), `ThemeMiscellaneousOrnaments.tsx missing case '${id}'`);
   }
 });

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Undo2, Redo2, Pencil, Eraser, Hand, Settings, Play, Pause,
-  Plus, Copy, ChevronLeft, ChevronRight, SlidersHorizontal,
+  Plus, Copy, ChevronLeft, ChevronRight, ChevronDown, SlidersHorizontal,
   Square, Circle, Minus, Star, Pipette, RefreshCw, Home, Film,
   PaintBucket, Lasso, Wand2, ClipboardPaste, Scissors, Check, X, Bone,
   Highlighter, Package, Maximize2, MoveRight, PanelLeftOpen, PanelLeftClose, PanelRightOpen, PanelRightClose,
@@ -522,7 +522,14 @@ import {
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
 import { useFirebaseAuthState } from '../utils/firebaseClient';
-import { useUnlockedThemes } from '../utils/themeTokens';
+import { useUnlockedFonts, useUnlockedThemes } from '../utils/themeTokens';
+import {
+  CREATOR_UNLOCKABLE_FONTS,
+  ensureStudioFontLoaded,
+  getStudioFontCssFamily,
+  getStudioFontLabel,
+} from '../utils/unlockableFonts';
+import { StudioFontPickerPopover } from './StudioFontPickerPopover';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 import { SeasonalThemeOverlay } from './SeasonalThemeOverlay';
 import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
@@ -770,6 +777,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [openPopover, setOpenPopover] = useState<'none' | 'color' | 'brush' | 'view' | 'layers'>('none');
   const { user: firebaseUser } = useFirebaseAuthState();
   const { isThemeUnlocked } = useUnlockedThemes(firebaseUser);
+  const { unlockedFontIds, creatorMode: isCreatorFontMode } = useUnlockedFonts(firebaseUser);
+  const [fontPickerOpen, setFontPickerOpen] = useState(false);
+  const [fontLoadRevision, setFontLoadRevision] = useState(0);
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
@@ -1043,6 +1053,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   });
   const textDragModeRef = useRef<'box' | 'tail' | null>(null);
   const textDragLastRef = useRef<Point | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void ensureStudioFontLoaded(textConfig.fontFamily, textConfig.fontSize).then(() => {
+      if (active) setFontLoadRevision((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [textConfig.fontFamily, textConfig.fontSize]);
+
+  useEffect(() => {
+    if (selectedTool !== 'text' || isPlaying) {
+      setFontPickerOpen(false);
+    }
+  }, [selectedTool, isPlaying]);
 
   // 10 Essential Studio Tools State
   // 1. Marquee Selection
@@ -2823,6 +2849,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     gradientTick,
     inbetweenPreviewFrames,
     textConfig,
+    fontLoadRevision,
     marqueePreview,
     smudgeSession,
     smudgeCursor,
@@ -7756,9 +7783,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg(`${generated.length} fotogramas intermedios generados`);
   };
 
-  const handleBakeTextBubble = () => {
+  const handleBakeTextBubble = async () => {
+    const snapshotConfig = { ...textConfig };
+    await ensureStudioFontLoaded(snapshotConfig.fontFamily, snapshotConfig.fontSize);
     const baked = bakeTextToBitmapElement(
-      textConfig,
+      snapshotConfig,
       project.width,
       project.height,
       activeLayerId,
@@ -7770,6 +7799,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         : frame
     );
     commitFrames(nextFrames);
+    setFontPickerOpen(false);
     setSelectedTool('pencil');
     showToastMsg('Texto colocado en la capa actual');
   };
@@ -18424,6 +18454,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
         {/* NUEVA HERRAMIENTA 5: TEXTO Y GLOBOS DE CÓMIC */}
         {selectedTool === 'text' && !isPlaying && (
+          <>
           <div
             onPointerDown={(e) => e.stopPropagation()}
             className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/60 rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto"
@@ -18469,28 +18500,26 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
 
             <button
-              onClick={() =>
-                setTextConfig((prev) => ({
-                  ...prev,
-                  fontFamily:
-                    prev.fontFamily === 'comic'
-                      ? 'sans'
-                      : prev.fontFamily === 'sans'
-                      ? 'serif'
-                      : prev.fontFamily === 'serif'
-                      ? 'mono'
-                      : 'comic',
-                }))
-              }
-              className="px-2 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap min-h-[34px]"
+              type="button"
+              onClick={() => setFontPickerOpen((prev) => !prev)}
+              aria-expanded={fontPickerOpen}
+              aria-label="Seleccionar fuente de texto"
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1.5 shrink-0 ${
+                fontPickerOpen
+                  ? 'bg-violet-500/25 border-violet-400/70 text-white'
+                  : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-100'
+              }`}
             >
-              {textConfig.fontFamily === 'comic'
-                ? 'Cómic'
-                : textConfig.fontFamily === 'sans'
-                ? 'Sans'
-                : textConfig.fontFamily === 'serif'
-                ? 'Serif'
-                : 'Mono'}
+              <span
+                className="max-w-[120px] truncate"
+                style={{ fontFamily: getStudioFontCssFamily(textConfig.fontFamily) }}
+              >
+                {getStudioFontLabel(textConfig.fontFamily)}
+              </span>
+              <span className="px-1 py-0.2 rounded bg-violet-500/20 border border-violet-400/40 text-[9px] font-mono text-violet-200">
+                {isCreatorFontMode ? CREATOR_UNLOCKABLE_FONTS.length : unlockedFontIds.length}/{CREATOR_UNLOCKABLE_FONTS.length}
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-neutral-300" />
             </button>
 
             <button
@@ -18532,7 +18561,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </label>
 
             <button
-              onClick={handleBakeTextBubble}
+              onClick={() => void handleBakeTextBubble()}
               className="px-3 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold whitespace-nowrap min-h-[34px] flex items-center gap-1"
             >
               <Check className="w-3.5 h-3.5" /> Colocar
@@ -18546,6 +18575,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+          <StudioFontPickerPopover
+            open={fontPickerOpen}
+            selectedFont={textConfig.fontFamily}
+            onSelectFont={(fontId) =>
+              setTextConfig((prev) => ({ ...prev, fontFamily: fontId }))
+            }
+            onFontLoaded={() => setFontLoadRevision((v) => v + 1)}
+            onClose={() => setFontPickerOpen(false)}
+          />
+          </>
         )}
 
         {/* HERRAMIENTA ESENCIAL 1: MARCO DE SELECCIÓN (RECT / ELIPSE) */}

@@ -1,13 +1,13 @@
 import React from 'react';
 import type { UiGlassMode } from '../utils/uiGlassTheme';
-import type { New25ThemeId } from '../utils/themeAmbientEffects';
+import type { OrnamentSupportedThemeId } from '../utils/themeAmbientEffects';
 
 interface ThemeMiscellaneousOrnamentsProps {
   glassMode: UiGlassMode;
   inStudio?: boolean;
 }
 
-export const SUPPORTED_ORNAMENT_THEME_IDS: readonly New25ThemeId[] = [
+export const SUPPORTED_ORNAMENT_THEME_IDS: readonly OrnamentSupportedThemeId[] = [
   'simpsons-springfield',
   'spongebob-bikinibottom',
   'adventuretime-ooo',
@@ -33,6 +33,31 @@ export const SUPPORTED_ORNAMENT_THEME_IDS: readonly New25ThemeId[] = [
   'halo-spartan',
   'doom-slayer',
   'portal-aperture',
+  'starwars-saber',
+  'matrix-code',
+  'backtothefuture-delorean',
+  'jurassic-park',
+  'ghostbusters-ectoplasm',
+  'johnwick-continental',
+  'lotr-onering',
+  'tron-grid',
+  'toy-story',
+  'interstellar-gargantua',
+  'breakingbad-crystal',
+  'squidgame-arena',
+  'mandalorian-beskar',
+  'theboys-vought',
+  'peakyblinders-garrison',
+  'wednesday-nevermore',
+  'fallout-vaulttec',
+  'gta-vicecity',
+  'rdr2-outlaw',
+  'cuphead-inkwell',
+  'kirby-dreamland',
+  'resident-umbrella',
+  'lastofus-fireflies',
+  'pacman-arcade',
+  'metroid-samus',
 ];
 
 const DonutSvg: React.FC<{ size?: number; frosting?: string }> = ({
@@ -1143,6 +1168,758 @@ export const ThemeMiscellaneousOrnaments: React.FC<ThemeMiscellaneousOrnamentsPr
                   transform={`rotate(${deg} 24 24)`}
                 />
               ))}
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'starwars-saber':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(56,189,248,0.65)]">
+              <line x1="8" y1="40" x2="36" y2="12" stroke="#38bdf8" strokeWidth="4" strokeLinecap="round" />
+              <line x1="8" y1="40" x2="15" y2="33" stroke="#94a3b8" strokeWidth="6" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(239,68,68,0.65)]">
+              <line x1="40" y1="40" x2="12" y2="12" stroke="#ef4444" strokeWidth="4" strokeLinecap="round" />
+              <line x1="40" y1="40" x2="33" y2="33" stroke="#64748b" strokeWidth="6" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="16" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.8" />
+              <circle cx="17" cy="17" r="4" fill="none" stroke="#94a3b8" strokeWidth="1.6" />
+              <line x1="6" y1="22" x2="38" y2="22" stroke="#38bdf8" strokeWidth="1.2" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="16" fill="none" stroke="#ef4444" strokeWidth="1.8" strokeDasharray="5 3" />
+              <polygon points="22,10 27,22 22,34 17,22" fill="#ef4444" fillOpacity="0.65" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'matrix-code':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 38 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_12px_rgba(34,197,94,0.6)]">
+              <path d="M10 8v28M20 12v28M30 8v32M40 14v24" stroke="#22c55e" strokeWidth="2.4" strokeDasharray="4 4" strokeLinecap="round" />
+              <circle cx="20" cy="40" r="2.6" fill="#bbf7d0" />
+              <circle cx="30" cy="40" r="2.6" fill="#bbf7d0" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 30 : 38} viewBox="0 0 46 38">
+              <rect x="4" y="10" width="16" height="10" rx="5" fill="#09090b" stroke="#22c55e" strokeWidth="1.8" />
+              <rect x="26" y="10" width="16" height="10" rx="5" fill="#09090b" stroke="#22c55e" strokeWidth="1.8" />
+              <line x1="20" y1="15" x2="26" y2="15" stroke="#4ade80" strokeWidth="2" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 30 : 38} viewBox="0 0 44 38">
+              <rect x="8" y="12" width="28" height="12" rx="6" fill="#ef4444" stroke="#fca5a5" strokeWidth="1.4" transform="rotate(-14 22 18)" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 30 : 38} viewBox="0 0 44 38">
+              <rect x="8" y="12" width="28" height="12" rx="6" fill="#3b82f6" stroke="#93c5fd" strokeWidth="1.4" transform="rotate(14 22 18)" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'backtothefuture-delorean':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_14px_rgba(56,189,248,0.65)]">
+              <rect x="8" y="6" width="30" height="34" rx="4" fill="#1e293b" stroke="#94a3b8" strokeWidth="1.8" />
+              <path d="M23 24 L14 14 M23 24 L32 14 M23 24 V36" stroke="#38bdf8" strokeWidth="3" strokeLinecap="round" />
+              <circle cx="23" cy="24" r="4" fill="#e0f2fe" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 40 : 52} height={inStudio ? 30 : 36} viewBox="0 0 52 36">
+              <rect x="4" y="8" width="44" height="20" rx="3" fill="#0f172a" stroke="#f97316" strokeWidth="1.8" />
+              <line x1="10" y1="15" x2="42" y2="15" stroke="#f97316" strokeWidth="2.4" strokeDasharray="6 3" />
+              <line x1="10" y1="21" x2="42" y2="21" stroke="#22c55e" strokeWidth="2.4" strokeDasharray="8 3" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 44 : 56} height={inStudio ? 28 : 34} viewBox="0 0 56 34">
+              <path d="M4 12h48M8 22h40" stroke="#f97316" strokeWidth="3.2" strokeLinecap="round" />
+              <path d="M12 17h32" stroke="#facc15" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="16" fill="none" stroke="#38bdf8" strokeWidth="2" />
+              <path d="M22 10v12l8 4" fill="none" stroke="#facc15" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'jurassic-park':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(245,158,11,0.55)]">
+              <circle cx="23" cy="23" r="18" fill="#dc2626" fillOpacity="0.82" stroke="#f59e0b" strokeWidth="2.4" />
+              <ellipse cx="23" cy="23" rx="8" ry="11" fill="#f59e0b" stroke="#fef08a" strokeWidth="1.2" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46">
+              <ellipse cx="23" cy="23" rx="13" ry="17" fill="#f59e0b" fillOpacity="0.72" stroke="#fde68a" strokeWidth="1.8" />
+              <path d="M18 22l10 2M23 16v14" stroke="#451a03" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 34 : 42} viewBox="0 0 48 42">
+              <path d="M8 38 Q16 14 24 34 Q32 10 40 38" fill="none" stroke="#22c55e" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M12 10l6 24M22 8l2 26M32 12l-4 22" stroke="#dc2626" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'ghostbusters-ectoplasm':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(74,222,128,0.55)]">
+              <circle cx="23" cy="23" r="16" fill="#4ade80" fillOpacity="0.22" stroke="#ef4444" strokeWidth="3.2" />
+              <circle cx="23" cy="23" r="7" fill="#f8fafc" fillOpacity="0.88" />
+              <line x1="12" y1="12" x2="34" y2="34" stroke="#ef4444" strokeWidth="3.2" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 34 : 42} viewBox="0 0 48 42">
+              <rect x="8" y="14" width="32" height="16" rx="3" fill="#1e293b" stroke="#fb923c" strokeWidth="1.8" />
+              <polygon points="14,14 20,6 28,6 34,14" fill="#4ade80" fillOpacity="0.45" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 32 : 40} viewBox="0 0 48 40">
+              <path d="M6 26 Q18 10 26 22 T42 14" fill="none" stroke="#fb923c" strokeWidth="3" strokeLinecap="round" />
+              <path d="M6 30 Q20 18 30 26 T42 18" fill="none" stroke="#fde047" strokeWidth="1.5" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M12 28 C12 14 32 14 32 28 C32 34 26 36 22 34 C18 36 12 34 12 28 Z" fill="#4ade80" fillOpacity="0.72" />
+              <circle cx="18" cy="22" r="2" fill="#052e16" />
+              <circle cx="26" cy="22" r="2" fill="#052e16" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'johnwick-continental':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(234,179,8,0.55)]">
+              <circle cx="23" cy="23" r="16" fill="#eab308" fillOpacity="0.88" stroke="#fef08a" strokeWidth="2" />
+              <circle cx="23" cy="23" r="11" fill="none" stroke="#713f12" strokeWidth="1.5" strokeDasharray="3 2" />
+              <polygon points="23,15 28,23 23,31 18,23" fill="#713f12" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46">
+              <circle cx="23" cy="23" r="15" fill="none" stroke="#c084fc" strokeWidth="2" />
+              <path d="M23 6v34M6 23h34" stroke="#eab308" strokeWidth="1.6" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 30 : 38} viewBox="0 0 48 38">
+              <rect x="6" y="10" width="36" height="18" rx="3" fill="#18181b" stroke="#eab308" strokeWidth="1.8" />
+              <circle cx="24" cy="19" r="5" fill="#dc2626" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 36 : 44} height={inStudio ? 32 : 40} viewBox="0 0 44 40">
+              <rect x="8" y="12" width="28" height="16" rx="2" fill="none" stroke="#c084fc" strokeWidth="1.8" />
+              <line x1="14" y1="20" x2="30" y2="20" stroke="#eab308" strokeWidth="2.2" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'lotr-onering':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(245,158,11,0.65)]">
+              <circle cx="24" cy="24" r="16" fill="none" stroke="#f59e0b" strokeWidth="4.6" />
+              <circle cx="24" cy="24" r="13" fill="none" stroke="#fef08a" strokeWidth="1.2" strokeDasharray="4 3" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46">
+              <path d="M23 8 C14 16 14 30 23 38 C32 30 32 16 23 8 Z" fill="#10b981" fillOpacity="0.68" stroke="#6ee7b7" strokeWidth="1.5" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 34 : 42} viewBox="0 0 48 42">
+              <ellipse cx="24" cy="21" rx="18" ry="10" fill="#dc2626" fillOpacity="0.45" stroke="#f59e0b" strokeWidth="1.8" />
+              <ellipse cx="24" cy="21" rx="3" ry="8" fill="#09090b" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 36 : 46} viewBox="0 0 44 46">
+              <path d="M22 6v32M14 30h16" stroke="#cbd5e1" strokeWidth="2.8" strokeLinecap="round" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'tron-grid':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(34,211,238,0.7)] motion-safe:animate-[spin_18s_linear_infinite]">
+              <circle cx="24" cy="24" r="17" fill="none" stroke="#22d3ee" strokeWidth="3.6" />
+              <circle cx="24" cy="24" r="10" fill="none" stroke="#bae6fd" strokeWidth="2" strokeDasharray="8 4" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(249,115,22,0.65)]">
+              <circle cx="24" cy="24" r="17" fill="none" stroke="#f97316" strokeWidth="3.6" />
+              <circle cx="24" cy="24" r="10" fill="none" stroke="#fed7aa" strokeWidth="2" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 42 : 54} height={inStudio ? 30 : 38} viewBox="0 0 54 38">
+              <path d="M4 32 L18 10 H50 M4 22 H46" fill="none" stroke="#22d3ee" strokeWidth="2" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 42 : 54} height={inStudio ? 30 : 38} viewBox="0 0 54 38">
+              <path d="M50 32 L36 10 H4 M50 22 H8" fill="none" stroke="#f97316" strokeWidth="2" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'toy-story':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <CloudSvg width={inStudio ? 60 : 80} />
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(168,85,247,0.55)]">
+              <circle cx="23" cy="23" r="16" fill="#a855f7" fillOpacity="0.34" stroke="#84cc16" strokeWidth="2.4" />
+              <polygon points="23,11 26,19 35,19 28,24 31,33 23,28 15,33 18,24 11,19 20,19" fill="#facc15" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="16" fill="#facc15" stroke="#2563eb" strokeWidth="2" />
+              <polygon points="22,11 26,19 34,20 28,25 29,33 22,29 15,33 16,25 10,20 18,19" fill="#ef4444" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <CloudSvg width={inStudio ? 56 : 74} />
+          </div>
+        </>
+      );
+
+    case 'interstellar-gargantua':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 40 : 54} height={inStudio ? 32 : 42} viewBox="0 0 54 42" className="drop-shadow-[0_0_16px_rgba(251,191,36,0.65)]">
+              <ellipse cx="27" cy="21" rx="23" ry="7" fill="none" stroke="#fbbf24" strokeWidth="2.6" />
+              <circle cx="27" cy="21" r="9" fill="#05070e" stroke="#fde68a" strokeWidth="1.6" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M10 6v32M22 6v32M34 6v32M6 16h32M6 28h32" stroke="#60a5fa" strokeOpacity="0.65" strokeWidth="1.4" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="14" fill="none" stroke="#fbbf24" strokeWidth="2" strokeDasharray="6 3" />
+              <circle cx="22" cy="22" r="4" fill="#fef3c7" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 34 : 44} viewBox="0 0 46 44">
+              <polygon points="23,6 38,36 8,36" fill="none" stroke="#60a5fa" strokeWidth="2" />
+              <polygon points="23,14 31,32 15,32" fill="#fbbf24" fillOpacity="0.45" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'breakingbad-crystal':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 34 : 44} viewBox="0 0 48 44" className="drop-shadow-[0_0_12px_rgba(56,189,248,0.55)]">
+              <rect x="6" y="8" width="22" height="22" rx="3" fill="#15803d" stroke="#86efac" strokeWidth="1.6" />
+              <rect x="22" y="16" width="20" height="20" rx="3" fill="#166534" stroke="#fde047" strokeWidth="1.5" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_14px_rgba(56,189,248,0.65)]">
+              <polygon points="23,6 37,22 23,40 9,22" fill="#38bdf8" fillOpacity="0.82" stroke="#e0f2fe" strokeWidth="1.8" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M17 8h10v8l8 16a3 3 0 0 1-3 4H12a3 3 0 0 1-3-4l8-16Z" fill="#38bdf8" fillOpacity="0.35" stroke="#bae6fd" strokeWidth="1.8" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 30 : 38} viewBox="0 0 46 38">
+              <ellipse cx="23" cy="24" rx="18" ry="5" fill="#09090b" stroke="#facc15" strokeWidth="1.4" />
+              <path d="M13 24 L16 10 H30 L33 24 Z" fill="#09090b" stroke="#facc15" strokeWidth="1.4" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'squidgame-arena':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 42 : 56} height={inStudio ? 28 : 36} viewBox="0 0 56 36" className="drop-shadow-[0_0_12px_rgba(236,72,153,0.6)]">
+              <circle cx="11" cy="18" r="7" fill="none" stroke="#ec4899" strokeWidth="2.4" />
+              <polygon points="28,10 36,25 20,25" fill="none" stroke="#f8fafc" strokeWidth="2.2" />
+              <rect x="40" y="11" width="13" height="13" fill="none" stroke="#14b8a6" strokeWidth="2.4" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="16" fill="#ec4899" fillOpacity="0.22" stroke="#ec4899" strokeWidth="2.2" />
+              <polygon points="22,12 31,29 13,29" fill="none" stroke="#f8fafc" strokeWidth="2" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="15" fill="#f59e0b" fillOpacity="0.26" stroke="#fde047" strokeWidth="2" />
+              <polygon points="22,13 24,19 31,20 26,24 27,31 22,27 17,31 18,24 13,20 20,19" fill="#fde047" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <rect x="8" y="8" width="28" height="28" rx="4" fill="#14b8a6" fillOpacity="0.25" stroke="#14b8a6" strokeWidth="2.2" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'mandalorian-beskar':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(203,213,225,0.5)]">
+              <path d="M11 10 Q23 5 35 10 L36 36 L26 40 L26 24 L20 24 L20 40 L10 36 Z" fill="#cbd5e1" fillOpacity="0.75" stroke="#f8fafc" strokeWidth="1.4" />
+              <path d="M13 19 H33 L26 25 V38 H20 V25 Z" fill="#090d16" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="16" fill="none" stroke="#f59e0b" strokeWidth="2" />
+              <path d="M14 28 C14 18 30 18 30 28" fill="none" stroke="#fde047" strokeWidth="2.2" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 32 : 40} viewBox="0 0 46 40">
+              <polygon points="8,8 38,8 33,32 13,32" fill="#334155" stroke="#cbd5e1" strokeWidth="2" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M12 34L32 10M24 34L36 20" stroke="#94a3b8" strokeWidth="2.6" strokeLinecap="round" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'theboys-vought':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 38 : 48} viewBox="0 0 44 48" className="drop-shadow-[0_0_12px_rgba(56,189,248,0.6)]">
+              <rect x="14" y="8" width="16" height="32" rx="6" fill="#38bdf8" fillOpacity="0.75" stroke="#bae6fd" strokeWidth="2" />
+              <rect x="17" y="4" width="10" height="5" rx="1" fill="#cbd5e1" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 40 : 52} height={inStudio ? 30 : 38} viewBox="0 0 52 38">
+              <line x1="6" y1="14" x2="46" y2="8" stroke="#ef4444" strokeWidth="3.4" strokeLinecap="round" />
+              <line x1="6" y1="24" x2="46" y2="30" stroke="#ef4444" strokeWidth="3.4" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <polygon points="22,6 26,18 38,19 28,26 31,38 22,31 13,38 16,26 6,19 18,18" fill="#facc15" fillOpacity="0.86" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M12 10 L22 34 L32 10" fill="none" stroke="#ef4444" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'peakyblinders-garrison':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 30 : 38} viewBox="0 0 48 38" className="drop-shadow-[0_0_10px_rgba(217,119,6,0.5)]">
+              <ellipse cx="26" cy="24" rx="18" ry="6" fill="#1c1917" stroke="#d97706" strokeWidth="1.6" />
+              <path d="M8 22 C10 10 38 10 40 22 Z" fill="#292524" stroke="#f59e0b" strokeWidth="1.4" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="15" fill="none" stroke="#d97706" strokeWidth="2.2" />
+              <path d="M22 10v12l7 4" fill="none" stroke="#fde68a" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <rect x="12" y="10" width="20" height="24" rx="3" fill="#d97706" fillOpacity="0.55" stroke="#fde68a" strokeWidth="1.6" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="6" fill="#dc2626" fillOpacity="0.75" />
+              <circle cx="22" cy="22" r="14" fill="none" stroke="#dc2626" strokeOpacity="0.5" strokeWidth="1.5" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'wednesday-nevermore':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_12px_rgba(139,92,246,0.55)]">
+              <circle cx="24" cy="24" r="18" fill="#18122b" stroke="#e2e8f0" strokeWidth="1.8" />
+              <line x1="24" y1="6" x2="24" y2="42" stroke="#8b5cf6" strokeWidth="1.6" />
+              <line x1="6" y1="24" x2="42" y2="24" stroke="#8b5cf6" strokeWidth="1.6" />
+              <circle cx="24" cy="24" r="9" fill="none" stroke="#e2e8f0" strokeOpacity="0.6" strokeWidth="1.2" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M26 8a14 14 0 1 0 10 22 11 11 0 1 1-10-22z" fill="#e2e8f0" fillOpacity="0.86" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M6 38 L22 18 M6 38 L34 38 M6 38 L10 12" stroke="#e2e8f0" strokeOpacity="0.7" strokeWidth="1.5" />
+              <path d="M10 24 Q18 26 20 38" fill="none" stroke="#8b5cf6" strokeWidth="1.4" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M12 30 Q22 10 34 22 Q24 26 12 30 Z" fill="#8b5cf6" fillOpacity="0.78" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'fallout-vaulttec':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_12px_rgba(34,197,94,0.55)]">
+              <circle cx="24" cy="24" r="18" fill="#1e3a8a" fillOpacity="0.75" stroke="#facc15" strokeWidth="2.4" />
+              <circle cx="24" cy="24" r="5" fill="#22c55e" />
+              <path d="M24 24 L15 11 H33 Z M24 24 L10 32 L17 38 Z M24 24 L38 32 L31 38 Z" fill="#facc15" fillOpacity="0.82" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 32 : 40} viewBox="0 0 48 40">
+              <rect x="6" y="8" width="36" height="24" rx="4" fill="#052e16" stroke="#22c55e" strokeWidth="2" />
+              <path d="M12 20h6l3-6 4 12 3-6h8" fill="none" stroke="#4ade80" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="15" fill="#334155" stroke="#94a3b8" strokeWidth="2.5" strokeDasharray="6 3" />
+              <circle cx="22" cy="22" r="7" fill="#1e293b" stroke="#facc15" strokeWidth="1.5" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="13" fill="#b45309" stroke="#facc15" strokeWidth="2" />
+              <circle cx="22" cy="22" r="6" fill="none" stroke="#fef08a" strokeWidth="1.5" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'gta-vicecity':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 38 : 50} height={inStudio ? 36 : 46} viewBox="0 0 50 46" className="drop-shadow-[0_0_14px_rgba(244,114,182,0.65)]">
+              <circle cx="25" cy="23" r="16" fill="#f472b6" fillOpacity="0.86" />
+              <line x1="8" y1="24" x2="42" y2="24" stroke="#180c24" strokeWidth="2.4" />
+              <line x1="10" y1="30" x2="40" y2="30" stroke="#180c24" strokeWidth="2.6" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 38 : 48} viewBox="0 0 46 48">
+              <path d="M23 44 V18 M23 18 Q12 10 6 18 M23 18 Q34 10 40 18 M23 18 Q14 22 10 30 M23 18 Q32 22 36 30" fill="none" stroke="#22d3ee" strokeWidth="2.6" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 30 : 38} viewBox="0 0 48 38">
+              <rect x="6" y="10" width="36" height="18" rx="4" fill="none" stroke="#f472b6" strokeWidth="2.2" />
+              <line x1="12" y1="19" x2="36" y2="19" stroke="#22d3ee" strokeWidth="2" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <polygon points="22,6 26,18 38,19 28,26 31,38 22,31 13,38 16,26 6,19 18,18" fill="#22d3ee" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'rdr2-outlaw':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 40 : 52} height={inStudio ? 32 : 42} viewBox="0 0 52 42" className="drop-shadow-[0_0_12px_rgba(220,38,38,0.6)]">
+              <ellipse cx="26" cy="28" rx="22" ry="6" fill="#090707" stroke="#f59e0b" strokeWidth="1.5" />
+              <path d="M14 28 L18 11 L26 15 L34 11 L38 28 Z" fill="#1c0c0a" stroke="#dc2626" strokeWidth="1.6" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <polygon points="22,6 26,17 38,18 29,25 31,37 22,30 13,37 15,25 6,18 18,17" fill="#f59e0b" stroke="#fef08a" strokeWidth="1.4" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="15" fill="none" stroke="#dc2626" strokeWidth="2.2" />
+              <circle cx="22" cy="22" r="5" fill="#dc2626" />
+              <line x1="22" y1="4" x2="22" y2="40" stroke="#f59e0b" strokeWidth="1.4" />
+              <line x1="4" y1="22" x2="40" y2="22" stroke="#f59e0b" strokeWidth="1.4" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M10 34 Q22 10 34 34" fill="none" stroke="#f59e0b" strokeWidth="2.4" />
+              <circle cx="22" cy="18" r="4" fill="#dc2626" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'cuphead-inkwell':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(239,68,68,0.55)]">
+              <path d="M10 18h20v12a10 10 0 0 1-20 0Z" fill="#f8fafc" stroke="#09090b" strokeWidth="2" />
+              <path d="M30 21h5a3.5 3.5 0 0 1 0 7h-5" fill="none" stroke="#f8fafc" strokeWidth="2.4" />
+              <path d="M18 18 L14 8 L22 6" fill="none" stroke="#ef4444" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="14" fill="#f472b6" fillOpacity="0.28" stroke="#f472b6" strokeWidth="2.4" />
+              <path d="M22 12v20M12 22h20" stroke="#f472b6" strokeWidth="2.4" strokeLinecap="round" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 34 : 42} viewBox="0 0 46 42">
+              <path d="M14 34 V12 L34 8 V30" fill="none" stroke="#fbbf24" strokeWidth="2.8" strokeLinecap="round" />
+              <circle cx="11" cy="34" r="4.5" fill="#fbbf24" />
+              <circle cx="31" cy="30" r="4.5" fill="#ef4444" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <rect x="8" y="8" width="28" height="28" rx="4" fill="#18181b" stroke="#fbbf24" strokeWidth="2" />
+              <circle cx="16" cy="16" r="2.6" fill="#f8fafc" />
+              <circle cx="28" cy="28" r="2.6" fill="#f8fafc" />
+              <circle cx="22" cy="22" r="2.6" fill="#ef4444" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'kirby-dreamland':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 38 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(253,224,71,0.65)]">
+              <polygon points="24,4 29,17 43,18 32,26 36,40 24,32 12,40 16,26 5,18 19,17" fill="#fde047" stroke="#f59e0b" strokeWidth="1.6" />
+              <circle cx="24" cy="24" r="7.5" fill="#f472b6" />
+              <circle cx="21.5" cy="22.5" r="1.2" fill="#0f172a" />
+              <circle cx="26.5" cy="22.5" r="1.2" fill="#0f172a" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <path d="M22 36 C11 27 9 17 16 14 C19 13 22 17 22 17 C22 17 25 13 28 14 C35 17 33 27 22 36 Z" fill="#f472b6" stroke="#fbcfe8" strokeWidth="1.4" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <CloudSvg width={inStudio ? 54 : 72} />
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="14" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
+              <path d="M10 18h24" stroke="#ffffff" strokeWidth="2.4" />
+              <circle cx="22" cy="14" r="3" fill="#fde047" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'resident-umbrella':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(220,38,38,0.65)]">
+              <polygon points="24,4 38,12 38,36 24,44 10,36 10,12" fill="#09090b" stroke="#e2e8f0" strokeWidth="1.8" />
+              <polygon points="24,24 24,4 38,12" fill="#dc2626" />
+              <polygon points="24,24 38,36 24,44" fill="#dc2626" />
+              <polygon points="24,24 10,36 10,12" fill="#dc2626" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <rect x="14" y="8" width="16" height="28" rx="4" fill="#22c55e" fillOpacity="0.45" stroke="#4ade80" strokeWidth="1.8" />
+              <path d="M16 18 C22 14 22 24 28 20 M16 26 C22 22 22 32 28 28" fill="none" stroke="#86efac" strokeWidth="1.8" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="14" fill="none" stroke="#dc2626" strokeWidth="2.2" />
+              <circle cx="22" cy="15" r="5" fill="none" stroke="#ef4444" strokeWidth="1.8" />
+              <circle cx="16" cy="26" r="5" fill="none" stroke="#ef4444" strokeWidth="1.8" />
+              <circle cx="28" cy="26" r="5" fill="none" stroke="#ef4444" strokeWidth="1.8" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 38 : 48} height={inStudio ? 30 : 38} viewBox="0 0 48 38">
+              <rect x="6" y="8" width="36" height="22" rx="3" fill="#09090b" stroke="#22c55e" strokeWidth="1.6" />
+              <path d="M10 19h8l3-5 4 10 3-5h10" fill="none" stroke="#22c55e" strokeWidth="2" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'lastofus-fireflies':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(250,204,21,0.55)]">
+              <ellipse cx="23" cy="24" rx="5" ry="12" fill="#facc15" />
+              <path d="M23 20 Q10 10 12 24 Q16 26 23 22 M23 20 Q36 10 34 24 Q30 26 23 22" fill="#bef264" fillOpacity="0.72" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46">
+              <path d="M23 8 C13 18 13 32 23 38 C33 32 33 18 23 8 Z" fill="#84cc16" fillOpacity="0.78" stroke="#d9f99d" strokeWidth="1.6" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="14" cy="18" r="4" fill="#facc15" className="motion-safe:animate-pulse" />
+              <circle cx="28" cy="28" r="3" fill="#fde047" />
+              <circle cx="24" cy="12" r="2.5" fill="#bef264" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="15" fill="none" stroke="#84cc16" strokeWidth="2" />
+              <path d="M12 22h20M22 12v20" stroke="#facc15" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'pacman-arcade':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_14px_rgba(250,204,21,0.65)]">
+              <path d="M23 23 L37 13 A17 17 0 1 0 37 33 Z" fill="#facc15" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46" className="drop-shadow-[0_0_12px_rgba(244,114,182,0.55)]">
+              <path d="M11 36 V20 A12 12 0 0 1 35 20 V36 L29 31 L23 36 L17 31 Z" fill="#f472b6" />
+              <circle cx="19" cy="20" r="3" fill="#ffffff" />
+              <circle cx="27" cy="20" r="3" fill="#ffffff" />
+              <circle cx="20" cy="20" r="1.4" fill="#1d4ed8" />
+              <circle cx="28" cy="20" r="1.4" fill="#1d4ed8" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46">
+              <path d="M11 36 V20 A12 12 0 0 1 35 20 V36 L29 31 L23 36 L17 31 Z" fill="#22d3ee" />
+              <circle cx="19" cy="20" r="3" fill="#ffffff" />
+              <circle cx="27" cy="20" r="3" fill="#ffffff" />
+              <circle cx="20" cy="20" r="1.4" fill="#1d4ed8" />
+              <circle cx="28" cy="20" r="1.4" fill="#1d4ed8" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 42 : 52} height={inStudio ? 28 : 36} viewBox="0 0 52 36">
+              <rect x="4" y="6" width="44" height="24" rx="4" fill="none" stroke="#3b82f6" strokeWidth="2.4" />
+              <circle cx="16" cy="18" r="3" fill="#fef08a" />
+              <circle cx="26" cy="18" r="3" fill="#fef08a" />
+              <circle cx="36" cy="18" r="4.5" fill="#facc15" />
+            </svg>
+          </div>
+        </>
+      );
+
+    case 'metroid-samus':
+      return (
+        <>
+          <div className={topAnchorClass}>
+            <svg width={inStudio ? 36 : 48} height={inStudio ? 36 : 48} viewBox="0 0 48 48" className="drop-shadow-[0_0_14px_rgba(249,115,22,0.65)]">
+              <circle cx="24" cy="24" r="17" fill="none" stroke="#f97316" strokeWidth="3.2" />
+              <path d="M12 18 L24 10 L36 18 L32 30 L24 35 L16 30 Z" fill="#22d3ee" fillOpacity="0.8" />
+            </svg>
+          </div>
+          <div className={topRightClass}>
+            <svg width={inStudio ? 36 : 46} height={inStudio ? 36 : 46} viewBox="0 0 46 46">
+              <path d="M11 24 A12 12 0 0 1 35 24 C35 31 29 34 23 34 C17 34 11 31 11 24 Z" fill="#4ade80" fillOpacity="0.45" stroke="#22d3ee" strokeWidth="1.8" />
+              <circle cx="19" cy="22" r="2.8" fill="#ef4444" />
+              <circle cx="27" cy="22" r="2.8" fill="#ef4444" />
+            </svg>
+          </div>
+          <div className={bottomLeftClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <circle cx="22" cy="22" r="15" fill="#f97316" fillOpacity="0.28" stroke="#facc15" strokeWidth="2" />
+              <path d="M10 22h24" stroke="#ef4444" strokeWidth="2.4" />
+            </svg>
+          </div>
+          <div className={bottomRightClass}>
+            <svg width={inStudio ? 34 : 44} height={inStudio ? 34 : 44} viewBox="0 0 44 44">
+              <polygon points="22,6 36,14 36,30 22,38 8,30 8,14" fill="none" stroke="#22d3ee" strokeWidth="2" />
+              <circle cx="22" cy="22" r="5" fill="#f97316" />
             </svg>
           </div>
         </>

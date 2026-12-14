@@ -248,6 +248,25 @@
           "maxLength": 40,
           "pattern": "^[A-Z0-9_-]+$"
         },
+        "rewardKind": {
+          "type": "string",
+          "enum": ["theme", "font"],
+          "description": "Whether the token unlocks a UI theme (default) or a studio text font."
+        },
+        "fontId": {
+          "type": "string",
+          "enum": [
+            "bangers", "bungee", "bungee-shade", "luckiest-guy", "boogaloo", "titan-one", "modak", "shrikhand", "lilita-one", "fredoka",
+            "permanent-marker", "rock-salt", "rubik-marker-hatch", "rubik-glitch", "rubik-wet-paint", "rubik-vinyl", "gloria-hallelujah", "patrick-hand", "architects-daughter", "kalam",
+            "pacifico", "lobster", "dancing-script", "great-vibes", "sacramento", "caveat", "indie-flower", "shadows-into-light", "satisfy", "yellowtail",
+            "press-start-2p", "vt323", "silkscreen", "pixelify-sans", "monoton", "fascinate", "righteous", "alfa-slab-one", "concert-one", "ultra",
+            "orbitron", "audiowide", "russo-one", "chakra-petch", "exo-2", "rajdhani", "teko", "oxanium", "syncopate", "syne",
+            "creepster", "nosifer", "butcherman", "eater", "metal-mania", "unifrakturmaguntia", "pirata-one", "rye", "special-elite", "griffy",
+            "cinzel", "cinzel-decorative", "playfair-display", "abril-fatface", "bodoni-moda", "cormorant-garamond", "libre-baskerville", "dm-serif-display", "poiret-one", "yeseva-one",
+            "anton", "bebas-neue", "oswald", "black-ops-one", "stardos-stencil", "archivo-black", "fjalla-one", "space-mono", "fira-code", "courier-prime"
+          ],
+          "description": "Unlockable text font ID granted when claiming this token (when rewardKind is 'font')."
+        },
         "themeId": {
           "type": "string",
           "enum": [
@@ -296,7 +315,32 @@
             "stardew-valley",
             "halo-spartan",
             "doom-slayer",
-            "portal-aperture"
+            "portal-aperture",
+            "starwars-saber",
+            "matrix-code",
+            "backtothefuture-delorean",
+            "jurassic-park",
+            "ghostbusters-ectoplasm",
+            "johnwick-continental",
+            "lotr-onering",
+            "tron-grid",
+            "toy-story",
+            "interstellar-gargantua",
+            "breakingbad-crystal",
+            "squidgame-arena",
+            "mandalorian-beskar",
+            "theboys-vought",
+            "peakyblinders-garrison",
+            "wednesday-nevermore",
+            "fallout-vaulttec",
+            "gta-vicecity",
+            "rdr2-outlaw",
+            "cuphead-inkwell",
+            "kirby-dreamland",
+            "resident-umbrella",
+            "lastofus-fireflies",
+            "pacman-arcade",
+            "metroid-samus"
           ],
           "description": "Unlockable theme ID granted when claiming this token."
         },
@@ -330,7 +374,6 @@
       "required": [
         "id",
         "code",
-        "themeId",
         "active",
         "ownerUid",
         "createdAt",
@@ -355,6 +398,25 @@
           "minLength": 4,
           "maxLength": 64,
           "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "rewardKind": {
+          "type": "string",
+          "enum": ["theme", "font"],
+          "description": "Reward category unlocked by this code."
+        },
+        "fontId": {
+          "type": "string",
+          "enum": [
+            "bangers", "bungee", "bungee-shade", "luckiest-guy", "boogaloo", "titan-one", "modak", "shrikhand", "lilita-one", "fredoka",
+            "permanent-marker", "rock-salt", "rubik-marker-hatch", "rubik-glitch", "rubik-wet-paint", "rubik-vinyl", "gloria-hallelujah", "patrick-hand", "architects-daughter", "kalam",
+            "pacifico", "lobster", "dancing-script", "great-vibes", "sacramento", "caveat", "indie-flower", "shadows-into-light", "satisfy", "yellowtail",
+            "press-start-2p", "vt323", "silkscreen", "pixelify-sans", "monoton", "fascinate", "righteous", "alfa-slab-one", "concert-one", "ultra",
+            "orbitron", "audiowide", "russo-one", "chakra-petch", "exo-2", "rajdhani", "teko", "oxanium", "syncopate", "syne",
+            "creepster", "nosifer", "butcherman", "eater", "metal-mania", "unifrakturmaguntia", "pirata-one", "rye", "special-elite", "griffy",
+            "cinzel", "cinzel-decorative", "playfair-display", "abril-fatface", "bodoni-moda", "cormorant-garamond", "libre-baskerville", "dm-serif-display", "poiret-one", "yeseva-one",
+            "anton", "bebas-neue", "oswald", "black-ops-one", "stardos-stencil", "archivo-black", "fjalla-one", "space-mono", "fira-code", "courier-prime"
+          ],
+          "description": "Unlockable text font ID (when rewardKind is 'font')."
         },
         "themeId": {
           "type": "string",
@@ -404,7 +466,32 @@
             "stardew-valley",
             "halo-spartan",
             "doom-slayer",
-            "portal-aperture"
+            "portal-aperture",
+            "starwars-saber",
+            "matrix-code",
+            "backtothefuture-delorean",
+            "jurassic-park",
+            "ghostbusters-ectoplasm",
+            "johnwick-continental",
+            "lotr-onering",
+            "tron-grid",
+            "toy-story",
+            "interstellar-gargantua",
+            "breakingbad-crystal",
+            "squidgame-arena",
+            "mandalorian-beskar",
+            "theboys-vought",
+            "peakyblinders-garrison",
+            "wednesday-nevermore",
+            "fallout-vaulttec",
+            "gta-vicecity",
+            "rdr2-outlaw",
+            "cuphead-inkwell",
+            "kirby-dreamland",
+            "resident-umbrella",
+            "lastofus-fireflies",
+            "pacman-arcade",
+            "metroid-samus"
           ],
           "description": "Unlockable UI theme ID."
         },
@@ -426,7 +513,6 @@
       "required": [
         "code",
         "tokenId",
-        "themeId",
         "active",
         "createdAt",
         "updatedAt"
@@ -485,7 +571,32 @@
             "stardew-valley",
             "halo-spartan",
             "doom-slayer",
-            "portal-aperture"
+            "portal-aperture",
+            "starwars-saber",
+            "matrix-code",
+            "backtothefuture-delorean",
+            "jurassic-park",
+            "ghostbusters-ectoplasm",
+            "johnwick-continental",
+            "lotr-onering",
+            "tron-grid",
+            "toy-story",
+            "interstellar-gargantua",
+            "breakingbad-crystal",
+            "squidgame-arena",
+            "mandalorian-beskar",
+            "theboys-vought",
+            "peakyblinders-garrison",
+            "wednesday-nevermore",
+            "fallout-vaulttec",
+            "gta-vicecity",
+            "rdr2-outlaw",
+            "cuphead-inkwell",
+            "kirby-dreamland",
+            "resident-umbrella",
+            "lastofus-fireflies",
+            "pacman-arcade",
+            "metroid-samus"
           ],
           "description": "Unlocked theme ID matching path parameter."
         },
@@ -504,6 +615,44 @@
       },
       "required": [
         "themeId",
+        "claimedCode",
+        "unlockedAt"
+      ]
+    },
+    "UserUnlockedFont": {
+      "title": "UserUnlockedFont",
+      "description": "Per-user record of a text font unlocked by redeeming an active creator token.",
+      "type": "object",
+      "properties": {
+        "fontId": {
+          "type": "string",
+          "enum": [
+            "bangers", "bungee", "bungee-shade", "luckiest-guy", "boogaloo", "titan-one", "modak", "shrikhand", "lilita-one", "fredoka",
+            "permanent-marker", "rock-salt", "rubik-marker-hatch", "rubik-glitch", "rubik-wet-paint", "rubik-vinyl", "gloria-hallelujah", "patrick-hand", "architects-daughter", "kalam",
+            "pacifico", "lobster", "dancing-script", "great-vibes", "sacramento", "caveat", "indie-flower", "shadows-into-light", "satisfy", "yellowtail",
+            "press-start-2p", "vt323", "silkscreen", "pixelify-sans", "monoton", "fascinate", "righteous", "alfa-slab-one", "concert-one", "ultra",
+            "orbitron", "audiowide", "russo-one", "chakra-petch", "exo-2", "rajdhani", "teko", "oxanium", "syncopate", "syne",
+            "creepster", "nosifer", "butcherman", "eater", "metal-mania", "unifrakturmaguntia", "pirata-one", "rye", "special-elite", "griffy",
+            "cinzel", "cinzel-decorative", "playfair-display", "abril-fatface", "bodoni-moda", "cormorant-garamond", "libre-baskerville", "dm-serif-display", "poiret-one", "yeseva-one",
+            "anton", "bebas-neue", "oswald", "black-ops-one", "stardos-stencil", "archivo-black", "fjalla-one", "space-mono", "fira-code", "courier-prime"
+          ],
+          "description": "Unlocked font ID matching path parameter."
+        },
+        "claimedCode": {
+          "type": "string",
+          "description": "Active token code used to unlock this font.",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9_-]+$"
+        },
+        "unlockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the font was unlocked."
+        }
+      },
+      "required": [
+        "fontId",
         "claimedCode",
         "unlockedAt"
       ]
@@ -731,6 +880,12 @@
         "$ref": "#/entities/UserUnlockedTheme"
       },
       "description": "Cloud-synced themes unlocked by a signed-in user via active tokens."
+    },
+    "/users/{userId}/unlocked_fonts/{fontId}": {
+      "schema": {
+        "$ref": "#/entities/UserUnlockedFont"
+      },
+      "description": "Cloud-synced text fonts unlocked by a signed-in user via active creator tokens."
     },
     "/community_invites/{inviteId}": {
       "schema": {

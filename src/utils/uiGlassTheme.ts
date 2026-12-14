@@ -46,7 +46,32 @@ export type UnlockableThemeId =
   | 'stardew-valley'
   | 'halo-spartan'
   | 'doom-slayer'
-  | 'portal-aperture';
+  | 'portal-aperture'
+  | 'starwars-saber'
+  | 'matrix-code'
+  | 'backtothefuture-delorean'
+  | 'jurassic-park'
+  | 'ghostbusters-ectoplasm'
+  | 'johnwick-continental'
+  | 'lotr-onering'
+  | 'tron-grid'
+  | 'toy-story'
+  | 'interstellar-gargantua'
+  | 'breakingbad-crystal'
+  | 'squidgame-arena'
+  | 'mandalorian-beskar'
+  | 'theboys-vought'
+  | 'peakyblinders-garrison'
+  | 'wednesday-nevermore'
+  | 'fallout-vaulttec'
+  | 'gta-vicecity'
+  | 'rdr2-outlaw'
+  | 'cuphead-inkwell'
+  | 'kirby-dreamland'
+  | 'resident-umbrella'
+  | 'lastofus-fireflies'
+  | 'pacman-arcade'
+  | 'metroid-samus';
 
 export type UiGlassMode =
   | 'matte'
@@ -136,6 +161,31 @@ export const UNLOCKABLE_THEME_IDS: readonly UnlockableThemeId[] = [
   'halo-spartan',
   'doom-slayer',
   'portal-aperture',
+  'starwars-saber',
+  'matrix-code',
+  'backtothefuture-delorean',
+  'jurassic-park',
+  'ghostbusters-ectoplasm',
+  'johnwick-continental',
+  'lotr-onering',
+  'tron-grid',
+  'toy-story',
+  'interstellar-gargantua',
+  'breakingbad-crystal',
+  'squidgame-arena',
+  'mandalorian-beskar',
+  'theboys-vought',
+  'peakyblinders-garrison',
+  'wednesday-nevermore',
+  'fallout-vaulttec',
+  'gta-vicecity',
+  'rdr2-outlaw',
+  'cuphead-inkwell',
+  'kirby-dreamland',
+  'resident-umbrella',
+  'lastofus-fireflies',
+  'pacman-arcade',
+  'metroid-samus',
 ];
 
 const VALID_MODES: readonly UiGlassMode[] = [
@@ -183,7 +233,7 @@ export interface UiGlassModeMeta {
   description: string;
   unlockable?: boolean;
   franchise?: string;
-  category?: 'Videojuego' | 'Serie' | 'Videojuego / Serie' | 'Personalizado';
+  category?: 'Videojuego' | 'Serie' | 'Película' | 'Videojuego / Serie' | 'Videojuego / Película' | 'Personalizado';
   accentHex?: string;
   secondaryHex?: string;
   isNew?: boolean;
@@ -193,7 +243,7 @@ export interface CreatorTopThemeMeta extends UiGlassModeMeta {
   id: UnlockableThemeId;
   unlockable: true;
   franchise: string;
-  category: 'Videojuego' | 'Serie' | 'Videojuego / Serie' | 'Personalizado';
+  category: 'Videojuego' | 'Serie' | 'Película' | 'Videojuego / Serie' | 'Videojuego / Película' | 'Personalizado';
   accentHex: string;
   secondaryHex: string;
   suggestedCode: string;
@@ -349,7 +399,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#38bdf8',
     secondaryHex: '#c084fc',
     suggestedCode: 'MI_FONDO_PRO',
-    isNew: true,
   },
   {
     id: 'dragonball-saiyan',
@@ -362,7 +411,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#38bdf8',
     secondaryHex: '#facc15',
     suggestedCode: 'ULTRA_KI',
-    isNew: true,
   },
   {
     id: 'hollow-hallownest',
@@ -375,7 +423,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#e2e8f0',
     secondaryHex: '#38bdf8',
     suggestedCode: 'ALMA_VACIO',
-    isNew: true,
   },
   {
     id: 'minecraft-nether',
@@ -388,7 +435,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#d946ef',
     secondaryHex: '#fb923c',
     suggestedCode: 'PORTAL_NETHER',
-    isNew: true,
   },
   {
     id: 'aot-scouts',
@@ -401,7 +447,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#22c55e',
     secondaryHex: '#d4a373',
     suggestedCode: 'SHINZOU_SASAGEYO',
-    isNew: true,
   },
   {
     id: 'spiderverse-glitch',
@@ -414,7 +459,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#f43f5e',
     secondaryHex: '#22d3ee',
     suggestedCode: 'MULTIVERSO_99',
-    isNew: true,
   },
   {
     id: 'naruto-sage',
@@ -427,7 +471,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#f97316',
     secondaryHex: '#ef4444',
     suggestedCode: 'CHAKRA_SABIO',
-    isNew: true,
   },
   {
     id: 'witcher-wolf',
@@ -440,7 +483,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#f59e0b',
     secondaryHex: '#94a3b8',
     suggestedCode: 'LOBO_IGNI',
-    isNew: true,
   },
   {
     id: 'godofwar-ragnarok',
@@ -453,7 +495,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#38bdf8',
     secondaryHex: '#f97316',
     suggestedCode: 'LEVIATAN_CAOS',
-    isNew: true,
   },
   {
     id: 'gotham-knight',
@@ -466,7 +507,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#eab308',
     secondaryHex: '#64748b',
     suggestedCode: 'GOTHAM_NOCHE',
-    isNew: true,
   },
   {
     id: 'chainsaw-devil',
@@ -479,7 +519,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#fb923c',
     secondaryHex: '#ef4444',
     suggestedCode: 'SIERRA_DEVIL',
-    isNew: true,
   },
   {
     id: 'simpsons-springfield',
@@ -492,7 +531,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#facc15',
     secondaryHex: '#f472b6',
     suggestedCode: 'DONUT_HOMERO',
-    isNew: true,
   },
   {
     id: 'spongebob-bikinibottom',
@@ -505,7 +543,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#fde047',
     secondaryHex: '#2dd4bf',
     suggestedCode: 'PINA_BIKINI',
-    isNew: true,
   },
   {
     id: 'adventuretime-ooo',
@@ -518,7 +555,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#38bdf8',
     secondaryHex: '#f472b6',
     suggestedCode: 'FINN_JAKE_OOO',
-    isNew: true,
   },
   {
     id: 'gravityfalls-mystery',
@@ -531,7 +567,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#eab308',
     secondaryHex: '#22c55e',
     suggestedCode: 'CIPHER_DIARIO3',
-    isNew: true,
   },
   {
     id: 'rickmorty-portal',
@@ -544,7 +579,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#4ade80',
     secondaryHex: '#22d3ee',
     suggestedCode: 'PORTAL_C137',
-    isNew: true,
   },
   {
     id: 'ben10-omnitrix',
@@ -557,7 +591,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#22c55e',
     secondaryHex: '#cbd5e1',
     suggestedCode: 'OMNITRIX_10',
-    isNew: true,
   },
   {
     id: 'avatar-elements',
@@ -570,7 +603,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#38bdf8',
     secondaryHex: '#fb923c',
     suggestedCode: 'AVATAR_AANG',
-    isNew: true,
   },
   {
     id: 'evangelion-eva01',
@@ -583,7 +615,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#a855f7',
     secondaryHex: '#4ade80',
     suggestedCode: 'EVA01_NERV',
-    isNew: true,
   },
   {
     id: 'bleach-bankai',
@@ -596,7 +627,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#ef4444',
     secondaryHex: '#38bdf8',
     suggestedCode: 'GETSUGA_BANKAI',
-    isNew: true,
   },
   {
     id: 'myhero-plusultra',
@@ -609,7 +639,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#2dd4bf',
     secondaryHex: '#ef4444',
     suggestedCode: 'PLUS_ULTRA_MHA',
-    isNew: true,
   },
   {
     id: 'jojo-bizarre',
@@ -622,7 +651,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#c084fc',
     secondaryHex: '#facc15',
     suggestedCode: 'STAND_MENACING',
-    isNew: true,
   },
   {
     id: 'hunter-nen',
@@ -635,7 +663,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#10b981',
     secondaryHex: '#60a5fa',
     suggestedCode: 'HUNTER_NEN',
-    isNew: true,
   },
   {
     id: 'deathnote-shinigami',
@@ -648,7 +675,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#dc2626',
     secondaryHex: '#94a3b8',
     suggestedCode: 'KIRA_SHINIGAMI',
-    isNew: true,
   },
   {
     id: 'fma-alchemist',
@@ -661,7 +687,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#ef4444',
     secondaryHex: '#fbbf24',
     suggestedCode: 'ALQUIMIA_FMA',
-    isNew: true,
   },
   {
     id: 'mob-psycho100',
@@ -674,7 +699,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#e879f9',
     secondaryHex: '#22d3ee',
     suggestedCode: 'PSYCHO_100',
-    isNew: true,
   },
   {
     id: 'cowboy-bebop',
@@ -687,7 +711,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#f97316',
     secondaryHex: '#ef4444',
     suggestedCode: 'SPIKE_BEBOP',
-    isNew: true,
   },
   {
     id: 'mario-mushroom',
@@ -700,7 +723,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#ef4444',
     secondaryHex: '#facc15',
     suggestedCode: 'SUPER_MARIO_1UP',
-    isNew: true,
   },
   {
     id: 'sonic-greenhill',
@@ -713,7 +735,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#3b82f6',
     secondaryHex: '#facc15',
     suggestedCode: 'SONIC_CHAOS',
-    isNew: true,
   },
   {
     id: 'pokemon-pokeball',
@@ -726,7 +747,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#ef4444',
     secondaryHex: '#facc15',
     suggestedCode: 'KANTO_PIKACHU',
-    isNew: true,
   },
   {
     id: 'undertale-soul',
@@ -739,7 +759,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#ef4444',
     secondaryHex: '#f8fafc',
     suggestedCode: 'DETERMINACION',
-    isNew: true,
   },
   {
     id: 'fnaf-fazbear',
@@ -752,7 +771,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#a855f7',
     secondaryHex: '#22d3ee',
     suggestedCode: 'FAZBEAR_1987',
-    isNew: true,
   },
   {
     id: 'stardew-valley',
@@ -765,7 +783,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#22c55e',
     secondaryHex: '#f59e0b',
     suggestedCode: 'VALLE_PELICANO',
-    isNew: true,
   },
   {
     id: 'halo-spartan',
@@ -778,7 +795,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#84cc16',
     secondaryHex: '#38bdf8',
     suggestedCode: 'SPARTAN_117',
-    isNew: true,
   },
   {
     id: 'doom-slayer',
@@ -791,7 +807,6 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#f97316',
     secondaryHex: '#dc2626',
     suggestedCode: 'DOOM_SLAYER',
-    isNew: true,
   },
   {
     id: 'portal-aperture',
@@ -804,6 +819,330 @@ export const CREATOR_TOP_THEMES: CreatorTopThemeMeta[] = [
     accentHex: '#0ea5e9',
     secondaryHex: '#f97316',
     suggestedCode: 'APERTURE_CAKE',
+  },
+  {
+    id: 'starwars-saber',
+    label: 'Duelo Galáctico',
+    shortLabel: 'Star Wars',
+    franchise: 'Star Wars',
+    category: 'Película',
+    description: 'Hiperespacio profundo con sables de luz azul Jedi y carmesí Sith en duelo estelar',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#ef4444',
+    suggestedCode: 'JEDI_SITH_26',
+    isNew: true,
+  },
+  {
+    id: 'matrix-code',
+    label: 'Código Matrix',
+    shortLabel: 'Matrix',
+    franchise: 'The Matrix',
+    category: 'Película',
+    description: 'Cascada digital verde fósforo sobre negro cibernético con destellos de código fuente',
+    unlockable: true,
+    accentHex: '#22c55e',
+    secondaryHex: '#86efac',
+    suggestedCode: 'MATRIX_NEO',
+    isNew: true,
+  },
+  {
+    id: 'backtothefuture-delorean',
+    label: 'Flujo 88 MPH',
+    shortLabel: '88 MPH',
+    franchise: 'Volver al Futuro',
+    category: 'Película',
+    description: 'Condensador de flujo cian eléctrico con estelas ardientes a 88 millas por hora',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#f97316',
+    suggestedCode: 'OUTATIME_88',
+    isNew: true,
+  },
+  {
+    id: 'jurassic-park',
+    label: 'Ámbar Jurásico',
+    shortLabel: 'Jurásico',
+    franchise: 'Jurassic Park',
+    category: 'Película',
+    description: 'Ámbar fósil dorado sobre selva nocturna de Isla Nublar con emblema carmesí prehistórico',
+    unlockable: true,
+    accentHex: '#f59e0b',
+    secondaryHex: '#dc2626',
+    suggestedCode: 'JURASSIC_DNA',
+    isNew: true,
+  },
+  {
+    id: 'ghostbusters-ectoplasm',
+    label: 'Trampa Ectoplasma',
+    shortLabel: 'Ecto-84',
+    franchise: 'Ghostbusters',
+    category: 'Película',
+    description: 'Ectoplasma verde luminoso contenido por haces de protones naranja sobre alerta nocturna',
+    unlockable: true,
+    accentHex: '#4ade80',
+    secondaryHex: '#fb923c',
+    suggestedCode: 'ECTO_1984',
+    isNew: true,
+  },
+  {
+    id: 'johnwick-continental',
+    label: 'Oro Continental',
+    shortLabel: 'Wick',
+    franchise: 'John Wick',
+    category: 'Película',
+    description: 'Elegancia nocturna del Hotel Continental con monedas de oro y neón violeta de club',
+    unlockable: true,
+    accentHex: '#eab308',
+    secondaryHex: '#c084fc',
+    suggestedCode: 'BABA_YAGA',
+    isNew: true,
+  },
+  {
+    id: 'lotr-onering',
+    label: 'Forja del Anillo',
+    shortLabel: 'Anillo',
+    franchise: 'El Señor de los Anillos',
+    category: 'Película',
+    description: 'Bosque élfico oscuro con inscripciones incandescentes del Anillo Único en oro y fuego',
+    unlockable: true,
+    accentHex: '#f59e0b',
+    secondaryHex: '#10b981',
+    suggestedCode: 'MORDOR_ANILLO',
+    isNew: true,
+  },
+  {
+    id: 'tron-grid',
+    label: 'Red Tron Legacy',
+    shortLabel: 'Tron Grid',
+    franchise: 'Tron: Legacy',
+    category: 'Película',
+    description: 'Autopista vectorial negra de la Red con discos de identidad en neón cian y naranja',
+    unlockable: true,
+    accentHex: '#22d3ee',
+    secondaryHex: '#f97316',
+    suggestedCode: 'TRON_GRID',
+    isNew: true,
+  },
+  {
+    id: 'toy-story',
+    label: 'Cielo Infinito',
+    shortLabel: 'Infinito',
+    franchise: 'Toy Story',
+    category: 'Película',
+    description: 'Nubes azules del cuarto de Andy fusionadas con láser espacial púrpura y verde Guardián',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#a855f7',
+    suggestedCode: 'INFINITO_MAS',
+    isNew: true,
+  },
+  {
+    id: 'interstellar-gargantua',
+    label: 'Horizonte Gargantúa',
+    shortLabel: 'Gargantúa',
+    franchise: 'Interstellar',
+    category: 'Película',
+    description: 'Disco de acreción dorado alrededor del agujero negro y líneas del Teseracto cósmico',
+    unlockable: true,
+    accentHex: '#fbbf24',
+    secondaryHex: '#60a5fa',
+    suggestedCode: 'GARGANTUA_5D',
+    isNew: true,
+  },
+  {
+    id: 'breakingbad-crystal',
+    label: 'Laboratorio Azul',
+    shortLabel: 'Crystal 99',
+    franchise: 'Breaking Bad',
+    category: 'Serie',
+    description: 'Cristales azul cobalto puro de Nuevo México con trazos químicos y amarillo peligro',
+    unlockable: true,
+    accentHex: '#38bdf8',
+    secondaryHex: '#facc15',
+    suggestedCode: 'HEISENBERG99',
+    isNew: true,
+  },
+  {
+    id: 'squidgame-arena',
+    label: 'Arena 456',
+    shortLabel: 'Arena 456',
+    franchise: 'El Juego del Calamar',
+    category: 'Serie',
+    description: 'Símbolos geométricos círculo-triángulo-cuadrado en rosa guardia y verde chándal',
+    unlockable: true,
+    accentHex: '#ec4899',
+    secondaryHex: '#14b8a6',
+    suggestedCode: 'JUGADOR_456',
+    isNew: true,
+  },
+  {
+    id: 'mandalorian-beskar',
+    label: 'Acero Beskar',
+    shortLabel: 'Beskar',
+    franchise: 'The Mandalorian',
+    category: 'Serie',
+    description: 'Metal forjado Beskar plateado con visor en T oscuro y sello dorado del Mudhorn',
+    unlockable: true,
+    accentHex: '#cbd5e1',
+    secondaryHex: '#f59e0b',
+    suggestedCode: 'THIS_IS_WAY',
+    isNew: true,
+  },
+  {
+    id: 'theboys-vought',
+    label: 'Compuesto V',
+    shortLabel: 'Vought',
+    franchise: 'The Boys',
+    category: 'Serie',
+    description: 'Súper-suero azul brillante en contraste eléctrico con haces láser rojo y oro Vought',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#38bdf8',
+    suggestedCode: 'COMPUESTO_V',
+    isNew: true,
+  },
+  {
+    id: 'peakyblinders-garrison',
+    label: 'Garrison 1919',
+    shortLabel: 'Peaky 19',
+    franchise: 'Peaky Blinders',
+    category: 'Serie',
+    description: 'Pub nocturno de Birmingham en carbón ahumado, whisky ámbar y brasas escarlata',
+    unlockable: true,
+    accentHex: '#d97706',
+    secondaryHex: '#dc2626',
+    suggestedCode: 'PEAKY_1919',
+    isNew: true,
+  },
+  {
+    id: 'wednesday-nevermore',
+    label: 'Academia Nunca Más',
+    shortLabel: 'Nunca Más',
+    franchise: 'Merlina / Wednesday',
+    category: 'Serie',
+    description: 'Vitral gótico monocromo de Nevermore con violeta nocturno, telarañas y luna pálida',
+    unlockable: true,
+    accentHex: '#8b5cf6',
+    secondaryHex: '#e2e8f0',
+    suggestedCode: 'NUNCA_MAS',
+    isNew: true,
+  },
+  {
+    id: 'fallout-vaulttec',
+    label: 'Refugio Vault-Tec',
+    shortLabel: 'Vault-Tec',
+    franchise: 'Fallout',
+    category: 'Videojuego / Serie',
+    description: 'Monitor Pip-Boy verde fosforescente sobre azul acero del Refugio y amarillo radiación',
+    unlockable: true,
+    accentHex: '#22c55e',
+    secondaryHex: '#3b82f6',
+    suggestedCode: 'VAULT_BOY33',
+    isNew: true,
+  },
+  {
+    id: 'gta-vicecity',
+    label: 'Neón Vice 86',
+    shortLabel: 'Vice 86',
+    franchise: 'GTA Vice City',
+    category: 'Videojuego',
+    description: 'Atardecer tropical de Ocean Beach en magenta flamenco, cian neón y palmeras nocturnas',
+    unlockable: true,
+    accentHex: '#f472b6',
+    secondaryHex: '#22d3ee',
+    suggestedCode: 'VICECITY_86',
+    isNew: true,
+  },
+  {
+    id: 'rdr2-outlaw',
+    label: 'Forajido del Oeste',
+    shortLabel: 'Outlaw',
+    franchise: 'Red Dead Redemption 2',
+    category: 'Videojuego',
+    description: 'Atardecer fronterizo escarlata sobre cuero oscuro Dead Eye y grabados dorados del Oeste',
+    unlockable: true,
+    accentHex: '#dc2626',
+    secondaryHex: '#f59e0b',
+    suggestedCode: 'FORAJIDO_RDR2',
+    isNew: true,
+  },
+  {
+    id: 'cuphead-inkwell',
+    label: 'Inkwell Vintage 30s',
+    shortLabel: 'Inkwell',
+    franchise: 'Cuphead',
+    category: 'Videojuego',
+    description: 'Animación rubberhose años 30 con rojo clásico, tinta crema dorada y parry rosa neón',
+    unlockable: true,
+    accentHex: '#ef4444',
+    secondaryHex: '#fbbf24',
+    suggestedCode: 'INKWELL_1930',
+    isNew: true,
+  },
+  {
+    id: 'kirby-dreamland',
+    label: 'Estrella Dream Land',
+    shortLabel: 'Kirby',
+    franchise: 'Kirby',
+    category: 'Videojuego',
+    description: 'Noche cósmica de Dream Land con rosa estrella brillante y destellos dorados Warp Star',
+    unlockable: true,
+    accentHex: '#f472b6',
+    secondaryHex: '#fde047',
+    suggestedCode: 'POYO_DREAM',
+    isNew: true,
+  },
+  {
+    id: 'resident-umbrella',
+    label: 'Sector Raccoon',
+    shortLabel: 'Umbrella',
+    franchise: 'Resident Evil',
+    category: 'Videojuego / Película',
+    description: 'Terminal subterránea Umbrella con octágono rojo alerta y vial verde de muestra T-Virus',
+    unlockable: true,
+    accentHex: '#dc2626',
+    secondaryHex: '#22c55e',
+    suggestedCode: 'UMBRELLA_RE',
+    isNew: true,
+  },
+  {
+    id: 'lastofus-fireflies',
+    label: 'Luciérnagas 2033',
+    shortLabel: 'Fireflies',
+    franchise: 'The Last of Us',
+    category: 'Videojuego / Serie',
+    description: 'Ruinas cubiertas de musgo verde oliva iluminadas por luciérnagas cálidas y esporas',
+    unlockable: true,
+    accentHex: '#84cc16',
+    secondaryHex: '#facc15',
+    suggestedCode: 'LUCIERNAGAS_TLOU',
+    isNew: true,
+  },
+  {
+    id: 'pacman-arcade',
+    label: 'Laberinto Arcade 80',
+    shortLabel: 'PAC-MAN',
+    franchise: 'PAC-MAN',
+    category: 'Videojuego',
+    description: 'Laberinto azul eléctrico de máquina recreativa con píldoras doradas y fantasmas neón',
+    unlockable: true,
+    accentHex: '#facc15',
+    secondaryHex: '#3b82f6',
+    suggestedCode: 'PACMAN_ARCADE',
+    isNew: true,
+  },
+  {
+    id: 'metroid-samus',
+    label: 'Traje Varia',
+    shortLabel: 'Metroid',
+    franchise: 'Metroid',
+    category: 'Videojuego',
+    description: 'Visor táctico Samus Aran en naranja Varia, energía azul Phazon y núcleos Metroid',
+    unlockable: true,
+    accentHex: '#f97316',
+    secondaryHex: '#22d3ee',
+    suggestedCode: 'SAMUS_VARIA',
     isNew: true,
   },
 ];
@@ -1079,6 +1418,106 @@ const DOOM_PREVIEW_SVG = encodeURIComponent(
 
 const PORTAL_PREVIEW_SVG = encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><ellipse cx="28" cy="32" rx="10" ry="19" fill="#0ea5e9" fill-opacity="0.22" stroke="#0ea5e9" stroke-width="3"/><ellipse cx="68" cy="32" rx="10" ry="19" fill="#f97316" fill-opacity="0.22" stroke="#f97316" stroke-width="3"/><rect x="42" y="26" width="12" height="12" rx="2" fill="#e2e8f0" stroke="#64748b" stroke-width="1.2"/><circle cx="48" cy="32" r="2.2" fill="#ec4899"/></svg>`
+);
+
+const STARWARS_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><line x1="18" y1="52" x2="64" y2="12" stroke="#38bdf8" stroke-width="3.6" stroke-linecap="round"/><line x1="78" y1="52" x2="32" y2="12" stroke="#ef4444" stroke-width="3.6" stroke-linecap="round"/><circle cx="48" cy="26" r="4.5" fill="#ffffff" fill-opacity="0.88"/><circle cx="20" cy="18" r="1.4" fill="#e2e8f0"/><circle cx="78" cy="16" r="1.4" fill="#e2e8f0"/></svg>`
+);
+
+const MATRIX_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M18 10v28M34 16v36M50 8v34M66 20v34M80 12v30" stroke="#22c55e" stroke-opacity="0.65" stroke-width="2.2" stroke-dasharray="4 3" stroke-linecap="round"/><circle cx="34" cy="52" r="2.2" fill="#bbf7d0"/><circle cx="50" cy="42" r="2.2" fill="#bbf7d0"/><circle cx="80" cy="42" r="2.2" fill="#86efac"/></svg>`
+);
+
+const DELOREAN_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M48 34 L30 14 M48 34 L66 14 M48 34 V54" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/><circle cx="48" cy="34" r="5" fill="#e0f2fe"/><path d="M10 52h76" stroke="#f97316" stroke-width="2.4" stroke-linecap="round"/><path d="M18 46h60" stroke="#facc15" stroke-width="1.6" stroke-linecap="round"/></svg>`
+);
+
+const JURASSIC_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="19" fill="#dc2626" fill-opacity="0.34" stroke="#f59e0b" stroke-width="2.2"/><ellipse cx="48" cy="30" rx="9" ry="12" fill="#f59e0b" fill-opacity="0.82"/><path d="M12 46 Q22 24 30 46 M66 46 Q74 24 84 46" fill="none" stroke="#22c55e" stroke-opacity="0.55" stroke-width="2"/></svg>`
+);
+
+const GHOSTBUSTERS_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="17" fill="#4ade80" fill-opacity="0.24" stroke="#ef4444" stroke-width="2.6"/><line x1="36" y1="20" x2="60" y2="44" stroke="#ef4444" stroke-width="2.6"/><path d="M12 42 Q32 22 48 34 T84 22" fill="none" stroke="#fb923c" stroke-width="2.2"/></svg>`
+);
+
+const JOHNWICK_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="16" fill="#eab308" fill-opacity="0.26" stroke="#eab308" stroke-width="2.2"/><circle cx="48" cy="32" r="10" fill="none" stroke="#fef08a" stroke-width="1.2" stroke-dasharray="3 2"/><path d="M12 16h20M64 48h20" stroke="#c084fc" stroke-width="2.2" stroke-linecap="round"/></svg>`
+);
+
+const LOTR_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="17" fill="none" stroke="#f59e0b" stroke-width="4.2"/><circle cx="48" cy="32" r="13" fill="none" stroke="#fde047" stroke-opacity="0.7" stroke-width="1.2" stroke-dasharray="4 3"/><path d="M14 48 Q26 24 38 48" fill="none" stroke="#10b981" stroke-opacity="0.65" stroke-width="1.8"/></svg>`
+);
+
+const TRON_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="16" fill="none" stroke="#22d3ee" stroke-width="3.2"/><circle cx="48" cy="32" r="9" fill="none" stroke="#f97316" stroke-width="2"/><path d="M6 50 L30 32 L6 14 M90 50 L66 32 L90 14" fill="none" stroke="#22d3ee" stroke-opacity="0.55" stroke-width="1.5"/></svg>`
+);
+
+const TOYSTORY_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M18 44h44a7 7 0 0 0 0-14c-1-5-6-9-12-8-3-3-9-2-13 2-6-1-12 3-14 9-5 1-9 5-5 11z" fill="#f8fafc" fill-opacity="0.86"/><polygon points="74,12 77,20 85,20 79,25 81,33 74,28 67,33 69,25 63,20 71,20" fill="#facc15"/><circle cx="24" cy="20" r="5" fill="#a855f7" fill-opacity="0.78" stroke="#84cc16" stroke-width="1.4"/></svg>`
+);
+
+const INTERSTELLAR_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><ellipse cx="48" cy="32" rx="28" ry="8" fill="none" stroke="#fbbf24" stroke-width="2.6"/><circle cx="48" cy="32" r="12" fill="#05070e" stroke="#fde68a" stroke-width="1.8"/><path d="M16 14v36M80 14v36" stroke="#60a5fa" stroke-opacity="0.48" stroke-width="1.4"/></svg>`
+);
+
+const BREAKINGBAD_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="16" y="14" width="26" height="26" rx="3" fill="#15803d" fill-opacity="0.72" stroke="#86efac" stroke-width="1.6"/><polygon points="68,14 82,30 68,48 54,30" fill="#38bdf8" fill-opacity="0.82" stroke="#bae6fd" stroke-width="1.5"/><circle cx="29" cy="27" r="4" fill="#facc15"/></svg>`
+);
+
+const SQUIDGAME_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="24" cy="32" r="10" fill="none" stroke="#ec4899" stroke-width="2.6"/><polygon points="48,20 59,42 37,42" fill="none" stroke="#f8fafc" stroke-width="2.4"/><rect x="65" y="22" width="18" height="18" fill="none" stroke="#14b8a6" stroke-width="2.6"/></svg>`
+);
+
+const MANDALORIAN_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M32 16 Q48 10 64 16 L66 44 L54 50 L54 30 L42 30 L42 50 L30 44 Z" fill="#cbd5e1" fill-opacity="0.76" stroke="#f8fafc" stroke-width="1.4"/><path d="M34 26 H62 L52 34 V48 H44 V34 Z" fill="#090d16"/><circle cx="78" cy="20" r="5" fill="#f59e0b" fill-opacity="0.75"/></svg>`
+);
+
+const THEBOYS_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="18" y="14" width="14" height="36" rx="6" fill="#38bdf8" fill-opacity="0.78" stroke="#bae6fd" stroke-width="1.6"/><line x1="42" y1="24" x2="84" y2="16" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round"/><line x1="42" y1="34" x2="84" y2="42" stroke="#ef4444" stroke-width="3.2" stroke-linecap="round"/><polygon points="42,20 46,28 54,29 47,34 49,42 42,37 35,42 37,34 30,29 38,28" fill="#facc15" fill-opacity="0.8"/></svg>`
+);
+
+const PEAKY_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="34" r="15" fill="#d97706" fill-opacity="0.32" stroke="#f59e0b" stroke-width="1.8"/><rect x="28" y="16" width="40" height="16" rx="4" fill="#1c1917" stroke="#dc2626" stroke-width="1.5"/><circle cx="20" cy="46" r="2.2" fill="#f97316"/><circle cx="76" cy="20" r="2" fill="#fbbf24"/></svg>`
+);
+
+const WEDNESDAY_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="20" fill="#18122b" stroke="#e2e8f0" stroke-width="1.6"/><line x1="48" y1="12" x2="48" y2="52" stroke="#8b5cf6" stroke-width="1.4"/><line x1="28" y1="32" x2="68" y2="32" stroke="#8b5cf6" stroke-width="1.4"/><line x1="34" y1="18" x2="62" y2="46" stroke="#e2e8f0" stroke-opacity="0.6" stroke-width="1.2"/><line x1="62" y1="18" x2="34" y2="46" stroke="#e2e8f0" stroke-opacity="0.6" stroke-width="1.2"/></svg>`
+);
+
+const FALLOUT_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="18" fill="#1e3a8a" fill-opacity="0.55" stroke="#facc15" stroke-width="2.4"/><circle cx="48" cy="32" r="5" fill="#22c55e"/><path d="M48 32 L38 18 H58 Z M48 32 L32 42 L40 48 Z M48 32 L64 42 L56 48 Z" fill="#facc15" fill-opacity="0.8"/></svg>`
+);
+
+const VICECITY_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="34" r="16" fill="#f472b6" fill-opacity="0.72"/><path d="M24 38h48M28 44h40" stroke="#090d1e" stroke-width="2.4"/><path d="M16 52 V28 Q10 22 4 26 M16 28 Q24 20 28 28" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-linecap="round"/></svg>`
+);
+
+const RDR2_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="34" r="18" fill="#dc2626" fill-opacity="0.66"/><ellipse cx="48" cy="40" rx="22" ry="5" fill="#090707"/><path d="M36 40 L40 24 L48 27 L56 24 L60 40 Z" fill="#090707" stroke="#f59e0b" stroke-width="1.2"/></svg>`
+);
+
+const CUPHEAD_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M32 24h26v14a13 13 0 0 1-26 0Z" fill="#f8fafc" stroke="#09090b" stroke-width="2"/><path d="M58 27h6a4 4 0 0 1 0 9h-6" fill="none" stroke="#f8fafc" stroke-width="2.2"/><path d="M40 24 L36 12 L44 10" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/><circle cx="76" cy="22" r="4" fill="#f472b6"/></svg>`
+);
+
+const KIRBY_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,10 55,26 72,26 58,36 63,52 48,42 33,52 38,36 24,26 41,26" fill="#fde047" stroke="#f59e0b" stroke-width="1.4"/><circle cx="48" cy="30" r="10" fill="#f472b6"/><circle cx="45" cy="28" r="1.4" fill="#0f172a"/><circle cx="51" cy="28" r="1.4" fill="#0f172a"/></svg>`
+);
+
+const RESIDENT_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="48,12 64,20 64,44 48,52 32,44 32,20" fill="#09090b" stroke="#e2e8f0" stroke-width="1.6"/><polygon points="48,32 48,12 64,20" fill="#dc2626"/><polygon points="48,32 64,44 48,52" fill="#dc2626"/><polygon points="48,32 32,44 32,20" fill="#dc2626"/><circle cx="78" cy="22" r="4" fill="#22c55e" fill-opacity="0.82"/></svg>`
+);
+
+const LASTOFUS_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><path d="M48 14 C36 24 36 42 48 50 C60 42 60 24 48 14 Z" fill="#84cc16" fill-opacity="0.72" stroke="#bef264" stroke-width="1.5"/><circle cx="24" cy="22" r="3" fill="#fde047"/><circle cx="74" cy="26" r="2.6" fill="#facc15"/><circle cx="30" cy="46" r="2.2" fill="#bef264"/></svg>`
+);
+
+const PACMAN_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><rect x="8" y="10" width="80" height="44" rx="5" fill="none" stroke="#3b82f6" stroke-width="2.2"/><path d="M34 32 L46 22 A14 14 0 1 0 46 42 Z" fill="#facc15"/><circle cx="58" cy="32" r="3" fill="#fef08a"/><circle cx="70" cy="32" r="3" fill="#fef08a"/><circle cx="80" cy="32" r="3.4" fill="#f472b6"/></svg>`
+);
+
+const METROID_PREVIEW_SVG = encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="32" r="18" fill="none" stroke="#f97316" stroke-width="3"/><path d="M36 24 L48 16 L60 24 L56 38 L48 44 L40 38 Z" fill="#22d3ee" fill-opacity="0.78"/><circle cx="43" cy="30" r="2.4" fill="#ef4444"/><circle cx="53" cy="30" r="2.4" fill="#ef4444"/></svg>`
 );
 
 function normalizeHex(hex: unknown): string {
@@ -1643,6 +2082,231 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
       chipBg: 'rgba(32, 44, 62, 0.86)',
       activeBg: 'rgba(14, 165, 233, 0.92)',
       border: 'rgba(14, 165, 233, 0.66)',
+    };
+  }
+  if (mode === 'starwars-saber') {
+    return {
+      bg: 'rgba(10, 14, 28, 0.88)',
+      subtleBg: 'rgba(6, 9, 18, 0.84)',
+      chipBg: 'rgba(22, 30, 56, 0.86)',
+      activeBg: 'rgba(56, 189, 248, 0.92)',
+      border: 'rgba(56, 189, 248, 0.64)',
+    };
+  }
+  if (mode === 'matrix-code') {
+    return {
+      bg: 'rgba(6, 18, 10, 0.9)',
+      subtleBg: 'rgba(4, 12, 7, 0.86)',
+      chipBg: 'rgba(12, 36, 20, 0.86)',
+      activeBg: 'rgba(34, 197, 94, 0.9)',
+      border: 'rgba(34, 197, 94, 0.64)',
+    };
+  }
+  if (mode === 'backtothefuture-delorean') {
+    return {
+      bg: 'rgba(14, 20, 38, 0.88)',
+      subtleBg: 'rgba(10, 14, 28, 0.84)',
+      chipBg: 'rgba(26, 36, 68, 0.86)',
+      activeBg: 'rgba(249, 115, 22, 0.92)',
+      border: 'rgba(56, 189, 248, 0.66)',
+    };
+  }
+  if (mode === 'jurassic-park') {
+    return {
+      bg: 'rgba(22, 16, 10, 0.88)',
+      subtleBg: 'rgba(14, 10, 7, 0.84)',
+      chipBg: 'rgba(44, 28, 16, 0.86)',
+      activeBg: 'rgba(245, 158, 11, 0.92)',
+      border: 'rgba(245, 158, 11, 0.66)',
+    };
+  }
+  if (mode === 'ghostbusters-ectoplasm') {
+    return {
+      bg: 'rgba(12, 22, 18, 0.88)',
+      subtleBg: 'rgba(8, 15, 12, 0.84)',
+      chipBg: 'rgba(22, 44, 34, 0.84)',
+      activeBg: 'rgba(74, 222, 128, 0.9)',
+      border: 'rgba(74, 222, 128, 0.64)',
+    };
+  }
+  if (mode === 'johnwick-continental') {
+    return {
+      bg: 'rgba(18, 12, 24, 0.9)',
+      subtleBg: 'rgba(11, 8, 16, 0.86)',
+      chipBg: 'rgba(36, 24, 48, 0.86)',
+      activeBg: 'rgba(234, 179, 8, 0.92)',
+      border: 'rgba(234, 179, 8, 0.64)',
+    };
+  }
+  if (mode === 'lotr-onering') {
+    return {
+      bg: 'rgba(18, 18, 12, 0.88)',
+      subtleBg: 'rgba(11, 12, 8, 0.84)',
+      chipBg: 'rgba(34, 34, 20, 0.86)',
+      activeBg: 'rgba(245, 158, 11, 0.92)',
+      border: 'rgba(245, 158, 11, 0.62)',
+    };
+  }
+  if (mode === 'tron-grid') {
+    return {
+      bg: 'rgba(8, 16, 26, 0.9)',
+      subtleBg: 'rgba(5, 10, 18, 0.86)',
+      chipBg: 'rgba(14, 34, 52, 0.86)',
+      activeBg: 'rgba(34, 211, 238, 0.92)',
+      border: 'rgba(34, 211, 238, 0.68)',
+    };
+  }
+  if (mode === 'toy-story') {
+    return {
+      bg: 'rgba(16, 28, 52, 0.86)',
+      subtleBg: 'rgba(11, 20, 38, 0.82)',
+      chipBg: 'rgba(30, 52, 92, 0.84)',
+      activeBg: 'rgba(56, 189, 248, 0.9)',
+      border: 'rgba(168, 85, 247, 0.64)',
+    };
+  }
+  if (mode === 'interstellar-gargantua') {
+    return {
+      bg: 'rgba(10, 10, 16, 0.92)',
+      subtleBg: 'rgba(6, 6, 11, 0.88)',
+      chipBg: 'rgba(24, 22, 34, 0.88)',
+      activeBg: 'rgba(251, 191, 36, 0.92)',
+      border: 'rgba(251, 191, 36, 0.62)',
+    };
+  }
+  if (mode === 'breakingbad-crystal') {
+    return {
+      bg: 'rgba(12, 24, 36, 0.88)',
+      subtleBg: 'rgba(8, 16, 24, 0.84)',
+      chipBg: 'rgba(20, 44, 66, 0.84)',
+      activeBg: 'rgba(56, 189, 248, 0.92)',
+      border: 'rgba(56, 189, 248, 0.66)',
+    };
+  }
+  if (mode === 'squidgame-arena') {
+    return {
+      bg: 'rgba(24, 10, 22, 0.88)',
+      subtleBg: 'rgba(14, 7, 15, 0.84)',
+      chipBg: 'rgba(46, 18, 40, 0.84)',
+      activeBg: 'rgba(236, 72, 153, 0.92)',
+      border: 'rgba(236, 72, 153, 0.66)',
+    };
+  }
+  if (mode === 'mandalorian-beskar') {
+    return {
+      bg: 'rgba(20, 24, 30, 0.9)',
+      subtleBg: 'rgba(13, 16, 20, 0.86)',
+      chipBg: 'rgba(38, 44, 54, 0.86)',
+      activeBg: 'rgba(245, 158, 11, 0.9)',
+      border: 'rgba(203, 213, 225, 0.64)',
+    };
+  }
+  if (mode === 'theboys-vought') {
+    return {
+      bg: 'rgba(14, 20, 36, 0.88)',
+      subtleBg: 'rgba(10, 14, 26, 0.84)',
+      chipBg: 'rgba(28, 36, 62, 0.86)',
+      activeBg: 'rgba(239, 68, 68, 0.92)',
+      border: 'rgba(239, 68, 68, 0.66)',
+    };
+  }
+  if (mode === 'peakyblinders-garrison') {
+    return {
+      bg: 'rgba(22, 16, 14, 0.9)',
+      subtleBg: 'rgba(14, 10, 9, 0.86)',
+      chipBg: 'rgba(42, 30, 24, 0.86)',
+      activeBg: 'rgba(217, 119, 6, 0.92)',
+      border: 'rgba(217, 119, 6, 0.6)',
+    };
+  }
+  if (mode === 'wednesday-nevermore') {
+    return {
+      bg: 'rgba(14, 12, 22, 0.92)',
+      subtleBg: 'rgba(9, 8, 15, 0.88)',
+      chipBg: 'rgba(28, 22, 44, 0.88)',
+      activeBg: 'rgba(139, 92, 246, 0.9)',
+      border: 'rgba(226, 232, 240, 0.62)',
+    };
+  }
+  if (mode === 'fallout-vaulttec') {
+    return {
+      bg: 'rgba(12, 26, 36, 0.88)',
+      subtleBg: 'rgba(8, 18, 24, 0.84)',
+      chipBg: 'rgba(20, 48, 64, 0.86)',
+      activeBg: 'rgba(34, 197, 94, 0.9)',
+      border: 'rgba(250, 204, 21, 0.62)',
+    };
+  }
+  if (mode === 'gta-vicecity') {
+    return {
+      bg: 'rgba(24, 12, 36, 0.86)',
+      subtleBg: 'rgba(15, 8, 24, 0.82)',
+      chipBg: 'rgba(46, 20, 68, 0.84)',
+      activeBg: 'rgba(244, 114, 182, 0.92)',
+      border: 'rgba(34, 211, 238, 0.66)',
+    };
+  }
+  if (mode === 'rdr2-outlaw') {
+    return {
+      bg: 'rgba(28, 12, 10, 0.9)',
+      subtleBg: 'rgba(18, 8, 7, 0.86)',
+      chipBg: 'rgba(54, 22, 18, 0.86)',
+      activeBg: 'rgba(220, 38, 38, 0.92)',
+      border: 'rgba(245, 158, 11, 0.66)',
+    };
+  }
+  if (mode === 'cuphead-inkwell') {
+    return {
+      bg: 'rgba(28, 16, 14, 0.9)',
+      subtleBg: 'rgba(18, 11, 10, 0.86)',
+      chipBg: 'rgba(52, 28, 22, 0.86)',
+      activeBg: 'rgba(239, 68, 68, 0.92)',
+      border: 'rgba(251, 191, 36, 0.68)',
+    };
+  }
+  if (mode === 'kirby-dreamland') {
+    return {
+      bg: 'rgba(28, 14, 34, 0.86)',
+      subtleBg: 'rgba(18, 10, 24, 0.82)',
+      chipBg: 'rgba(54, 26, 66, 0.84)',
+      activeBg: 'rgba(244, 114, 182, 0.92)',
+      border: 'rgba(253, 224, 71, 0.68)',
+    };
+  }
+  if (mode === 'resident-umbrella') {
+    return {
+      bg: 'rgba(22, 10, 12, 0.9)',
+      subtleBg: 'rgba(14, 7, 8, 0.86)',
+      chipBg: 'rgba(44, 16, 20, 0.88)',
+      activeBg: 'rgba(220, 38, 38, 0.92)',
+      border: 'rgba(220, 38, 38, 0.68)',
+    };
+  }
+  if (mode === 'lastofus-fireflies') {
+    return {
+      bg: 'rgba(18, 26, 16, 0.88)',
+      subtleBg: 'rgba(12, 18, 11, 0.84)',
+      chipBg: 'rgba(34, 48, 28, 0.86)',
+      activeBg: 'rgba(132, 204, 22, 0.9)',
+      border: 'rgba(250, 204, 21, 0.6)',
+    };
+  }
+  if (mode === 'pacman-arcade') {
+    return {
+      bg: 'rgba(8, 12, 32, 0.92)',
+      subtleBg: 'rgba(5, 8, 22, 0.88)',
+      chipBg: 'rgba(16, 26, 66, 0.88)',
+      activeBg: 'rgba(250, 204, 21, 0.92)',
+      border: 'rgba(59, 130, 246, 0.72)',
+    };
+  }
+  if (mode === 'metroid-samus') {
+    return {
+      bg: 'rgba(26, 14, 16, 0.9)',
+      subtleBg: 'rgba(16, 9, 12, 0.86)',
+      chipBg: 'rgba(52, 24, 26, 0.86)',
+      activeBg: 'rgba(249, 115, 22, 0.92)',
+      border: 'rgba(34, 211, 238, 0.66)',
     };
   }
   if (mode === 'frosted') {
@@ -2294,6 +2958,256 @@ export function getGlassModePreviewStyle(
       backgroundSize: 'cover',
       boxShadow: '0 0 16px rgba(14, 165, 233, 0.4), inset 0 1px 1px rgba(253, 186, 116, 0.48)',
       borderColor: 'rgba(14, 165, 233, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'starwars-saber') {
+    return {
+      backgroundColor: '#0a0e1c',
+      backgroundImage: `url("data:image/svg+xml,${STARWARS_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.32) 0%, rgba(10,14,28,0.95) 54%, rgba(239,68,68,0.32) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(56, 189, 248, 0.4), inset 0 1px 1px rgba(248, 250, 252, 0.46)',
+      borderColor: 'rgba(56, 189, 248, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'matrix-code') {
+    return {
+      backgroundColor: '#06120a',
+      backgroundImage: `url("data:image/svg+xml,${MATRIX_PREVIEW_SVG}"), linear-gradient(155deg, rgba(34,197,94,0.28) 0%, rgba(6,18,10,0.96) 60%, rgba(134,239,172,0.2) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(34, 197, 94, 0.38), inset 0 1px 1px rgba(187, 247, 208, 0.42)',
+      borderColor: 'rgba(34, 197, 94, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'backtothefuture-delorean') {
+    return {
+      backgroundColor: '#0e1426',
+      backgroundImage: `url("data:image/svg+xml,${DELOREAN_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.3) 0%, rgba(14,20,38,0.95) 56%, rgba(249,115,22,0.32) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(56, 189, 248, 0.38), inset 0 1px 1px rgba(254, 215, 170, 0.46)',
+      borderColor: 'rgba(56, 189, 248, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'jurassic-park') {
+    return {
+      backgroundColor: '#16100a',
+      backgroundImage: `url("data:image/svg+xml,${JURASSIC_PREVIEW_SVG}"), linear-gradient(135deg, rgba(245,158,11,0.32) 0%, rgba(22,16,10,0.95) 56%, rgba(220,38,38,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(245, 158, 11, 0.38), inset 0 1px 1px rgba(253, 230, 138, 0.45)',
+      borderColor: 'rgba(245, 158, 11, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'ghostbusters-ectoplasm') {
+    return {
+      backgroundColor: '#0c1612',
+      backgroundImage: `url("data:image/svg+xml,${GHOSTBUSTERS_PREVIEW_SVG}"), linear-gradient(135deg, rgba(74,222,128,0.3) 0%, rgba(12,22,18,0.95) 56%, rgba(251,146,60,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(74, 222, 128, 0.38), inset 0 1px 1px rgba(254, 215, 170, 0.45)',
+      borderColor: 'rgba(74, 222, 128, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'johnwick-continental') {
+    return {
+      backgroundColor: '#120c18',
+      backgroundImage: `url("data:image/svg+xml,${JOHNWICK_PREVIEW_SVG}"), linear-gradient(135deg, rgba(234,179,8,0.3) 0%, rgba(18,12,24,0.95) 58%, rgba(192,132,252,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(234, 179, 8, 0.36), inset 0 1px 1px rgba(233, 213, 255, 0.42)',
+      borderColor: 'rgba(234, 179, 8, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'lotr-onering') {
+    return {
+      backgroundColor: '#12120c',
+      backgroundImage: `url("data:image/svg+xml,${LOTR_PREVIEW_SVG}"), linear-gradient(135deg, rgba(245,158,11,0.3) 0%, rgba(18,18,12,0.95) 58%, rgba(16,185,129,0.24) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(245, 158, 11, 0.36), inset 0 1px 1px rgba(254, 240, 138, 0.44)',
+      borderColor: 'rgba(245, 158, 11, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'tron-grid') {
+    return {
+      backgroundColor: '#08101a',
+      backgroundImage: `url("data:image/svg+xml,${TRON_PREVIEW_SVG}"), linear-gradient(135deg, rgba(34,211,238,0.34) 0%, rgba(8,16,26,0.96) 56%, rgba(249,115,22,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(34, 211, 238, 0.42), inset 0 1px 1px rgba(165, 243, 252, 0.5)',
+      borderColor: 'rgba(34, 211, 238, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'toy-story') {
+    return {
+      backgroundColor: '#101c34',
+      backgroundImage: `url("data:image/svg+xml,${TOYSTORY_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.34) 0%, rgba(16,28,52,0.92) 56%, rgba(168,85,247,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(56, 189, 248, 0.38), inset 0 1px 1px rgba(248, 250, 252, 0.52)',
+      borderColor: 'rgba(168, 85, 247, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'interstellar-gargantua') {
+    return {
+      backgroundColor: '#0a0a10',
+      backgroundImage: `url("data:image/svg+xml,${INTERSTELLAR_PREVIEW_SVG}"), radial-gradient(circle at 50% 50%, rgba(251,191,36,0.28), rgba(10,10,16,0.97) 68%, rgba(96,165,250,0.22))`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(251, 191, 36, 0.36), inset 0 1px 1px rgba(254, 243, 199, 0.44)',
+      borderColor: 'rgba(251, 191, 36, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'breakingbad-crystal') {
+    return {
+      backgroundColor: '#0c1824',
+      backgroundImage: `url("data:image/svg+xml,${BREAKINGBAD_PREVIEW_SVG}"), linear-gradient(135deg, rgba(56,189,248,0.34) 0%, rgba(12,24,36,0.94) 58%, rgba(250,204,21,0.26) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(56, 189, 248, 0.38), inset 0 1px 1px rgba(186, 230, 253, 0.48)',
+      borderColor: 'rgba(56, 189, 248, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'squidgame-arena') {
+    return {
+      backgroundColor: '#180a16',
+      backgroundImage: `url("data:image/svg+xml,${SQUIDGAME_PREVIEW_SVG}"), linear-gradient(135deg, rgba(236,72,153,0.34) 0%, rgba(24,10,22,0.95) 56%, rgba(20,184,166,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(236, 72, 153, 0.4), inset 0 1px 1px rgba(244, 114, 182, 0.48)',
+      borderColor: 'rgba(236, 72, 153, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'mandalorian-beskar') {
+    return {
+      backgroundColor: '#14181e',
+      backgroundImage: `url("data:image/svg+xml,${MANDALORIAN_PREVIEW_SVG}"), linear-gradient(135deg, rgba(203,213,225,0.28) 0%, rgba(20,24,30,0.95) 58%, rgba(245,158,11,0.26) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(203, 213, 225, 0.32), inset 0 1px 1px rgba(248, 250, 252, 0.48)',
+      borderColor: 'rgba(203, 213, 225, 0.74)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'theboys-vought') {
+    return {
+      backgroundColor: '#0e1424',
+      backgroundImage: `url("data:image/svg+xml,${THEBOYS_PREVIEW_SVG}"), linear-gradient(135deg, rgba(239,68,68,0.34) 0%, rgba(14,20,36,0.94) 56%, rgba(56,189,248,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(239, 68, 68, 0.4), inset 0 1px 1px rgba(186, 230, 253, 0.46)',
+      borderColor: 'rgba(239, 68, 68, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'peakyblinders-garrison') {
+    return {
+      backgroundColor: '#16100e',
+      backgroundImage: `url("data:image/svg+xml,${PEAKY_PREVIEW_SVG}"), linear-gradient(145deg, rgba(217,119,6,0.3) 0%, rgba(22,16,14,0.96) 60%, rgba(220,38,38,0.26) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 14px rgba(217, 119, 6, 0.34), inset 0 1px 1px rgba(253, 230, 138, 0.42)',
+      borderColor: 'rgba(217, 119, 6, 0.7)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'wednesday-nevermore') {
+    return {
+      backgroundColor: '#0e0c16',
+      backgroundImage: `url("data:image/svg+xml,${WEDNESDAY_PREVIEW_SVG}"), linear-gradient(145deg, rgba(139,92,246,0.3) 0%, rgba(14,12,22,0.97) 60%, rgba(226,232,240,0.18) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(139, 92, 246, 0.36), inset 0 1px 1px rgba(248, 250, 252, 0.48)',
+      borderColor: 'rgba(226, 232, 240, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'fallout-vaulttec') {
+    return {
+      backgroundColor: '#0c1a24',
+      backgroundImage: `url("data:image/svg+xml,${FALLOUT_PREVIEW_SVG}"), linear-gradient(135deg, rgba(34,197,94,0.3) 0%, rgba(12,26,36,0.94) 56%, rgba(59,130,246,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(34, 197, 94, 0.38), inset 0 1px 1px rgba(254, 240, 138, 0.46)',
+      borderColor: 'rgba(250, 204, 21, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'gta-vicecity') {
+    return {
+      backgroundColor: '#180c24',
+      backgroundImage: `url("data:image/svg+xml,${VICECITY_PREVIEW_SVG}"), linear-gradient(135deg, rgba(244,114,182,0.36) 0%, rgba(24,12,36,0.94) 56%, rgba(34,211,238,0.32) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(244, 114, 182, 0.42), inset 0 1px 1px rgba(165, 243, 252, 0.5)',
+      borderColor: 'rgba(34, 211, 238, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'rdr2-outlaw') {
+    return {
+      backgroundColor: '#1c0c0a',
+      backgroundImage: `url("data:image/svg+xml,${RDR2_PREVIEW_SVG}"), linear-gradient(135deg, rgba(220,38,38,0.34) 0%, rgba(28,12,10,0.95) 56%, rgba(245,158,11,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(220, 38, 38, 0.4), inset 0 1px 1px rgba(253, 230, 138, 0.46)',
+      borderColor: 'rgba(245, 158, 11, 0.76)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'cuphead-inkwell') {
+    return {
+      backgroundColor: '#1c100e',
+      backgroundImage: `url("data:image/svg+xml,${CUPHEAD_PREVIEW_SVG}"), linear-gradient(135deg, rgba(239,68,68,0.32) 0%, rgba(28,16,14,0.95) 56%, rgba(251,191,36,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(239, 68, 68, 0.38), inset 0 1px 1px rgba(254, 243, 199, 0.48)',
+      borderColor: 'rgba(251, 191, 36, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'kirby-dreamland') {
+    return {
+      backgroundColor: '#1c0e22',
+      backgroundImage: `url("data:image/svg+xml,${KIRBY_PREVIEW_SVG}"), linear-gradient(135deg, rgba(244,114,182,0.36) 0%, rgba(28,14,34,0.94) 56%, rgba(253,224,71,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(244, 114, 182, 0.42), inset 0 1px 1px rgba(254, 240, 138, 0.5)',
+      borderColor: 'rgba(253, 224, 71, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'resident-umbrella') {
+    return {
+      backgroundColor: '#160a0c',
+      backgroundImage: `url("data:image/svg+xml,${RESIDENT_PREVIEW_SVG}"), linear-gradient(135deg, rgba(220,38,38,0.36) 0%, rgba(22,10,12,0.96) 58%, rgba(34,197,94,0.24) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(220, 38, 38, 0.42), inset 0 1px 1px rgba(226, 232, 240, 0.45)',
+      borderColor: 'rgba(220, 38, 38, 0.78)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'lastofus-fireflies') {
+    return {
+      backgroundColor: '#121a10',
+      backgroundImage: `url("data:image/svg+xml,${LASTOFUS_PREVIEW_SVG}"), linear-gradient(135deg, rgba(132,204,22,0.3) 0%, rgba(18,26,16,0.95) 56%, rgba(250,204,21,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 15px rgba(132, 204, 22, 0.34), inset 0 1px 1px rgba(254, 240, 138, 0.46)',
+      borderColor: 'rgba(250, 204, 21, 0.7)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'pacman-arcade') {
+    return {
+      backgroundColor: '#080c20',
+      backgroundImage: `url("data:image/svg+xml,${PACMAN_PREVIEW_SVG}"), linear-gradient(135deg, rgba(59,130,246,0.34) 0%, rgba(8,12,32,0.96) 56%, rgba(250,204,21,0.28) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(59, 130, 246, 0.42), inset 0 1px 1px rgba(254, 240, 138, 0.48)',
+      borderColor: 'rgba(59, 130, 246, 0.8)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'metroid-samus') {
+    return {
+      backgroundColor: '#1a0e10',
+      backgroundImage: `url("data:image/svg+xml,${METROID_PREVIEW_SVG}"), linear-gradient(135deg, rgba(249,115,22,0.34) 0%, rgba(26,14,16,0.95) 56%, rgba(34,211,238,0.3) 100%)`,
+      backgroundSize: 'cover',
+      boxShadow: '0 0 16px rgba(249, 115, 22, 0.4), inset 0 1px 1px rgba(165, 243, 252, 0.48)',
+      borderColor: 'rgba(34, 211, 238, 0.76)',
       backdropFilter: blurFilters.main,
     };
   }

@@ -11,6 +11,8 @@ import {
   TweenEasing,
 } from '../types/animation';
 import { registerBitmapCanvas, renderSingleFrameLayers } from './canvasRenderer';
+import type { StudioTextFontId } from './unlockableFonts';
+import { buildCanvasFontDeclaration } from './unlockableFonts';
 
 // ============================================================================
 // 1. ASSISTED PERSPECTIVE GRID + 3D SHAPE GENERATOR
@@ -847,7 +849,7 @@ export interface TextToolConfig {
   tailX: number;
   tailY: number;
   fontSize: number;
-  fontFamily: 'sans' | 'comic' | 'serif' | 'mono';
+  fontFamily: StudioTextFontId;
   bold: boolean;
   italic: boolean;
   textColor: string;
@@ -857,15 +859,7 @@ export interface TextToolConfig {
 }
 
 function getCssFont(cfg: TextToolConfig): string {
-  const family =
-    cfg.fontFamily === 'comic'
-      ? '"Comic Sans MS", "Plus Jakarta Sans", cursive, sans-serif'
-      : cfg.fontFamily === 'serif'
-      ? 'Georgia, "Times New Roman", serif'
-      : cfg.fontFamily === 'mono'
-      ? '"JetBrains Mono", monospace'
-      : '"Plus Jakarta Sans", sans-serif';
-  return `${cfg.italic ? 'italic ' : ''}${cfg.bold ? 'bold ' : ''}${cfg.fontSize}px ${family}`;
+  return buildCanvasFontDeclaration(cfg.fontFamily, cfg.fontSize, cfg.bold, cfg.italic);
 }
 
 export function drawTextElementOnCanvas(

@@ -78,6 +78,7 @@ import {
 import { subscribePublishedCommunityInvites } from '../utils/communityInvitesApi';
 import { CommunityInviteCard } from './CommunityInviteCard';
 import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
+import { UnlockedFontsShowcase } from './UnlockedFontsShowcase';
 import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
 import { CustomThemeImageControl } from './CustomThemeImageControl';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
@@ -2164,6 +2165,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onImageApplied={() => setGlassMode('custom-image')}
                 />
               )}
+
+              <UnlockedFontsShowcase />
 
               {/* Glass Blur Intensity */}
               <div className="pt-3 border-t border-white/10 space-y-2.5">

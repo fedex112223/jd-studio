@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -22,15 +23,43 @@ import {
   isUnlockableThemeId,
   UnlockableThemeId,
 } from './uiGlassTheme';
+import {
+  CREATOR_UNLOCKABLE_FONTS,
+  getUnlockableFontMeta,
+  isUnlockableFontId,
+  StudioTextFontId,
+  UnlockableFontId,
+  UnlockableFontMeta,
+} from './unlockableFonts';
+
+import {
+  formatTokenRewardSummary,
+  isValidTokenCode,
+  normalizeTokenCode,
+  resolveTokenTarget,
+  TokenRewardKind,
+} from './tokenRewardPure';
+
+export type { TokenRewardKind };
+export {
+  formatTokenRewardSummary,
+  isValidTokenCode,
+  normalizeTokenCode,
+  resolveTokenTarget,
+};
 
 export const CREATOR_EMAIL = 'jonascapo283@gmail.com';
 export const UNLOCKED_THEMES_STORAGE_KEY = 'jdstudio_unlocked_themes_v1';
+export const UNLOCKED_FONTS_STORAGE_KEY = 'jdstudio_unlocked_fonts_v1';
 const UNLOCKED_THEMES_EVENT = 'jdstudio-unlocked-themes-change';
+const UNLOCKED_FONTS_EVENT = 'jdstudio-unlocked-fonts-change';
 
 export interface ThemeTokenRecord {
   id: string;
   code: string;
-  themeId: UnlockableThemeId;
+  rewardKind: TokenRewardKind;
+  themeId?: UnlockableThemeId;
+  fontId?: UnlockableFontId;
   active: boolean;
   label: string;
   ownerUid: string;
@@ -41,26 +70,17 @@ export interface ThemeTokenRecord {
 export interface ClaimThemeTokenResult {
   ok: boolean;
   code?: string;
+  rewardKind?: TokenRewardKind;
   themeId?: UnlockableThemeId;
   themeMeta?: CreatorTopThemeMeta;
+  fontId?: UnlockableFontId;
+  fontMeta?: UnlockableFontMeta;
   message: string;
 }
 
 export function isCreatorUser(user: User | null | undefined): boolean {
   if (!user || !user.emailVerified || !user.email) return false;
   return user.email.trim().toLowerCase() === CREATOR_EMAIL;
-}
-
-export function normalizeTokenCode(raw: string): string {
-  return raw
-    .trim()
-    .toUpperCase()
-    .replace(/\s+/g, '_')
-    .replace(/[^A-Z0-9_-]/g, '');
-}
-
-export function isValidTokenCode(code: string): boolean {
-  return /^[A-Z0-9_-]{3,40}$/.test(code);
 }
 
 function toMillis(val: unknown): number {
@@ -104,6 +124,38 @@ export function addLocalUnlockedTheme(themeId: UnlockableThemeId): UnlockableThe
   return saveLocalUnlockedThemes([...current, themeId]);
 }
 
+export function loadLocalUnlockedFonts(): UnlockableFontId[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(UNLOCKED_FONTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(new Set(parsed.filter((item): item is UnlockableFontId => isUnlockableFontId(item))));
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalUnlockedFonts(fontIds: UnlockableFontId[]): UnlockableFontId[] {
+  const unique = Array.from(new Set(fontIds.filter((id): id is UnlockableFontId => isUnlockableFontId(id))));
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(UNLOCKED_FONTS_STORAGE_KEY, JSON.stringify(unique));
+    } catch {
+      // ignore storage quota failures
+    }
+    window.dispatchEvent(new CustomEvent<UnlockableFontId[]>(UNLOCKED_FONTS_EVENT, { detail: unique }));
+  }
+  return unique;
+}
+
+export function addLocalUnlockedFont(fontId: UnlockableFontId): UnlockableFontId[] {
+  const current = loadLocalUnlockedFonts();
+  if (current.includes(fontId)) return current;
+  return saveLocalUnlockedFonts([...current, fontId]);
+}
+
 export function isPermissionDeniedError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
   return msg.toLowerCase().includes('permission-denied') || msg.toLowerCase().includes('missing or insufficient permissions');
@@ -122,7 +174,7 @@ export function subscribeCreatorThemeTokens(
   const q = query(
     collection(db, 'theme_tokens'),
     orderBy('updatedAt', 'desc'),
-    limit(100)
+    limit(150)
   );
 
   return onSnapshot(
@@ -131,11 +183,15 @@ export function subscribeCreatorThemeTokens(
       const list: ThemeTokenRecord[] = [];
       snapshot.forEach((docSnap) => {
         const d = docSnap.data();
-        if (!d || typeof d.code !== 'string' || !isUnlockableThemeId(d.themeId)) return;
+        if (!d || typeof d.code !== 'string') return;
+        const target = resolveTokenTarget(d);
+        if (!target) return;
         list.push({
           id: String(d.id || docSnap.id),
           code: d.code,
-          themeId: d.themeId,
+          rewardKind: target.rewardKind,
+          themeId: target.rewardKind === 'theme' ? target.themeId : undefined,
+          fontId: target.rewardKind === 'font' ? target.fontId : undefined,
           active: Boolean(d.active),
           label: typeof d.label === 'string' ? d.label : '',
           ownerUid: String(d.ownerUid || ''),
@@ -165,7 +221,9 @@ export async function createCreatorThemeToken(
   user: User,
   input: {
     code: string;
-    themeId: UnlockableThemeId;
+    rewardKind?: TokenRewardKind;
+    themeId?: UnlockableThemeId;
+    fontId?: UnlockableFontId;
     active?: boolean;
     label?: string;
   }
@@ -177,8 +235,13 @@ export async function createCreatorThemeToken(
   if (!isValidTokenCode(code)) {
     throw new Error('El código del token debe tener entre 3 y 40 caracteres (A-Z, 0-9, _ o -).');
   }
-  if (!isUnlockableThemeId(input.themeId)) {
+
+  const rewardKind: TokenRewardKind = input.rewardKind === 'font' ? 'font' : 'theme';
+  if (rewardKind === 'theme' && !isUnlockableThemeId(input.themeId)) {
     throw new Error('Selecciona uno de los temas desbloqueables válidos.');
+  }
+  if (rewardKind === 'font' && !isUnlockableFontId(input.fontId)) {
+    throw new Error('Selecciona una de las 80 fuentes de texto desbloqueables válidas.');
   }
 
   const codeRef = doc(db, 'claimable_codes', code);
@@ -199,11 +262,16 @@ export async function createCreatorThemeToken(
   const active = input.active !== false;
   const label = (input.label || '').trim().slice(0, 80);
 
+  const rewardFields =
+    rewardKind === 'font'
+      ? { rewardKind: 'font' as const, fontId: input.fontId as UnlockableFontId }
+      : { rewardKind: 'theme' as const, themeId: input.themeId as UnlockableThemeId };
+
   const batch = writeBatch(db);
   batch.set(tokenRef, {
     id: tokenId,
     code,
-    themeId: input.themeId,
+    ...rewardFields,
     active,
     label,
     ownerUid: user.uid,
@@ -213,7 +281,7 @@ export async function createCreatorThemeToken(
   batch.set(codeRef, {
     code,
     tokenId,
-    themeId: input.themeId,
+    ...rewardFields,
     active,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -232,7 +300,9 @@ export async function updateCreatorThemeToken(
   prevToken: ThemeTokenRecord,
   patch: {
     code?: string;
+    rewardKind?: TokenRewardKind;
     themeId?: UnlockableThemeId;
+    fontId?: UnlockableFontId;
     active?: boolean;
     label?: string;
   }
@@ -246,9 +316,15 @@ export async function updateCreatorThemeToken(
     throw new Error('El código del token debe tener entre 3 y 40 caracteres (A-Z, 0-9, _ o -).');
   }
 
-  const nextThemeId = patch.themeId ?? prevToken.themeId;
-  if (!isUnlockableThemeId(nextThemeId)) {
+  const nextRewardKind: TokenRewardKind = patch.rewardKind ?? prevToken.rewardKind;
+  const nextThemeId = nextRewardKind === 'theme' ? (patch.themeId ?? prevToken.themeId) : undefined;
+  const nextFontId = nextRewardKind === 'font' ? (patch.fontId ?? prevToken.fontId) : undefined;
+
+  if (nextRewardKind === 'theme' && !isUnlockableThemeId(nextThemeId)) {
     throw new Error('Tema seleccionado inválido.');
+  }
+  if (nextRewardKind === 'font' && !isUnlockableFontId(nextFontId)) {
+    throw new Error('Fuente seleccionada inválida.');
   }
 
   const nextActive = typeof patch.active === 'boolean' ? patch.active : prevToken.active;
@@ -270,11 +346,21 @@ export async function updateCreatorThemeToken(
     }
   }
 
+  const tokenUpdateRewardFields =
+    nextRewardKind === 'font'
+      ? { rewardKind: 'font' as const, fontId: nextFontId as UnlockableFontId, themeId: deleteField() }
+      : { rewardKind: 'theme' as const, themeId: nextThemeId as UnlockableThemeId, fontId: deleteField() };
+
+  const codeSetRewardFields =
+    nextRewardKind === 'font'
+      ? { rewardKind: 'font' as const, fontId: nextFontId as UnlockableFontId }
+      : { rewardKind: 'theme' as const, themeId: nextThemeId as UnlockableThemeId };
+
   const batch = writeBatch(db);
   const tokenRef = doc(db, 'theme_tokens', prevToken.id);
   batch.update(tokenRef, {
     code: nextCode,
-    themeId: nextThemeId,
+    ...tokenUpdateRewardFields,
     active: nextActive,
     label: nextLabel,
     updatedAt: serverTimestamp(),
@@ -285,14 +371,14 @@ export async function updateCreatorThemeToken(
     batch.set(doc(db, 'claimable_codes', nextCode), {
       code: nextCode,
       tokenId: prevToken.id,
-      themeId: nextThemeId,
+      ...codeSetRewardFields,
       active: nextActive,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } else {
     batch.update(doc(db, 'claimable_codes', nextCode), {
-      themeId: nextThemeId,
+      ...tokenUpdateRewardFields,
       active: nextActive,
       updatedAt: serverTimestamp(),
     });
@@ -364,10 +450,11 @@ export async function claimThemeToken(
     }
   }
 
-  if (!codeData || !isUnlockableThemeId(codeData.themeId)) {
+  const target = resolveTokenTarget(codeData);
+  if (!codeData || !target) {
     return {
       ok: false,
-      message: 'El token no contiene un tema válido.',
+      message: 'El token no contiene una recompensa válida.',
     };
   }
 
@@ -378,7 +465,38 @@ export async function claimThemeToken(
     };
   }
 
-  const themeId = codeData.themeId;
+  if (target.rewardKind === 'font') {
+    const fontId = target.fontId;
+    const fontMeta = getUnlockableFontMeta(fontId) || CREATOR_UNLOCKABLE_FONTS[0];
+    addLocalUnlockedFont(fontId);
+
+    if (user && user.emailVerified) {
+      try {
+        await setDoc(doc(db, 'users', user.uid, 'unlocked_fonts', fontId), {
+          fontId,
+          claimedCode: code,
+          unlockedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        try {
+          handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/unlocked_fonts/${fontId}`);
+        } catch {
+          // non-fatal: local device already unlocked
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      code,
+      rewardKind: 'font',
+      fontId,
+      fontMeta,
+      message: `¡Token "${code}" reclamado! Desbloqueaste la fuente "${fontMeta.label}" (${fontMeta.category}).`,
+    };
+  }
+
+  const themeId = target.themeId;
   const themeMeta = getCreatorThemeMeta(themeId) || CREATOR_TOP_THEMES[0];
   addLocalUnlockedTheme(themeId);
 
@@ -390,7 +508,6 @@ export async function claimThemeToken(
         unlockedAt: serverTimestamp(),
       });
     } catch (err) {
-      // Log via handleFirestoreError pattern cleanly, while still keeping local unlock active
       try {
         handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}/unlocked_themes/${themeId}`);
       } catch {
@@ -402,6 +519,7 @@ export async function claimThemeToken(
   return {
     ok: true,
     code,
+    rewardKind: 'theme',
     themeId,
     themeMeta,
     message: `¡Token "${code}" reclamado! Desbloqueaste el tema "${themeMeta.label}".`,
@@ -414,7 +532,7 @@ export async function syncUserUnlockedThemesFromCloud(user: User): Promise<Unloc
   }
   try {
     const snap = await getDocs(
-      query(collection(db, 'users', user.uid, 'unlocked_themes'), limit(100))
+      query(collection(db, 'users', user.uid, 'unlocked_themes'), limit(120))
     );
     const cloudIds: UnlockableThemeId[] = [];
     snap.forEach((docSnap) => {
@@ -434,6 +552,35 @@ export async function syncUserUnlockedThemesFromCloud(user: User): Promise<Unloc
       // Fallback to local unlocked cache
     }
     return loadLocalUnlockedThemes();
+  }
+}
+
+export async function syncUserUnlockedFontsFromCloud(user: User): Promise<UnlockableFontId[]> {
+  if (!user.emailVerified) {
+    return loadLocalUnlockedFonts();
+  }
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'users', user.uid, 'unlocked_fonts'), limit(120))
+    );
+    const cloudIds: UnlockableFontId[] = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (isUnlockableFontId(data?.fontId)) {
+        cloudIds.push(data.fontId);
+      } else if (isUnlockableFontId(docSnap.id)) {
+        cloudIds.push(docSnap.id);
+      }
+    });
+    const merged = Array.from(new Set([...loadLocalUnlockedFonts(), ...cloudIds]));
+    return saveLocalUnlockedFonts(merged);
+  } catch (err) {
+    try {
+      handleFirestoreError(err, OperationType.LIST, `users/${user.uid}/unlocked_fonts`);
+    } catch {
+      // Fallback to local unlocked cache
+    }
+    return loadLocalUnlockedFonts();
   }
 }
 
@@ -481,5 +628,52 @@ export function useUnlockedThemes(firebaseUser: User | null) {
     unlockedIds,
     creatorMode,
     isThemeUnlocked,
+  };
+}
+
+export function useUnlockedFonts(firebaseUser: User | null) {
+  const [unlockedFontIds, setUnlockedFontIds] = useState<UnlockableFontId[]>(loadLocalUnlockedFonts);
+  const creatorMode = isCreatorUser(firebaseUser);
+
+  useEffect(() => {
+    const onCustom = (ev: Event) => {
+      const next = (ev as CustomEvent<UnlockableFontId[]>).detail;
+      if (Array.isArray(next)) {
+        setUnlockedFontIds(next);
+      }
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (ev.key === UNLOCKED_FONTS_STORAGE_KEY) {
+        setUnlockedFontIds(loadLocalUnlockedFonts());
+      }
+    };
+    window.addEventListener(UNLOCKED_FONTS_EVENT, onCustom);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(UNLOCKED_FONTS_EVENT, onCustom);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!firebaseUser || !firebaseUser.emailVerified) return;
+    syncUserUnlockedFontsFromCloud(firebaseUser).then((merged) => {
+      if (active) setUnlockedFontIds(merged);
+    });
+    return () => {
+      active = false;
+    };
+  }, [firebaseUser?.uid, firebaseUser?.emailVerified]);
+
+  const isFontUnlocked = useCallback(
+    (id: StudioTextFontId) => !isUnlockableFontId(id) || creatorMode || unlockedFontIds.includes(id),
+    [creatorMode, unlockedFontIds]
+  );
+
+  return {
+    unlockedFontIds,
+    creatorMode,
+    isFontUnlocked,
   };
 }

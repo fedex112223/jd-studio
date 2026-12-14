@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
 import { Check, Gift, KeyRound, Loader2, Sparkles } from 'lucide-react';
 import { useFirebaseAuthState } from '../utils/firebaseClient';
-import { claimThemeToken } from '../utils/themeTokens';
+import { claimThemeToken, ClaimThemeTokenResult } from '../utils/themeTokens';
 import { setStoredUiGlassMode, UnlockableThemeId } from '../utils/uiGlassTheme';
+import { UnlockableFontId } from '../utils/unlockableFonts';
 
 interface RedeemThemeTokenBoxProps {
   compact?: boolean;
-  onClaimed?: (themeId: UnlockableThemeId) => void;
+  onClaimed?: (result: ClaimThemeTokenResult) => void;
+  onFontClaimed?: (fontId: UnlockableFontId) => void;
 }
 
 export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
   compact = false,
   onClaimed,
+  onFontClaimed,
 }) => {
   const { user } = useFirebaseAuthState();
   const [codeInput, setCodeInput] = useState('');
@@ -26,10 +29,15 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
     try {
       const result = await claimThemeToken(codeInput, user);
       setStatus({ ok: result.ok, message: result.message });
-      if (result.ok && result.themeId) {
-        setStoredUiGlassMode(result.themeId);
-        setCodeInput('');
-        onClaimed?.(result.themeId);
+      if (result.ok) {
+        if (result.rewardKind === 'font' && result.fontId) {
+          setCodeInput('');
+          onFontClaimed?.(result.fontId);
+        } else if (result.themeId) {
+          setStoredUiGlassMode(result.themeId);
+          setCodeInput('');
+        }
+        onClaimed?.(result);
       }
     } finally {
       setBusy(false);

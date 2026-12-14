@@ -2696,6 +2696,906 @@ button:hover .icon-anim-redo {
   box-shadow: 0 0 12px rgba(14, 165, 233, 0.74);
 }
 
+/* 57. Duelo Galáctico (Star Wars) */
+[data-ui-glass="starwars-saber"] {
+  --glass-bg: rgba(7, 11, 24, 0.91);
+  --glass-subtle-bg: rgba(5, 8, 18, 0.87);
+  --glass-chip-bg: rgba(14, 24, 48, 0.88);
+  --glass-active-bg: rgba(56, 189, 248, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cline x1='24' y1='134' x2='78' y2='24' stroke='%2338bdf8' stroke-opacity='0.28' stroke-width='3' stroke-linecap='round'/%3E%3Cline x1='136' y1='134' x2='82' y2='24' stroke='%23ef4444' stroke-opacity='0.28' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='80' cy='24' r='4' fill='%23ffffff' fill-opacity='0.34'/%3E%3Ccircle cx='34' cy='34' r='1.6' fill='%23ffffff' fill-opacity='0.35'/%3E%3Ccircle cx='126' cy='40' r='1.4' fill='%2393c5fd' fill-opacity='0.34'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(56, 189, 248, 0.24) 0%, rgba(9, 13, 28, 0.48) 54%, rgba(239, 68, 68, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(56, 189, 248, 0.16) 0%, rgba(239, 68, 68, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(145%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(56, 189, 248, 0.68);
+  --glass-shadow: 0 0 28px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(254, 202, 202, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.36);
+}
+[data-ui-glass="starwars-saber"] body,
+[data-ui-glass="starwars-saber"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #050812 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.24) 0%, transparent 46%),
+    radial-gradient(circle at 82% 78%, rgba(239, 68, 68, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="starwars-saber"] .studio-matte-ui .studio-canvas-desk { background-color: #03050c !important; }
+[data-ui-glass="starwars-saber"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #bae6fd 0%, #38bdf8 50%, #ef4444 100%) !important;
+  color: #061020 !important;
+  border-color: rgba(224, 242, 254, 0.94) !important;
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="starwars-saber"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #e0f2fe 0%, #38bdf8 52%, #ef4444 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.74);
+}
+
+/* 58. Código Matrix (The Matrix) */
+[data-ui-glass="matrix-code"] {
+  --glass-bg: rgba(3, 18, 9, 0.91);
+  --glass-subtle-bg: rgba(2, 13, 6, 0.87);
+  --glass-chip-bg: rgba(7, 36, 18, 0.88);
+  --glass-active-bg: rgba(34, 197, 94, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cline x1='26' y1='14' x2='26' y2='96' stroke='%2322c55e' stroke-opacity='0.26' stroke-width='2' stroke-dasharray='6 5'/%3E%3Cline x1='66' y1='28' x2='66' y2='132' stroke='%2386efac' stroke-opacity='0.24' stroke-width='2' stroke-dasharray='8 4'/%3E%3Cline x1='106' y1='12' x2='106' y2='108' stroke='%2322c55e' stroke-opacity='0.24' stroke-width='2' stroke-dasharray='5 6'/%3E%3Cline x1='138' y1='34' x2='138' y2='144' stroke='%2316a34a' stroke-opacity='0.26' stroke-width='2' stroke-dasharray='7 4'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(34, 197, 94, 0.24) 0%, rgba(3, 14, 7, 0.48) 58%, rgba(134, 239, 172, 0.16) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(34, 197, 94, 0.16) 0%, rgba(16, 185, 129, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(140%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(34, 197, 94, 0.7);
+  --glass-shadow: 0 0 26px rgba(34, 197, 94, 0.32), inset 0 1px 0 rgba(187, 247, 208, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(34, 197, 94, 0.34);
+}
+[data-ui-glass="matrix-code"] body,
+[data-ui-glass="matrix-code"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #020c05 !important;
+  background-image:
+    radial-gradient(circle at 22% 18%, rgba(34, 197, 94, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(22, 163, 74, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="matrix-code"] .studio-matte-ui .studio-canvas-desk { background-color: #010803 !important; }
+[data-ui-glass="matrix-code"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #dcfce7 0%, #4ade80 50%, #16a34a 100%) !important;
+  color: #021407 !important;
+  border-color: rgba(220, 252, 231, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(34, 197, 94, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="matrix-code"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #dcfce7 0%, #22c55e 58%, #15803d 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.78);
+}
+
+/* 59. Flujo 88 MPH (Volver al Futuro) */
+[data-ui-glass="backtothefuture-delorean"] {
+  --glass-bg: rgba(11, 17, 36, 0.91);
+  --glass-subtle-bg: rgba(8, 12, 26, 0.87);
+  --glass-chip-bg: rgba(22, 34, 66, 0.88);
+  --glass-active-bg: rgba(56, 189, 248, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M30 34l22 24M84 34l-22 24M56 58v36' fill='none' stroke='%2338bdf8' stroke-opacity='0.28' stroke-width='2.4' stroke-linecap='round'/%3E%3Cline x1='18' y1='120' x2='142' y2='120' stroke='%23f97316' stroke-opacity='0.28' stroke-width='2.2'/%3E%3Cline x1='24' y1='128' x2='136' y2='128' stroke='%23facc15' stroke-opacity='0.24' stroke-width='1.8'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(56, 189, 248, 0.24) 0%, rgba(12, 16, 34, 0.48) 54%, rgba(249, 115, 22, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(56, 189, 248, 0.16) 0%, rgba(249, 115, 22, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(56, 189, 248, 0.7);
+  --glass-shadow: 0 0 28px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(254, 215, 170, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.36);
+}
+[data-ui-glass="backtothefuture-delorean"] body,
+[data-ui-glass="backtothefuture-delorean"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #070b18 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(249, 115, 22, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="backtothefuture-delorean"] .studio-matte-ui .studio-canvas-desk { background-color: #050711 !important; }
+[data-ui-glass="backtothefuture-delorean"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #bae6fd 0%, #38bdf8 50%, #f97316 100%) !important;
+  color: #071222 !important;
+  border-color: rgba(224, 242, 254, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="backtothefuture-delorean"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #bae6fd 0%, #38bdf8 52%, #f97316 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.74);
+}
+
+/* 60. Ámbar Jurásico (Jurassic Park) */
+[data-ui-glass="jurassic-park"] {
+  --glass-bg: rgba(22, 16, 7, 0.91);
+  --glass-subtle-bg: rgba(16, 11, 5, 0.87);
+  --glass-chip-bg: rgba(48, 32, 11, 0.88);
+  --glass-active-bg: rgba(245, 158, 11, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='50' cy='50' r='22' fill='%23f59e0b' fill-opacity='0.14' stroke='%23dc2626' stroke-opacity='0.28' stroke-width='2'/%3E%3Cpath d='M108 118c10-20 18-32 30-40M108 118c-8-14-14-24-22-30' fill='none' stroke='%2316a34a' stroke-opacity='0.24' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(245, 158, 11, 0.25) 0%, rgba(20, 14, 6, 0.5) 56%, rgba(220, 38, 38, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(245, 158, 11, 0.16) 0%, rgba(220, 38, 38, 0.15) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(245, 158, 11, 0.72);
+  --glass-shadow: 0 0 26px rgba(245, 158, 11, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(245, 158, 11, 0.36);
+}
+[data-ui-glass="jurassic-park"] body,
+[data-ui-glass="jurassic-park"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #100b04 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(245, 158, 11, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(220, 38, 38, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="jurassic-park"] .studio-matte-ui .studio-canvas-desk { background-color: #090602 !important; }
+[data-ui-glass="jurassic-park"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fde68a 0%, #f59e0b 52%, #dc2626 100%) !important;
+  color: #180d03 !important;
+  border-color: rgba(254, 243, 199, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(245, 158, 11, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="jurassic-park"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fde68a 0%, #f59e0b 55%, #dc2626 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.76);
+}
+
+/* 61. Trampa Ectoplasma (Ghostbusters) */
+[data-ui-glass="ghostbusters-ectoplasm"] {
+  --glass-bg: rgba(7, 21, 14, 0.91);
+  --glass-subtle-bg: rgba(5, 15, 10, 0.87);
+  --glass-chip-bg: rgba(14, 42, 26, 0.88);
+  --glass-active-bg: rgba(74, 222, 128, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='46' cy='50' r='18' fill='none' stroke='%23ef4444' stroke-opacity='0.26' stroke-width='2.4'/%3E%3Cline x1='34' y1='62' x2='58' y2='38' stroke='%23ef4444' stroke-opacity='0.26' stroke-width='2.4'/%3E%3Cpath d='M92 114q18-16 36 0t20 0' fill='none' stroke='%23fb923c' stroke-opacity='0.28' stroke-width='2.2'/%3E%3Ccircle cx='120' cy='46' r='9' fill='%234ade80' fill-opacity='0.22'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(74, 222, 128, 0.24) 0%, rgba(6, 18, 12, 0.48) 54%, rgba(251, 146, 60, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(74, 222, 128, 0.16) 0%, rgba(251, 146, 60, 0.15) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(74, 222, 128, 0.7);
+  --glass-shadow: 0 0 26px rgba(74, 222, 128, 0.3), inset 0 1px 0 rgba(254, 215, 170, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(74, 222, 128, 0.36);
+}
+[data-ui-glass="ghostbusters-ectoplasm"] body,
+[data-ui-glass="ghostbusters-ectoplasm"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #041009 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(251, 146, 60, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="ghostbusters-ectoplasm"] .studio-matte-ui .studio-canvas-desk { background-color: #030a06 !important; }
+[data-ui-glass="ghostbusters-ectoplasm"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #dcfce7 0%, #4ade80 50%, #fb923c 100%) !important;
+  color: #05160c !important;
+  border-color: rgba(220, 252, 231, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(74, 222, 128, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="ghostbusters-ectoplasm"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #dcfce7 0%, #4ade80 52%, #fb923c 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(74, 222, 128, 0.74);
+}
+
+/* 62. Oro Continental (John Wick) */
+[data-ui-glass="johnwick-continental"] {
+  --glass-bg: rgba(16, 13, 24, 0.91);
+  --glass-subtle-bg: rgba(12, 9, 18, 0.87);
+  --glass-chip-bg: rgba(34, 26, 48, 0.88);
+  --glass-active-bg: rgba(234, 179, 8, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='46' cy='46' r='16' fill='%23eab308' fill-opacity='0.14' stroke='%23eab308' stroke-opacity='0.3' stroke-width='1.8'/%3E%3Ccircle cx='120' cy='116' r='14' fill='none' stroke='%23c084fc' stroke-opacity='0.26' stroke-width='1.8'/%3E%3Cline x1='106' y1='116' x2='134' y2='116' stroke='%23eab308' stroke-opacity='0.24' stroke-width='1.4'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(234, 179, 8, 0.22) 0%, rgba(15, 11, 24, 0.5) 56%, rgba(192, 132, 252, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(234, 179, 8, 0.15) 0%, rgba(192, 132, 252, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(234, 179, 8, 0.68);
+  --glass-shadow: 0 0 26px rgba(234, 179, 8, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(234, 179, 8, 0.34);
+}
+[data-ui-glass="johnwick-continental"] body,
+[data-ui-glass="johnwick-continental"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #0b0912 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(234, 179, 8, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(192, 132, 252, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="johnwick-continental"] .studio-matte-ui .studio-canvas-desk { background-color: #07050c !important; }
+[data-ui-glass="johnwick-continental"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef08a 0%, #eab308 50%, #c084fc 100%) !important;
+  color: #161020 !important;
+  border-color: rgba(254, 249, 195, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(234, 179, 8, 0.54), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="johnwick-continental"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #eab308 52%, #c084fc 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(234, 179, 8, 0.74);
+}
+
+/* 63. Forja del Anillo (El Señor de los Anillos) */
+[data-ui-glass="lotr-onering"] {
+  --glass-bg: rgba(20, 14, 6, 0.91);
+  --glass-subtle-bg: rgba(14, 10, 4, 0.87);
+  --glass-chip-bg: rgba(42, 28, 10, 0.88);
+  --glass-active-bg: rgba(245, 158, 11, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='50' cy='50' r='20' fill='none' stroke='%23f59e0b' stroke-opacity='0.3' stroke-width='3'/%3E%3Ccircle cx='50' cy='50' r='16' fill='none' stroke='%23fde68a' stroke-opacity='0.22' stroke-width='1' stroke-dasharray='4 3'/%3E%3Cpath d='M108 124q14-20 26-26-4 18-26 26z' fill='%2310b981' fill-opacity='0.22'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(245, 158, 11, 0.25) 0%, rgba(16, 12, 6, 0.5) 56%, rgba(16, 185, 129, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(245, 158, 11, 0.16) 0%, rgba(16, 185, 129, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(245, 158, 11, 0.72);
+  --glass-shadow: 0 0 26px rgba(245, 158, 11, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.5), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(245, 158, 11, 0.36);
+}
+[data-ui-glass="lotr-onering"] body,
+[data-ui-glass="lotr-onering"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #0e0a04 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(245, 158, 11, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(16, 185, 129, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="lotr-onering"] .studio-matte-ui .studio-canvas-desk { background-color: #080502 !important; }
+[data-ui-glass="lotr-onering"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef08a 0%, #f59e0b 52%, #10b981 100%) !important;
+  color: #160e03 !important;
+  border-color: rgba(254, 243, 199, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(245, 158, 11, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="lotr-onering"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 55%, #10b981 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.76);
+}
+
+/* 64. Red Tron Legacy (Tron: Legacy) */
+[data-ui-glass="tron-grid"] {
+  --glass-bg: rgba(5, 14, 24, 0.91);
+  --glass-subtle-bg: rgba(4, 10, 18, 0.87);
+  --glass-chip-bg: rgba(10, 28, 46, 0.88);
+  --glass-active-bg: rgba(34, 211, 238, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M0 80h160M80 0v160' stroke='%2322d3ee' stroke-opacity='0.18' stroke-width='1.2'/%3E%3Ccircle cx='44' cy='44' r='16' fill='none' stroke='%2322d3ee' stroke-opacity='0.28' stroke-width='2.4'/%3E%3Ccircle cx='120' cy='120' r='14' fill='none' stroke='%23f97316' stroke-opacity='0.26' stroke-width='2.2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(34, 211, 238, 0.24) 0%, rgba(5, 12, 22, 0.48) 54%, rgba(249, 115, 22, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(34, 211, 238, 0.16) 0%, rgba(249, 115, 22, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(146%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(34, 211, 238, 0.72);
+  --glass-shadow: 0 0 28px rgba(34, 211, 238, 0.32), inset 0 1px 0 rgba(165, 243, 252, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.36);
+}
+[data-ui-glass="tron-grid"] body,
+[data-ui-glass="tron-grid"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #030912 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(34, 211, 238, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(249, 115, 22, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="tron-grid"] .studio-matte-ui .studio-canvas-desk { background-color: #02050b !important; }
+[data-ui-glass="tron-grid"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #a5f3fc 0%, #22d3ee 50%, #f97316 100%) !important;
+  color: #04131c !important;
+  border-color: rgba(207, 250, 254, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(34, 211, 238, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="tron-grid"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #a5f3fc 0%, #22d3ee 52%, #f97316 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.78);
+}
+
+/* 65. Cielo Infinito (Toy Story) */
+[data-ui-glass="toy-story"] {
+  --glass-bg: rgba(12, 22, 46, 0.9);
+  --glass-subtle-bg: rgba(9, 16, 36, 0.86);
+  --glass-chip-bg: rgba(24, 40, 80, 0.87);
+  --glass-active-bg: rgba(56, 189, 248, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M26 56c0-7 6-12 13-12 3-5 11-7 17-3 5-2 12 2 13 8 4 1 7 5 6 9-1 5-6 8-12 8H36c-6 0-10-4-10-10z' fill='%23ffffff' fill-opacity='0.14'/%3E%3Cpolygon points='120,94 125,108 139,108 128,117 132,130 120,122 108,130 112,117 101,108 115,108' fill='%23facc15' fill-opacity='0.24'/%3E%3Ccircle cx='34' cy='118' r='10' fill='none' stroke='%23a855f7' stroke-opacity='0.26' stroke-width='2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(56, 189, 248, 0.24) 0%, rgba(16, 24, 52, 0.46) 54%, rgba(168, 85, 247, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(56, 189, 248, 0.16) 0%, rgba(168, 85, 247, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(56, 189, 248, 0.7);
+  --glass-shadow: 0 0 26px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.36);
+}
+[data-ui-glass="toy-story"] body,
+[data-ui-glass="toy-story"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #081229 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(168, 85, 247, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="toy-story"] .studio-matte-ui .studio-canvas-desk { background-color: #050b1a !important; }
+[data-ui-glass="toy-story"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #bae6fd 0%, #38bdf8 50%, #a855f7 100%) !important;
+  color: #081224 !important;
+  border-color: rgba(224, 242, 254, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.54), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="toy-story"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #bae6fd 0%, #38bdf8 52%, #a855f7 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.74);
+}
+
+/* 66. Horizonte Gargantúa (Interstellar) */
+[data-ui-glass="interstellar-gargantua"] {
+  --glass-bg: rgba(14, 12, 16, 0.91);
+  --glass-subtle-bg: rgba(10, 9, 12, 0.87);
+  --glass-chip-bg: rgba(30, 24, 34, 0.88);
+  --glass-active-bg: rgba(251, 191, 36, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cellipse cx='80' cy='80' rx='44' ry='14' fill='none' stroke='%23fbbf24' stroke-opacity='0.28' stroke-width='2.2'/%3E%3Ccircle cx='80' cy='80' r='16' fill='%23000000' fill-opacity='0.45' stroke='%23fde68a' stroke-opacity='0.34' stroke-width='1.5'/%3E%3Cline x1='24' y1='16' x2='24' y2='144' stroke='%2360a5fa' stroke-opacity='0.18' stroke-width='1.2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(251, 191, 36, 0.24) 0%, rgba(12, 10, 14, 0.5) 56%, rgba(96, 165, 250, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(251, 191, 36, 0.16) 0%, rgba(96, 165, 250, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(251, 191, 36, 0.7);
+  --glass-shadow: 0 0 28px rgba(251, 191, 36, 0.28), inset 0 1px 0 rgba(254, 243, 199, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.34);
+}
+[data-ui-glass="interstellar-gargantua"] body,
+[data-ui-glass="interstellar-gargantua"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #09080b !important;
+  background-image:
+    radial-gradient(circle at 22% 20%, rgba(251, 191, 36, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 80% 78%, rgba(96, 165, 250, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="interstellar-gargantua"] .studio-matte-ui .studio-canvas-desk { background-color: #040406 !important; }
+[data-ui-glass="interstellar-gargantua"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef08a 0%, #fbbf24 50%, #60a5fa 100%) !important;
+  color: #161105 !important;
+  border-color: rgba(254, 249, 195, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(251, 191, 36, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="interstellar-gargantua"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #fbbf24 52%, #60a5fa 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.76);
+}
+
+/* 67. Laboratorio Azul (Breaking Bad) */
+[data-ui-glass="breakingbad-crystal"] {
+  --glass-bg: rgba(7, 20, 34, 0.91);
+  --glass-subtle-bg: rgba(5, 14, 25, 0.87);
+  --glass-chip-bg: rgba(14, 38, 62, 0.88);
+  --glass-active-bg: rgba(56, 189, 248, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='46,24 64,34 64,56 46,66 28,56 28,34' fill='%2338bdf8' fill-opacity='0.14' stroke='%2338bdf8' stroke-opacity='0.28' stroke-width='1.8'/%3E%3Crect x='104' y='98' width='30' height='30' rx='3' fill='none' stroke='%23facc15' stroke-opacity='0.28' stroke-width='1.8'/%3E%3Cpolygon points='119,26 134,50 104,50' fill='none' stroke='%23facc15' stroke-opacity='0.24' stroke-width='1.6'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(56, 189, 248, 0.24) 0%, rgba(7, 18, 32, 0.48) 54%, rgba(250, 204, 21, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(56, 189, 248, 0.16) 0%, rgba(250, 204, 21, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(56, 189, 248, 0.7);
+  --glass-shadow: 0 0 26px rgba(56, 189, 248, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.36);
+}
+[data-ui-glass="breakingbad-crystal"] body,
+[data-ui-glass="breakingbad-crystal"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #04101d !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(250, 204, 21, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="breakingbad-crystal"] .studio-matte-ui .studio-canvas-desk { background-color: #030912 !important; }
+[data-ui-glass="breakingbad-crystal"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #bae6fd 0%, #38bdf8 50%, #facc15 100%) !important;
+  color: #061321 !important;
+  border-color: rgba(224, 242, 254, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="breakingbad-crystal"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #bae6fd 0%, #38bdf8 52%, #facc15 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.74);
+}
+
+/* 68. Arena 456 (El Juego del Calamar) */
+[data-ui-glass="squidgame-arena"] {
+  --glass-bg: rgba(24, 9, 20, 0.91);
+  --glass-subtle-bg: rgba(17, 6, 14, 0.87);
+  --glass-chip-bg: rgba(50, 16, 40, 0.88);
+  --glass-active-bg: rgba(236, 72, 153, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='34' cy='46' r='12' fill='none' stroke='%23ec4899' stroke-opacity='0.3' stroke-width='2.4'/%3E%3Cpolygon points='80,32 94,58 66,58' fill='none' stroke='%23f472b6' stroke-opacity='0.3' stroke-width='2.4'/%3E%3Crect x='114' y='34' width='22' height='22' fill='none' stroke='%2314b8a6' stroke-opacity='0.3' stroke-width='2.4'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(236, 72, 153, 0.25) 0%, rgba(20, 8, 18, 0.5) 56%, rgba(20, 184, 166, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(236, 72, 153, 0.16) 0%, rgba(20, 184, 166, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(146%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(236, 72, 153, 0.72);
+  --glass-shadow: 0 0 28px rgba(236, 72, 153, 0.3), inset 0 1px 0 rgba(251, 207, 232, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(236, 72, 153, 0.36);
+}
+[data-ui-glass="squidgame-arena"] body,
+[data-ui-glass="squidgame-arena"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #12060f !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(236, 72, 153, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(20, 184, 166, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="squidgame-arena"] .studio-matte-ui .studio-canvas-desk { background-color: #0a0308 !important; }
+[data-ui-glass="squidgame-arena"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fbcfe8 0%, #ec4899 50%, #14b8a6 100%) !important;
+  color: #190512 !important;
+  border-color: rgba(252, 231, 243, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(236, 72, 153, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="squidgame-arena"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fbcfe8 0%, #ec4899 52%, #14b8a6 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(236, 72, 153, 0.76);
+}
+
+/* 69. Acero Beskar (The Mandalorian) */
+[data-ui-glass="mandalorian-beskar"] {
+  --glass-bg: rgba(17, 20, 27, 0.91);
+  --glass-subtle-bg: rgba(12, 15, 20, 0.87);
+  --glass-chip-bg: rgba(34, 40, 52, 0.88);
+  --glass-active-bg: rgba(203, 213, 225, 0.9);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M26 32h48v10H54v26h-8V42H26z' fill='%23cbd5e1' fill-opacity='0.22'/%3E%3Cpath d='M104 114c10-12 28-12 36 0-6 12-26 12-36 0z' fill='none' stroke='%23f59e0b' stroke-opacity='0.26' stroke-width='1.8'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(203, 213, 225, 0.22) 0%, rgba(16, 19, 26, 0.5) 56%, rgba(245, 158, 11, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(203, 213, 225, 0.14) 0%, rgba(245, 158, 11, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(138%);
+  --glass-subtle-blur: blur(12px) saturate(126%);
+  --glass-border: rgba(203, 213, 225, 0.64);
+  --glass-shadow: 0 0 26px rgba(203, 213, 225, 0.24), inset 0 1px 0 rgba(254, 240, 138, 0.42), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(203, 213, 225, 0.32);
+}
+[data-ui-glass="mandalorian-beskar"] body,
+[data-ui-glass="mandalorian-beskar"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #0b0d12 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(203, 213, 225, 0.18) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(245, 158, 11, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="mandalorian-beskar"] .studio-matte-ui .studio-canvas-desk { background-color: #06080b !important; }
+[data-ui-glass="mandalorian-beskar"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #f8fafc 0%, #cbd5e1 52%, #f59e0b 100%) !important;
+  color: #0f172a !important;
+  border-color: rgba(241, 245, 249, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(203, 213, 225, 0.48), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="mandalorian-beskar"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #f8fafc 0%, #cbd5e1 52%, #f59e0b 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.72);
+}
+
+/* 70. Compuesto V (The Boys) */
+[data-ui-glass="theboys-vought"] {
+  --glass-bg: rgba(14, 15, 32, 0.91);
+  --glass-subtle-bg: rgba(10, 11, 24, 0.87);
+  --glass-chip-bg: rgba(28, 30, 62, 0.88);
+  --glass-active-bg: rgba(239, 68, 68, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cline x1='20' y1='40' x2='140' y2='24' stroke='%23ef4444' stroke-opacity='0.28' stroke-width='2.6'/%3E%3Cline x1='20' y1='50' x2='140' y2='34' stroke='%23ef4444' stroke-opacity='0.22' stroke-width='2'/%3E%3Crect x='110' y='98' width='18' height='36' rx='6' fill='%2338bdf8' fill-opacity='0.18' stroke='%2338bdf8' stroke-opacity='0.3' stroke-width='1.6'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(239, 68, 68, 0.24) 0%, rgba(12, 14, 30, 0.48) 54%, rgba(56, 189, 248, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(239, 68, 68, 0.16) 0%, rgba(56, 189, 248, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(145%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(239, 68, 68, 0.72);
+  --glass-shadow: 0 0 28px rgba(239, 68, 68, 0.3), inset 0 1px 0 rgba(186, 230, 253, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(56, 189, 248, 0.36);
+}
+[data-ui-glass="theboys-vought"] body,
+[data-ui-glass="theboys-vought"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #090a16 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(239, 68, 68, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(56, 189, 248, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="theboys-vought"] .studio-matte-ui .studio-canvas-desk { background-color: #05060e !important; }
+[data-ui-glass="theboys-vought"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fecaca 0%, #ef4444 50%, #38bdf8 100%) !important;
+  color: #190609 !important;
+  border-color: rgba(254, 226, 226, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(239, 68, 68, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="theboys-vought"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fecaca 0%, #ef4444 52%, #38bdf8 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.76);
+}
+
+/* 71. Garrison 1919 (Peaky Blinders) */
+[data-ui-glass="peakyblinders-garrison"] {
+  --glass-bg: rgba(22, 16, 14, 0.91);
+  --glass-subtle-bg: rgba(16, 11, 10, 0.87);
+  --glass-chip-bg: rgba(44, 30, 22, 0.88);
+  --glass-active-bg: rgba(217, 119, 6, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='50' cy='50' r='18' fill='none' stroke='%23d97706' stroke-opacity='0.28' stroke-width='2'/%3E%3Cline x1='50' y1='50' x2='50' y2='38' stroke='%23fde68a' stroke-opacity='0.26' stroke-width='1.8'/%3E%3Cline x1='50' y1='50' x2='60' y2='54' stroke='%23dc2626' stroke-opacity='0.26' stroke-width='1.6'/%3E%3Crect x='106' y='108' width='28' height='16' rx='2' fill='none' stroke='%23d97706' stroke-opacity='0.22' stroke-width='1.6'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(217, 119, 6, 0.24) 0%, rgba(20, 14, 12, 0.5) 56%, rgba(220, 38, 38, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(217, 119, 6, 0.16) 0%, rgba(220, 38, 38, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(140%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(217, 119, 6, 0.7);
+  --glass-shadow: 0 0 26px rgba(217, 119, 6, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(217, 119, 6, 0.34);
+}
+[data-ui-glass="peakyblinders-garrison"] body,
+[data-ui-glass="peakyblinders-garrison"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #100b09 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(217, 119, 6, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(220, 38, 38, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="peakyblinders-garrison"] .studio-matte-ui .studio-canvas-desk { background-color: #090605 !important; }
+[data-ui-glass="peakyblinders-garrison"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fde68a 0%, #d97706 52%, #dc2626 100%) !important;
+  color: #180d05 !important;
+  border-color: rgba(254, 243, 199, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(217, 119, 6, 0.54), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="peakyblinders-garrison"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fde68a 0%, #d97706 55%, #dc2626 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(217, 119, 6, 0.76);
+}
+
+/* 72. Academia Nunca Más (Wednesday) */
+[data-ui-glass="wednesday-nevermore"] {
+  --glass-bg: rgba(16, 13, 26, 0.91);
+  --glass-subtle-bg: rgba(11, 9, 19, 0.87);
+  --glass-chip-bg: rgba(34, 26, 56, 0.88);
+  --glass-active-bg: rgba(139, 92, 246, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='50' cy='50' r='22' fill='none' stroke='%238b5cf6' stroke-opacity='0.26' stroke-width='1.8'/%3E%3Cline x1='50' y1='28' x2='50' y2='72' stroke='%23e2e8f0' stroke-opacity='0.2' stroke-width='1.2'/%3E%3Cline x1='28' y1='50' x2='72' y2='50' stroke='%23e2e8f0' stroke-opacity='0.2' stroke-width='1.2'/%3E%3Cpath d='M104 126l16-14 14 14' fill='none' stroke='%23c4b5fd' stroke-opacity='0.24' stroke-width='1.8'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(139, 92, 246, 0.24) 0%, rgba(14, 12, 24, 0.5) 56%, rgba(226, 232, 240, 0.16) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(139, 92, 246, 0.16) 0%, rgba(226, 232, 240, 0.12) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(139, 92, 246, 0.7);
+  --glass-shadow: 0 0 26px rgba(139, 92, 246, 0.3), inset 0 1px 0 rgba(226, 232, 240, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(139, 92, 246, 0.34);
+}
+[data-ui-glass="wednesday-nevermore"] body,
+[data-ui-glass="wednesday-nevermore"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #090812 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(139, 92, 246, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(226, 232, 240, 0.16) 0%, transparent 48%);
+}
+[data-ui-glass="wednesday-nevermore"] .studio-matte-ui .studio-canvas-desk { background-color: #05040a !important; }
+[data-ui-glass="wednesday-nevermore"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #f1f5f9 0%, #c4b5fd 50%, #8b5cf6 100%) !important;
+  color: #110b22 !important;
+  border-color: rgba(237, 233, 254, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(139, 92, 246, 0.54), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="wednesday-nevermore"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #ede9fe 0%, #8b5cf6 58%, #4c1d95 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.76);
+}
+
+/* 73. Refugio Vault-Tec (Fallout) */
+[data-ui-glass="fallout-vaulttec"] {
+  --glass-bg: rgba(7, 22, 18, 0.91);
+  --glass-subtle-bg: rgba(5, 16, 14, 0.87);
+  --glass-chip-bg: rgba(14, 42, 36, 0.88);
+  --glass-active-bg: rgba(34, 197, 94, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='48' cy='48' r='18' fill='none' stroke='%2322c55e' stroke-opacity='0.28' stroke-width='2.2'/%3E%3Ccircle cx='48' cy='48' r='6' fill='%23facc15' fill-opacity='0.24'/%3E%3Cpath d='M100 116h40M108 106h24' stroke='%233b82f6' stroke-opacity='0.28' stroke-width='2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(34, 197, 94, 0.24) 0%, rgba(7, 20, 26, 0.48) 54%, rgba(59, 130, 246, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(34, 197, 94, 0.16) 0%, rgba(59, 130, 246, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(34, 197, 94, 0.7);
+  --glass-shadow: 0 0 26px rgba(34, 197, 94, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(34, 197, 94, 0.36);
+}
+[data-ui-glass="fallout-vaulttec"] body,
+[data-ui-glass="fallout-vaulttec"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #04120f !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(34, 197, 94, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(59, 130, 246, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="fallout-vaulttec"] .studio-matte-ui .studio-canvas-desk { background-color: #020a08 !important; }
+[data-ui-glass="fallout-vaulttec"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #dcfce7 0%, #4ade80 50%, #3b82f6 100%) !important;
+  color: #041510 !important;
+  border-color: rgba(220, 252, 231, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(34, 197, 94, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="fallout-vaulttec"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #dcfce7 0%, #22c55e 52%, #3b82f6 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.74);
+}
+
+/* 74. Neón Vice 86 (GTA Vice City) */
+[data-ui-glass="gta-vicecity"] {
+  --glass-bg: rgba(24, 10, 32, 0.91);
+  --glass-subtle-bg: rgba(18, 7, 24, 0.87);
+  --glass-chip-bg: rgba(48, 18, 62, 0.88);
+  --glass-active-bg: rgba(244, 114, 182, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='50' cy='52' r='20' fill='%23f472b6' fill-opacity='0.14' stroke='%23f472b6' stroke-opacity='0.28' stroke-width='1.8'/%3E%3Cline x1='30' y1='56' x2='70' y2='56' stroke='%2322d3ee' stroke-opacity='0.28' stroke-width='1.6'/%3E%3Cpath d='M118 134v-28m0 0l-14-10m14 10l14-10' fill='none' stroke='%2322d3ee' stroke-opacity='0.26' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(244, 114, 182, 0.25) 0%, rgba(22, 10, 30, 0.48) 54%, rgba(34, 211, 238, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(244, 114, 182, 0.16) 0%, rgba(34, 211, 238, 0.16) 100%);
+  --glass-blur: blur(18px) saturate(148%);
+  --glass-subtle-blur: blur(12px) saturate(132%);
+  --glass-border: rgba(244, 114, 182, 0.72);
+  --glass-shadow: 0 0 28px rgba(244, 114, 182, 0.32), inset 0 1px 0 rgba(165, 243, 252, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.36);
+}
+[data-ui-glass="gta-vicecity"] body,
+[data-ui-glass="gta-vicecity"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #120618 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(244, 114, 182, 0.25) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(34, 211, 238, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="gta-vicecity"] .studio-matte-ui .studio-canvas-desk { background-color: #0a030e !important; }
+[data-ui-glass="gta-vicecity"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fbcfe8 0%, #f472b6 50%, #22d3ee 100%) !important;
+  color: #190517 !important;
+  border-color: rgba(252, 231, 243, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(244, 114, 182, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="gta-vicecity"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fbcfe8 0%, #f472b6 52%, #22d3ee 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(244, 114, 182, 0.78);
+}
+
+/* 75. Forajido del Oeste (Red Dead Redemption 2) */
+[data-ui-glass="rdr2-outlaw"] {
+  --glass-bg: rgba(28, 10, 9, 0.91);
+  --glass-subtle-bg: rgba(20, 7, 6, 0.87);
+  --glass-chip-bg: rgba(56, 18, 14, 0.88);
+  --glass-active-bg: rgba(220, 38, 38, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Ccircle cx='48' cy='48' r='16' fill='none' stroke='%23dc2626' stroke-opacity='0.28' stroke-width='2'/%3E%3Cline x1='48' y1='26' x2='48' y2='70' stroke='%23f59e0b' stroke-opacity='0.26' stroke-width='1.6'/%3E%3Cline x1='26' y1='48' x2='70' y2='48' stroke='%23f59e0b' stroke-opacity='0.26' stroke-width='1.6'/%3E%3Cpolygon points='120,104 126,118 140,118 128,127 132,140 120,132 108,140 112,127 100,118 114,118' fill='%23f59e0b' fill-opacity='0.22'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(220, 38, 38, 0.25) 0%, rgba(24, 9, 7, 0.5) 56%, rgba(245, 158, 11, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(220, 38, 38, 0.16) 0%, rgba(245, 158, 11, 0.15) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(220, 38, 38, 0.72);
+  --glass-shadow: 0 0 28px rgba(220, 38, 38, 0.3), inset 0 1px 0 rgba(254, 240, 138, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(245, 158, 11, 0.34);
+}
+[data-ui-glass="rdr2-outlaw"] body,
+[data-ui-glass="rdr2-outlaw"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #130504 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(220, 38, 38, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(245, 158, 11, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="rdr2-outlaw"] .studio-matte-ui .studio-canvas-desk { background-color: #0b0302 !important; }
+[data-ui-glass="rdr2-outlaw"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fecaca 0%, #ef4444 50%, #f59e0b 100%) !important;
+  color: #1b0504 !important;
+  border-color: rgba(254, 226, 226, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(220, 38, 38, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="rdr2-outlaw"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fecaca 0%, #dc2626 52%, #f59e0b 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(220, 38, 38, 0.76);
+}
+
+/* 76. Inkwell Vintage 30s (Cuphead) */
+[data-ui-glass="cuphead-inkwell"] {
+  --glass-bg: rgba(24, 15, 14, 0.91);
+  --glass-subtle-bg: rgba(18, 11, 10, 0.87);
+  --glass-chip-bg: rgba(48, 26, 22, 0.88);
+  --glass-active-bg: rgba(239, 68, 68, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M36 44h28v16c0 8-6 14-14 14s-14-6-14-14z' fill='none' stroke='%23ef4444' stroke-opacity='0.28' stroke-width='2.2'/%3E%3Cpath d='M64 48c6 0 8 4 8 7s-2 7-8 7' fill='none' stroke='%23fbbf24' stroke-opacity='0.28' stroke-width='2'/%3E%3Ccircle cx='118' cy='116' r='12' fill='%23f472b6' fill-opacity='0.18' stroke='%23fbbf24' stroke-opacity='0.26' stroke-width='1.8'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(239, 68, 68, 0.24) 0%, rgba(22, 14, 12, 0.5) 56%, rgba(251, 191, 36, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(239, 68, 68, 0.16) 0%, rgba(251, 191, 36, 0.15) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(251, 191, 36, 0.7);
+  --glass-shadow: 0 0 26px rgba(239, 68, 68, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.48), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.34);
+}
+[data-ui-glass="cuphead-inkwell"] body,
+[data-ui-glass="cuphead-inkwell"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #110a09 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(239, 68, 68, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(251, 191, 36, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="cuphead-inkwell"] .studio-matte-ui .studio-canvas-desk { background-color: #090505 !important; }
+[data-ui-glass="cuphead-inkwell"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef08a 0%, #fbbf24 45%, #ef4444 100%) !important;
+  color: #190807 !important;
+  border-color: rgba(254, 243, 199, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(239, 68, 68, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="cuphead-inkwell"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #ef4444 52%, #fbbf24 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.76);
+}
+
+/* 77. Estrella Dream Land (Kirby) */
+[data-ui-glass="kirby-dreamland"] {
+  --glass-bg: rgba(26, 12, 30, 0.9);
+  --glass-subtle-bg: rgba(18, 8, 22, 0.86);
+  --glass-chip-bg: rgba(54, 22, 60, 0.87);
+  --glass-active-bg: rgba(244, 114, 182, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='50,24 57,40 74,40 60,50 65,67 50,57 35,67 40,50 26,40 43,40' fill='%23fde047' fill-opacity='0.22' stroke='%23fde047' stroke-opacity='0.3' stroke-width='1.5'/%3E%3Ccircle cx='118' cy='116' r='16' fill='%23f472b6' fill-opacity='0.18' stroke='%23f472b6' stroke-opacity='0.28' stroke-width='1.6'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(244, 114, 182, 0.25) 0%, rgba(24, 11, 28, 0.48) 54%, rgba(253, 224, 71, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(244, 114, 182, 0.16) 0%, rgba(253, 224, 71, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(146%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(244, 114, 182, 0.72);
+  --glass-shadow: 0 0 28px rgba(244, 114, 182, 0.32), inset 0 1px 0 rgba(254, 240, 138, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.9);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(244, 114, 182, 0.36);
+}
+[data-ui-glass="kirby-dreamland"] body,
+[data-ui-glass="kirby-dreamland"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #140818 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(244, 114, 182, 0.25) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(253, 224, 71, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="kirby-dreamland"] .studio-matte-ui .studio-canvas-desk { background-color: #0b040e !important; }
+[data-ui-glass="kirby-dreamland"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fbcfe8 0%, #f472b6 50%, #fde047 100%) !important;
+  color: #1c0718 !important;
+  border-color: rgba(252, 231, 243, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(244, 114, 182, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="kirby-dreamland"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fbcfe8 0%, #f472b6 52%, #fde047 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(244, 114, 182, 0.78);
+}
+
+/* 78. Sector Raccoon (Resident Evil) */
+[data-ui-glass="resident-umbrella"] {
+  --glass-bg: rgba(20, 9, 12, 0.91);
+  --glass-subtle-bg: rgba(14, 6, 8, 0.87);
+  --glass-chip-bg: rgba(42, 16, 20, 0.88);
+  --glass-active-bg: rgba(220, 38, 38, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpolygon points='48,26 62,32 68,46 62,60 48,66 34,60 28,46 34,32' fill='none' stroke='%23dc2626' stroke-opacity='0.3' stroke-width='2'/%3E%3Cline x1='48' y1='26' x2='48' y2='66' stroke='%23e2e8f0' stroke-opacity='0.22' stroke-width='1.4'/%3E%3Cline x1='28' y1='46' x2='68' y2='46' stroke='%23e2e8f0' stroke-opacity='0.22' stroke-width='1.4'/%3E%3Crect x='114' y='100' width='14' height='32' rx='5' fill='%2322c55e' fill-opacity='0.2' stroke='%2322c55e' stroke-opacity='0.28' stroke-width='1.6'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(220, 38, 38, 0.25) 0%, rgba(16, 7, 10, 0.5) 56%, rgba(34, 197, 94, 0.2) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(220, 38, 38, 0.16) 0%, rgba(34, 197, 94, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(220, 38, 38, 0.72);
+  --glass-shadow: 0 0 28px rgba(220, 38, 38, 0.3), inset 0 1px 0 rgba(187, 247, 208, 0.42), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(220, 38, 38, 0.34);
+}
+[data-ui-glass="resident-umbrella"] body,
+[data-ui-glass="resident-umbrella"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #0e0507 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(220, 38, 38, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(34, 197, 94, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="resident-umbrella"] .studio-matte-ui .studio-canvas-desk { background-color: #070203 !important; }
+[data-ui-glass="resident-umbrella"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fecaca 0%, #ef4444 52%, #22c55e 100%) !important;
+  color: #180406 !important;
+  border-color: rgba(254, 226, 226, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(220, 38, 38, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="resident-umbrella"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fecaca 0%, #dc2626 52%, #22c55e 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(220, 38, 38, 0.76);
+}
+
+/* 79. Luciérnagas 2033 (The Last of Us) */
+[data-ui-glass="lastofus-fireflies"] {
+  --glass-bg: rgba(14, 19, 9, 0.91);
+  --glass-subtle-bg: rgba(10, 14, 6, 0.87);
+  --glass-chip-bg: rgba(28, 38, 16, 0.88);
+  --glass-active-bg: rgba(132, 204, 22, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M48 30c-10 12-10 26 0 36 10-10 10-24 0-36z' fill='%2384cc16' fill-opacity='0.2' stroke='%2384cc16' stroke-opacity='0.28' stroke-width='1.6'/%3E%3Ccircle cx='120' cy='116' r='5' fill='%23facc15' fill-opacity='0.32'/%3E%3Ccircle cx='106' cy='102' r='3' fill='%23facc15' fill-opacity='0.28'/%3E%3Ccircle cx='132' cy='96' r='3.5' fill='%23bef264' fill-opacity='0.28'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(132, 204, 22, 0.24) 0%, rgba(13, 18, 8, 0.5) 56%, rgba(250, 204, 21, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(132, 204, 22, 0.16) 0%, rgba(250, 204, 21, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(142%);
+  --glass-subtle-blur: blur(12px) saturate(128%);
+  --glass-border: rgba(132, 204, 22, 0.7);
+  --glass-shadow: 0 0 26px rgba(132, 204, 22, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.44), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(132, 204, 22, 0.34);
+}
+[data-ui-glass="lastofus-fireflies"] body,
+[data-ui-glass="lastofus-fireflies"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #090d05 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(132, 204, 22, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(250, 204, 21, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="lastofus-fireflies"] .studio-matte-ui .studio-canvas-desk { background-color: #050803 !important; }
+[data-ui-glass="lastofus-fireflies"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #ecfccb 0%, #84cc16 50%, #facc15 100%) !important;
+  color: #0e1604 !important;
+  border-color: rgba(236, 252, 203, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(132, 204, 22, 0.54), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="lastofus-fireflies"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #ecfccb 0%, #84cc16 52%, #facc15 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(132, 204, 22, 0.76);
+}
+
+/* 80. Laberinto Arcade 80 (PAC-MAN) */
+[data-ui-glass="pacman-arcade"] {
+  --glass-bg: rgba(7, 13, 36, 0.91);
+  --glass-subtle-bg: rgba(5, 9, 26, 0.87);
+  --glass-chip-bg: rgba(14, 28, 72, 0.88);
+  --glass-active-bg: rgba(250, 204, 21, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M50 50l14-9a17 17 0 1 0 0 18z' fill='%23facc15' fill-opacity='0.26'/%3E%3Ccircle cx='78' cy='50' r='3.5' fill='%23fef08a' fill-opacity='0.34'/%3E%3Ccircle cx='96' cy='50' r='3.5' fill='%23fef08a' fill-opacity='0.34'/%3E%3Crect x='24' y='108' width='112' height='24' rx='5' fill='none' stroke='%233b82f6' stroke-opacity='0.28' stroke-width='2'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(59, 130, 246, 0.24) 0%, rgba(7, 12, 34, 0.48) 54%, rgba(250, 204, 21, 0.22) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(59, 130, 246, 0.16) 0%, rgba(250, 204, 21, 0.14) 100%);
+  --glass-blur: blur(18px) saturate(146%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(59, 130, 246, 0.72);
+  --glass-shadow: 0 0 28px rgba(59, 130, 246, 0.32), inset 0 1px 0 rgba(254, 240, 138, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(250, 204, 21, 0.36);
+}
+[data-ui-glass="pacman-arcade"] body,
+[data-ui-glass="pacman-arcade"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #04081b !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(59, 130, 246, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(250, 204, 21, 0.2) 0%, transparent 48%);
+}
+[data-ui-glass="pacman-arcade"] .studio-matte-ui .studio-canvas-desk { background-color: #020512 !important; }
+[data-ui-glass="pacman-arcade"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fef08a 0%, #facc15 50%, #3b82f6 100%) !important;
+  color: #0a1026 !important;
+  border-color: rgba(254, 249, 195, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(250, 204, 21, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="pacman-arcade"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 52%, #3b82f6 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.78);
+}
+
+/* 81. Traje Varia (Metroid) */
+[data-ui-glass="metroid-samus"] {
+  --glass-bg: rgba(24, 11, 8, 0.91);
+  --glass-subtle-bg: rgba(17, 8, 6, 0.87);
+  --glass-chip-bg: rgba(48, 22, 14, 0.88);
+  --glass-active-bg: rgba(249, 115, 22, 0.92);
+  --glass-overlay-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cpath d='M28 40h44l-8 16H36z' fill='%2322d3ee' fill-opacity='0.2' stroke='%23f97316' stroke-opacity='0.28' stroke-width='1.8'/%3E%3Ccircle cx='120' cy='116' r='16' fill='none' stroke='%2322d3ee' stroke-opacity='0.26' stroke-width='2'/%3E%3Ccircle cx='120' cy='116' r='6' fill='%23f97316' fill-opacity='0.26'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, rgba(249, 115, 22, 0.25) 0%, rgba(20, 9, 8, 0.5) 56%, rgba(34, 211, 238, 0.24) 100%);
+  --glass-subtle-image: linear-gradient(160deg, rgba(249, 115, 22, 0.16) 0%, rgba(34, 211, 238, 0.15) 100%);
+  --glass-blur: blur(18px) saturate(144%);
+  --glass-subtle-blur: blur(12px) saturate(130%);
+  --glass-border: rgba(249, 115, 22, 0.72);
+  --glass-shadow: 0 0 28px rgba(249, 115, 22, 0.3), inset 0 1px 0 rgba(165, 243, 252, 0.46), 0 16px 38px -10px rgba(0, 0, 0, 0.92);
+  --glass-subtle-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.36);
+}
+[data-ui-glass="metroid-samus"] body,
+[data-ui-glass="metroid-samus"] .studio-matte-ui > div.bg-neutral-950 {
+  background-color: #120704 !important;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(249, 115, 22, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(34, 211, 238, 0.22) 0%, transparent 48%);
+}
+[data-ui-glass="metroid-samus"] .studio-matte-ui .studio-canvas-desk { background-color: #090402 !important; }
+[data-ui-glass="metroid-samus"] .studio-matte-ui .bg-neutral-200 {
+  background-image: linear-gradient(135deg, #fed7aa 0%, #f97316 50%, #22d3ee 100%) !important;
+  color: #190703 !important;
+  border-color: rgba(254, 215, 170, 0.95) !important;
+  box-shadow: 0 8px 22px -6px rgba(249, 115, 22, 0.56), inset 0 1px 0 #ffffff;
+}
+[data-ui-glass="metroid-samus"] input[type="range"].studio-slider::-webkit-slider-thumb {
+  background: linear-gradient(180deg, #fed7aa 0%, #f97316 52%, #22d3ee 100%);
+  border-color: #ffffff;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.78);
+}
+
 .frosted-matte {
   background-color: var(--glass-bg) !important;
   background-image: var(--glass-overlay-image) !important;

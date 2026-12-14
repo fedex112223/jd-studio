@@ -47,6 +47,7 @@ import {
 import { useFirebaseAuthState } from '../utils/firebaseClient';
 import { useUnlockedThemes } from '../utils/themeTokens';
 import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
+import { UnlockedFontsShowcase } from './UnlockedFontsShowcase';
 import { CustomThemeImageControl } from './CustomThemeImageControl';
 import { BrushStrokePreview } from './BrushStrokePreview';
 import {
@@ -1790,7 +1791,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     Aspecto y Temas de la UI
                   </div>
                   <p className="text-[11px] text-neutral-400 mt-0.5">
-                    Cambia en tiempo real entre estilos de vidrio, Clásico Plano, Dorado, Silver, Diamante, Nocturno, Navidad Nevada, Año Nuevo 2027 y temas reclamables por token.
+                    Cambia en tiempo real entre estilos de vidrio, Clásico Plano, Dorado, Silver, Diamante, Nocturno, Navidad Nevada, Año Nuevo 2027, temas y fuentes reclamables por token.
                   </p>
                 </div>
 
@@ -1860,6 +1861,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     onImageApplied={() => setGlassMode('custom-image')}
                   />
                 )}
+
+                <UnlockedFontsShowcase />
 
                 {/* Blur slider */}
                 <div className="pt-3 border-t border-white/10 space-y-2">

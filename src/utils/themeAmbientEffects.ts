@@ -100,6 +100,37 @@ export const NEW_25_UNLOCKABLE_THEME_IDS = [
 
 export type New25ThemeId = (typeof NEW_25_UNLOCKABLE_THEME_IDS)[number];
 
+export const BATCH_3_25_THEME_IDS = [
+  'starwars-saber',
+  'matrix-code',
+  'backtothefuture-delorean',
+  'jurassic-park',
+  'ghostbusters-ectoplasm',
+  'johnwick-continental',
+  'lotr-onering',
+  'tron-grid',
+  'toy-story',
+  'interstellar-gargantua',
+  'breakingbad-crystal',
+  'squidgame-arena',
+  'mandalorian-beskar',
+  'theboys-vought',
+  'peakyblinders-garrison',
+  'wednesday-nevermore',
+  'fallout-vaulttec',
+  'gta-vicecity',
+  'rdr2-outlaw',
+  'cuphead-inkwell',
+  'kirby-dreamland',
+  'resident-umbrella',
+  'lastofus-fireflies',
+  'pacman-arcade',
+  'metroid-samus',
+] as const;
+
+export type Batch3ThemeId = (typeof BATCH_3_25_THEME_IDS)[number];
+export type OrnamentSupportedThemeId = New25ThemeId | Batch3ThemeId;
+
 export const AMBIENT_THEME_PRESETS: Partial<Record<UiGlassMode, AmbientEffectPreset>> = {
   gold: {
     colors: ['#fef08a', '#facc15', '#fbbf24', '#ffffff'],
@@ -740,6 +771,406 @@ export const AMBIENT_THEME_PRESETS: Partial<Record<UiGlassMode, AmbientEffectPre
       'linear-gradient(90deg, rgba(249,115,22,0.78) 0%, rgba(226,232,240,0.55) 50%, rgba(14,165,233,0.78) 100%)',
     burstKind: 'dual-portals',
     burstColors: ['#0ea5e9', '#f97316', '#bae6fd', '#fed7aa'],
+    burstIntervalFrames: 130,
+  },
+  'starwars-saber': {
+    colors: ['#38bdf8', '#ef4444', '#e2e8f0', '#60a5fa'],
+    shape: 'slash',
+    shapes: ['slash', 'streak', 'star', 'orb'],
+    direction: 'drift',
+    speed: 0.9,
+    count: 40,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(56,189,248,0.95) 0%, rgba(255,255,255,0.85) 50%, rgba(239,68,68,0.95) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(239,68,68,0.78) 0%, rgba(56,189,248,0.82) 100%)',
+    burstKind: 'getsuga-arc',
+    burstColors: ['#38bdf8', '#ef4444', '#ffffff'],
+    burstIntervalFrames: 125,
+  },
+  'matrix-code': {
+    colors: ['#22c55e', '#4ade80', '#bbf7d0', '#16a34a'],
+    shape: 'streak',
+    shapes: ['streak', 'square', 'glitchbar', 'cross'],
+    direction: 'rain',
+    speed: 0.96,
+    count: 46,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(22,163,74,0.9) 0%, rgba(74,222,128,0.98) 50%, rgba(22,163,74,0.9) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(34,197,94,0.72) 0%, rgba(187,247,208,0.75) 50%, rgba(34,197,94,0.72) 100%)',
+    burstKind: 'crt-glitch',
+    burstColors: ['#22c55e', '#bbf7d0', '#4ade80'],
+    burstIntervalFrames: 115,
+  },
+  'backtothefuture-delorean': {
+    colors: ['#38bdf8', '#f97316', '#facc15', '#bae6fd'],
+    shape: 'lightning',
+    shapes: ['lightning', 'streak', 'ember', 'orb'],
+    direction: 'drift',
+    speed: 1.05,
+    count: 40,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(56,189,248,0.95) 0%, rgba(250,204,21,0.95) 50%, rgba(249,115,22,0.95) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(249,115,22,0.8) 0%, rgba(56,189,248,0.82) 100%)',
+    burstKind: 'ofa-crack',
+    burstColors: ['#38bdf8', '#f97316', '#facc15'],
+    burstIntervalFrames: 120,
+  },
+  'jurassic-park': {
+    colors: ['#f59e0b', '#dc2626', '#4ade80', '#fde047'],
+    shape: 'leaf',
+    shapes: ['leaf', 'ember', 'orb', 'diamond'],
+    direction: 'drift',
+    speed: 0.44,
+    count: 34,
+    glow: 11,
+    rimGradient:
+      'linear-gradient(90deg, rgba(220,38,38,0.92) 0%, rgba(245,158,11,0.95) 50%, rgba(22,163,74,0.85) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(245,158,11,0.75) 0%, rgba(220,38,38,0.75) 100%)',
+    burstKind: 'firefly-bloom',
+    burstColors: ['#f59e0b', '#dc2626', '#fde047'],
+    burstIntervalFrames: 140,
+  },
+  'ghostbusters-ectoplasm': {
+    colors: ['#4ade80', '#fb923c', '#22c55e', '#fde047'],
+    shape: 'orb',
+    shapes: ['orb', 'bubble', 'lightning', 'ring'],
+    direction: 'up',
+    speed: 0.56,
+    count: 38,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(74,222,128,0.92) 0%, rgba(239,68,68,0.9) 50%, rgba(251,146,60,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(251,146,60,0.76) 0%, rgba(74,222,128,0.8) 100%)',
+    burstKind: 'portal-vortex',
+    burstColors: ['#4ade80', '#fb923c', '#ef4444'],
+    burstIntervalFrames: 135,
+  },
+  'johnwick-continental': {
+    colors: ['#eab308', '#c084fc', '#fde047', '#f472b6'],
+    shape: 'coin',
+    shapes: ['coin', 'diamond', 'streak', 'orb'],
+    direction: 'down',
+    speed: 0.52,
+    count: 36,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(234,179,8,0.92) 0%, rgba(192,132,252,0.92) 50%, rgba(234,179,8,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(192,132,252,0.76) 0%, rgba(234,179,8,0.78) 100%)',
+    burstKind: 'coin-pop',
+    burstColors: ['#eab308', '#c084fc', '#fef08a'],
+    burstIntervalFrames: 135,
+  },
+  'lotr-onering': {
+    colors: ['#f59e0b', '#fde047', '#10b981', '#fb923c'],
+    shape: 'ember',
+    shapes: ['ember', 'ring', 'runecircle', 'leaf'],
+    direction: 'up',
+    speed: 0.44,
+    count: 36,
+    glow: 13,
+    rimGradient:
+      'linear-gradient(90deg, rgba(16,185,129,0.86) 0%, rgba(245,158,11,0.96) 50%, rgba(253,224,71,0.9) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(245,158,11,0.78) 0%, rgba(16,185,129,0.72) 100%)',
+    burstKind: 'transmutation',
+    burstColors: ['#f59e0b', '#fde047', '#10b981'],
+    burstIntervalFrames: 145,
+  },
+  'tron-grid': {
+    colors: ['#22d3ee', '#f97316', '#bae6fd', '#38bdf8'],
+    shape: 'hex',
+    shapes: ['hex', 'ring', 'streak', 'diamond'],
+    direction: 'drift',
+    speed: 0.88,
+    count: 40,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(34,211,238,0.96) 0%, rgba(248,250,252,0.8) 50%, rgba(249,115,22,0.95) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(249,115,22,0.8) 0%, rgba(34,211,238,0.84) 100%)',
+    burstKind: 'shield-hex',
+    burstColors: ['#22d3ee', '#f97316', '#ffffff'],
+    burstIntervalFrames: 125,
+  },
+  'toy-story': {
+    colors: ['#38bdf8', '#a855f7', '#84cc16', '#facc15'],
+    shape: 'star',
+    shapes: ['star', 'orb', 'diamond', 'cross'],
+    direction: 'up',
+    speed: 0.48,
+    count: 36,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(56,189,248,0.92) 0%, rgba(250,204,21,0.92) 50%, rgba(168,85,247,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(132,204,22,0.75) 0%, rgba(56,189,248,0.78) 100%)',
+    burstKind: 'rainbow-arc',
+    burstColors: ['#38bdf8', '#a855f7', '#84cc16', '#facc15'],
+    burstIntervalFrames: 140,
+  },
+  'interstellar-gargantua': {
+    colors: ['#fbbf24', '#60a5fa', '#fef3c7', '#f59e0b'],
+    shape: 'orb',
+    shapes: ['orb', 'ring', 'star', 'streak'],
+    direction: 'drift',
+    speed: 0.34,
+    count: 38,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(96,165,250,0.86) 0%, rgba(251,191,36,0.96) 50%, rgba(96,165,250,0.86) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(251,191,36,0.78) 0%, rgba(96,165,250,0.74) 100%)',
+    burstKind: 'portal-vortex',
+    burstColors: ['#fbbf24', '#fef3c7', '#60a5fa'],
+    burstIntervalFrames: 150,
+  },
+  'breakingbad-crystal': {
+    colors: ['#38bdf8', '#facc15', '#7dd3fc', '#4ade80'],
+    shape: 'diamond',
+    shapes: ['diamond', 'hex', 'orb', 'square'],
+    direction: 'up',
+    speed: 0.46,
+    count: 36,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(56,189,248,0.95) 0%, rgba(250,204,21,0.92) 50%, rgba(34,197,94,0.88) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(250,204,21,0.76) 0%, rgba(56,189,248,0.8) 100%)',
+    burstKind: 'shield-hex',
+    burstColors: ['#38bdf8', '#facc15', '#bae6fd'],
+    burstIntervalFrames: 135,
+  },
+  'squidgame-arena': {
+    colors: ['#ec4899', '#14b8a6', '#f8fafc', '#f472b6'],
+    shape: 'ring',
+    shapes: ['ring', 'square', 'diamond', 'cross'],
+    direction: 'drift',
+    speed: 0.56,
+    count: 36,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(236,72,153,0.95) 0%, rgba(248,250,252,0.8) 50%, rgba(20,184,166,0.95) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(20,184,166,0.8) 0%, rgba(236,72,153,0.82) 100%)',
+    burstKind: 'at-field',
+    burstColors: ['#ec4899', '#14b8a6', '#ffffff'],
+    burstIntervalFrames: 135,
+  },
+  'mandalorian-beskar': {
+    colors: ['#cbd5e1', '#f59e0b', '#94a3b8', '#fde047'],
+    shape: 'diamond',
+    shapes: ['diamond', 'ember', 'streak', 'hex'],
+    direction: 'up',
+    speed: 0.48,
+    count: 32,
+    glow: 11,
+    rimGradient:
+      'linear-gradient(90deg, rgba(203,213,225,0.92) 0%, rgba(245,158,11,0.92) 50%, rgba(203,213,225,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(245,158,11,0.75) 0%, rgba(203,213,225,0.78) 100%)',
+    burstKind: 'shield-hex',
+    burstColors: ['#cbd5e1', '#f59e0b', '#ffffff'],
+    burstIntervalFrames: 145,
+  },
+  'theboys-vought': {
+    colors: ['#ef4444', '#38bdf8', '#facc15', '#ffffff'],
+    shape: 'lightning',
+    shapes: ['lightning', 'streak', 'star', 'orb'],
+    direction: 'up',
+    speed: 0.86,
+    count: 40,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(56,189,248,0.94) 0%, rgba(239,68,68,0.96) 50%, rgba(250,204,21,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(239,68,68,0.82) 0%, rgba(56,189,248,0.8) 100%)',
+    burstKind: 'ofa-crack',
+    burstColors: ['#ef4444', '#38bdf8', '#fde047'],
+    burstIntervalFrames: 120,
+  },
+  'peakyblinders-garrison': {
+    colors: ['#d97706', '#dc2626', '#fbbf24', '#f8fafc'],
+    shape: 'ember',
+    shapes: ['ember', 'diamond', 'orb', 'slash'],
+    direction: 'up',
+    speed: 0.42,
+    count: 32,
+    glow: 11,
+    rimGradient:
+      'linear-gradient(90deg, rgba(217,119,6,0.9) 0%, rgba(220,38,38,0.9) 50%, rgba(251,191,36,0.9) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(220,38,38,0.74) 0%, rgba(217,119,6,0.78) 100%)',
+    burstKind: 'argent-surge',
+    burstColors: ['#d97706', '#dc2626', '#fde68a'],
+    burstIntervalFrames: 150,
+  },
+  'wednesday-nevermore': {
+    colors: ['#8b5cf6', '#e2e8f0', '#c084fc', '#94a3b8'],
+    shape: 'feather',
+    shapes: ['feather', 'cross', 'diamond', 'orb'],
+    direction: 'down',
+    speed: 0.4,
+    count: 34,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(226,232,240,0.88) 0%, rgba(139,92,246,0.94) 50%, rgba(226,232,240,0.88) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(139,92,246,0.78) 0%, rgba(226,232,240,0.72) 100%)',
+    burstKind: 'quill-ring',
+    burstColors: ['#8b5cf6', '#e2e8f0', '#c084fc'],
+    burstIntervalFrames: 145,
+  },
+  'fallout-vaulttec': {
+    colors: ['#22c55e', '#facc15', '#3b82f6', '#86efac'],
+    shape: 'cross',
+    shapes: ['cross', 'square', 'orb', 'glitchbar'],
+    direction: 'up',
+    speed: 0.48,
+    count: 36,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(59,130,246,0.92) 0%, rgba(250,204,21,0.94) 50%, rgba(34,197,94,0.94) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(34,197,94,0.78) 0%, rgba(250,204,21,0.76) 100%)',
+    burstKind: 'crt-glitch',
+    burstColors: ['#22c55e', '#facc15', '#3b82f6'],
+    burstIntervalFrames: 135,
+  },
+  'gta-vicecity': {
+    colors: ['#f472b6', '#22d3ee', '#facc15', '#fb7185'],
+    shape: 'star',
+    shapes: ['star', 'glitchbar', 'diamond', 'orb'],
+    direction: 'drift',
+    speed: 0.62,
+    count: 38,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(244,114,182,0.96) 0%, rgba(250,204,21,0.92) 50%, rgba(34,211,238,0.96) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(34,211,238,0.82) 0%, rgba(244,114,182,0.82) 100%)',
+    burstKind: 'rainbow-arc',
+    burstColors: ['#f472b6', '#22d3ee', '#facc15'],
+    burstIntervalFrames: 130,
+  },
+  'rdr2-outlaw': {
+    colors: ['#dc2626', '#f59e0b', '#fbbf24', '#fb923c'],
+    shape: 'ember',
+    shapes: ['ember', 'star', 'slash', 'orb'],
+    direction: 'up',
+    speed: 0.56,
+    count: 36,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(220,38,38,0.94) 0%, rgba(245,158,11,0.95) 50%, rgba(220,38,38,0.94) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(245,158,11,0.78) 0%, rgba(220,38,38,0.8) 100%)',
+    burstKind: 'argent-surge',
+    burstColors: ['#dc2626', '#f59e0b', '#fef08a'],
+    burstIntervalFrames: 135,
+  },
+  'cuphead-inkwell': {
+    colors: ['#ef4444', '#fbbf24', '#f472b6', '#f8fafc'],
+    shape: 'note',
+    shapes: ['note', 'star', 'heart', 'orb'],
+    direction: 'up',
+    speed: 0.66,
+    count: 38,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(239,68,68,0.95) 0%, rgba(251,191,36,0.95) 50%, rgba(244,114,182,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(251,191,36,0.8) 0%, rgba(239,68,68,0.8) 100%)',
+    burstKind: 'jazz-pulse',
+    burstColors: ['#ef4444', '#fbbf24', '#f472b6'],
+    burstIntervalFrames: 125,
+  },
+  'kirby-dreamland': {
+    colors: ['#f472b6', '#fde047', '#38bdf8', '#f9a8d4'],
+    shape: 'star',
+    shapes: ['star', 'heart', 'bubble', 'orb'],
+    direction: 'up',
+    speed: 0.58,
+    count: 42,
+    glow: 13,
+    rimGradient:
+      'linear-gradient(90deg, rgba(244,114,182,0.95) 0%, rgba(253,224,71,0.96) 50%, rgba(56,189,248,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(253,224,71,0.8) 0%, rgba(244,114,182,0.82) 100%)',
+    burstKind: 'save-star',
+    burstColors: ['#fde047', '#f472b6', '#ffffff'],
+    burstIntervalFrames: 125,
+  },
+  'resident-umbrella': {
+    colors: ['#dc2626', '#22c55e', '#f8fafc', '#ef4444'],
+    shape: 'hex',
+    shapes: ['hex', 'cross', 'glitchbar', 'orb'],
+    direction: 'drift',
+    speed: 0.52,
+    count: 36,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(220,38,38,0.96) 0%, rgba(248,250,252,0.85) 50%, rgba(34,197,94,0.9) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(34,197,94,0.74) 0%, rgba(220,38,38,0.82) 100%)',
+    burstKind: 'at-field',
+    burstColors: ['#dc2626', '#22c55e', '#ffffff'],
+    burstIntervalFrames: 135,
+  },
+  'lastofus-fireflies': {
+    colors: ['#84cc16', '#facc15', '#bef264', '#4ade80'],
+    shape: 'orb',
+    shapes: ['orb', 'leaf', 'cross', 'orb'],
+    direction: 'drift',
+    speed: 0.32,
+    count: 42,
+    glow: 14,
+    rimGradient:
+      'linear-gradient(90deg, rgba(132,204,22,0.9) 0%, rgba(250,204,21,0.94) 50%, rgba(74,222,128,0.88) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(250,204,21,0.76) 0%, rgba(132,204,22,0.76) 100%)',
+    burstKind: 'firefly-bloom',
+    burstColors: ['#facc15', '#bef264', '#84cc16'],
+    burstIntervalFrames: 140,
+  },
+  'pacman-arcade': {
+    colors: ['#facc15', '#3b82f6', '#f472b6', '#22d3ee'],
+    shape: 'coin',
+    shapes: ['coin', 'square', 'orb', 'star'],
+    direction: 'drift',
+    speed: 0.72,
+    count: 38,
+    glow: 13,
+    rimGradient:
+      'linear-gradient(90deg, rgba(59,130,246,0.96) 0%, rgba(250,204,21,0.96) 50%, rgba(244,114,182,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(250,204,21,0.82) 0%, rgba(59,130,246,0.84) 100%)',
+    burstKind: 'coin-pop',
+    burstColors: ['#facc15', '#3b82f6', '#f472b6'],
+    burstIntervalFrames: 120,
+  },
+  'metroid-samus': {
+    colors: ['#f97316', '#22d3ee', '#ef4444', '#facc15'],
+    shape: 'hex',
+    shapes: ['hex', 'orb', 'streak', 'diamond'],
+    direction: 'up',
+    speed: 0.68,
+    count: 38,
+    glow: 13,
+    rimGradient:
+      'linear-gradient(90deg, rgba(249,115,22,0.95) 0%, rgba(250,204,21,0.92) 50%, rgba(34,211,238,0.95) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(34,211,238,0.8) 0%, rgba(249,115,22,0.82) 100%)',
+    burstKind: 'shield-hex',
+    burstColors: ['#22d3ee', '#f97316', '#fde047'],
     burstIntervalFrames: 130,
   },
 };

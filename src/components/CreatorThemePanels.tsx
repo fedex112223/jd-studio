@@ -7,6 +7,7 @@ import {
   Crown,
   Dices,
   Eye,
+  Film,
   Gamepad2,
   KeyRound,
   Plus,
@@ -19,6 +20,7 @@ import {
   Tag,
   Trash2,
   Tv,
+  Type,
   X,
 } from 'lucide-react';
 import {
@@ -37,13 +39,24 @@ import {
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
 import {
+  CREATOR_UNLOCKABLE_FONTS,
+  ensureStudioFontLoaded,
+  getStudioFontCssFamily,
+  getUnlockableFontMeta,
+  UNLOCKABLE_FONT_CATEGORIES,
+  UnlockableFontCategory,
+  UnlockableFontId,
+} from '../utils/unlockableFonts';
+import {
   createCreatorThemeToken,
   deleteCreatorThemeToken,
+  formatTokenRewardSummary,
   isCreatorUser,
   isPermissionDeniedError,
   normalizeTokenCode,
   subscribeCreatorThemeTokens,
   ThemeTokenRecord,
+  TokenRewardKind,
   updateCreatorThemeToken,
 } from '../utils/themeTokens';
 import { CustomThemeImageControl } from './CustomThemeImageControl';
@@ -78,7 +91,14 @@ interface TokenRowEditorProps {
   busy: boolean;
   onSave: (
     token: ThemeTokenRecord,
-    patch: { code: string; themeId: UnlockableThemeId; active: boolean; label: string }
+    patch: {
+      code: string;
+      rewardKind: TokenRewardKind;
+      themeId?: UnlockableThemeId;
+      fontId?: UnlockableFontId;
+      active: boolean;
+      label: string;
+    }
   ) => Promise<void>;
   onToggleActive: (token: ThemeTokenRecord) => Promise<void>;
   onDelete: (token: ThemeTokenRecord) => Promise<void>;
@@ -92,23 +112,37 @@ const TokenRowEditor: React.FC<TokenRowEditorProps> = ({
   onDelete,
 }) => {
   const [codeDraft, setCodeDraft] = useState(token.code);
-  const [themeDraft, setThemeDraft] = useState<UnlockableThemeId>(token.themeId);
+  const [rewardKindDraft, setRewardKindDraft] = useState<TokenRewardKind>(token.rewardKind);
+  const [themeDraft, setThemeDraft] = useState<UnlockableThemeId>(token.themeId || 'zelda-hyrule');
+  const [fontDraft, setFontDraft] = useState<UnlockableFontId>(token.fontId || 'bangers');
   const [labelDraft, setLabelDraft] = useState(token.label);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     setCodeDraft(token.code);
-    setThemeDraft(token.themeId);
+    setRewardKindDraft(token.rewardKind);
+    setThemeDraft(token.themeId || 'zelda-hyrule');
+    setFontDraft(token.fontId || 'bangers');
     setLabelDraft(token.label);
-  }, [token.id, token.code, token.themeId, token.label]);
+  }, [token.id, token.code, token.rewardKind, token.themeId, token.fontId, token.label]);
+
+  useEffect(() => {
+    if (rewardKindDraft === 'font') {
+      void ensureStudioFontLoaded(fontDraft);
+    }
+  }, [rewardKindDraft, fontDraft]);
 
   const normalizedDraft = normalizeTokenCode(codeDraft);
+  const targetChanged =
+    rewardKindDraft !== token.rewardKind ||
+    (rewardKindDraft === 'theme' ? themeDraft !== token.themeId : fontDraft !== token.fontId);
   const dirty =
     normalizedDraft !== token.code ||
-    themeDraft !== token.themeId ||
+    targetChanged ||
     labelDraft.trim() !== token.label.trim();
 
   const themeMeta = getCreatorThemeMeta(themeDraft);
+  const fontMeta = getUnlockableFontMeta(fontDraft);
 
   const handleCopy = async () => {
     try {
@@ -130,16 +164,27 @@ const TokenRowEditor: React.FC<TokenRowEditorProps> = ({
           : 'bg-neutral-950/60 border-rose-500/30 opacity-85'
       }`}
     >
-      <div className="flex items-center justify-between gap-1.5">
-        <span
-          className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide border ${
-            token.active
-              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-              : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-          }`}
-        >
-          {token.active ? 'Activo' : 'De baja'}
-        </span>
+      <div className="flex items-center justify-between gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1">
+          <span
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide border ${
+              token.active
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+            }`}
+          >
+            {token.active ? 'Activo' : 'De baja'}
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase border ${
+              rewardKindDraft === 'font'
+                ? 'bg-violet-500/15 border-violet-400/40 text-violet-200'
+                : 'bg-sky-500/15 border-sky-400/40 text-sky-200'
+            }`}
+          >
+            {rewardKindDraft === 'font' ? 'Fuente' : 'Tema'}
+          </span>
+        </div>
 
         <div className="flex items-center gap-1">
           <button
@@ -197,7 +242,9 @@ const TokenRowEditor: React.FC<TokenRowEditorProps> = ({
               onClick={() =>
                 void onSave(token, {
                   code: normalizedDraft,
-                  themeId: themeDraft,
+                  rewardKind: rewardKindDraft,
+                  themeId: rewardKindDraft === 'theme' ? themeDraft : undefined,
+                  fontId: rewardKindDraft === 'font' ? fontDraft : undefined,
                   active: token.active,
                   label: labelDraft,
                 })
@@ -211,26 +258,82 @@ const TokenRowEditor: React.FC<TokenRowEditorProps> = ({
           )}
         </div>
 
-        {/* Assigned Theme Selector */}
-        <div className="flex items-center gap-1.5">
-          {themeMeta && (
-            <span
-              className="w-4 h-4 rounded border shrink-0"
-              style={getGlassModePreviewStyle(themeMeta.id, DEFAULT_UI_GLASS_COLOR, DEFAULT_UI_GLASS_BLUR)}
-            />
-          )}
-          <select
-            value={themeDraft}
-            onChange={(e) => setThemeDraft(e.target.value as UnlockableThemeId)}
-            className="flex-1 min-w-0 bg-neutral-900 border border-neutral-800 focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-neutral-100 outline-none"
+        {/* Reward Kind Toggle + Assigned Reward Selector */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setRewardKindDraft('theme')}
+            className={`flex-1 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+              rewardKindDraft === 'theme'
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+            }`}
           >
-            {CREATOR_TOP_THEMES.map((theme) => (
-              <option key={theme.id} value={theme.id}>
-                {theme.label} · {theme.franchise}
-              </option>
-            ))}
-          </select>
+            Tema ({CREATOR_TOP_THEMES.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setRewardKindDraft('font')}
+            className={`flex-1 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+              rewardKindDraft === 'font'
+                ? 'bg-violet-500/20 border-violet-400/50 text-violet-200'
+                : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            Fuente ({CREATOR_UNLOCKABLE_FONTS.length})
+          </button>
         </div>
+
+        {rewardKindDraft === 'theme' ? (
+          <div className="flex items-center gap-1.5">
+            {themeMeta && (
+              <span
+                className="w-4 h-4 rounded border shrink-0"
+                style={getGlassModePreviewStyle(themeMeta.id, DEFAULT_UI_GLASS_COLOR, DEFAULT_UI_GLASS_BLUR)}
+              />
+            )}
+            <select
+              value={themeDraft}
+              onChange={(e) => setThemeDraft(e.target.value as UnlockableThemeId)}
+              className="flex-1 min-w-0 bg-neutral-900 border border-neutral-800 focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-neutral-100 outline-none"
+            >
+              {CREATOR_TOP_THEMES.map((theme) => (
+                <option key={theme.id} value={theme.id}>
+                  {theme.label} · {theme.franchise}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <div className="space-y-1">
+            <select
+              value={fontDraft}
+              onChange={(e) => setFontDraft(e.target.value as UnlockableFontId)}
+              className="w-full bg-neutral-900 border border-neutral-800 focus:border-violet-400 rounded-lg px-2 py-1.5 text-[11px] text-neutral-100 outline-none"
+            >
+              {UNLOCKABLE_FONT_CATEGORIES.map((cat) => (
+                <optgroup key={cat} label={cat}>
+                  {CREATOR_UNLOCKABLE_FONTS.filter((f) => f.category === cat).map((font) => (
+                    <option key={font.id} value={font.id}>
+                      {font.label} ({font.category})
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            {fontMeta && (
+              <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-black/40 border border-white/10">
+                <span className="text-[10px] text-neutral-400 truncate">{fontMeta.category}</span>
+                <span
+                  className="text-xs text-white truncate"
+                  style={{ fontFamily: getStudioFontCssFamily(fontMeta.id) }}
+                >
+                  {fontMeta.sampleText}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         <input
           type="text"
@@ -265,14 +368,21 @@ export const CreatorThemePanels: React.FC = () => {
 
   // New Token Form State (Panel 1)
   const [newCode, setNewCode] = useState('HYRULE2026');
+  const [newRewardKind, setNewRewardKind] = useState<TokenRewardKind>('theme');
   const [newThemeId, setNewThemeId] = useState<UnlockableThemeId>('zelda-hyrule');
+  const [newFontId, setNewFontId] = useState<UnlockableFontId>('bangers');
   const [newActive, setNewActive] = useState(true);
   const [newLabel, setNewLabel] = useState('');
 
-  // Target token selector when assigning from Panel 2
+  // Target token selector & Panel 2 Catalog mode (Themes vs Fonts)
   const [assignTargetTokenId, setAssignTargetTokenId] = useState<string>('__new__');
-  const [themeFilter, setThemeFilter] = useState<'all' | 'new' | 'series' | 'games' | 'custom'>('all');
+  const [catalogMode, setCatalogMode] = useState<'themes' | 'fonts'>('themes');
+  const [themeFilter, setThemeFilter] = useState<'all' | 'new' | 'movies' | 'series' | 'games' | 'custom'>('all');
   const [themeSearch, setThemeSearch] = useState<string>('');
+  const [fontCategoryFilter, setFontCategoryFilter] = useState<'all' | UnlockableFontCategory>('all');
+  const [fontSearch, setFontSearch] = useState<string>('');
+  const [fontSampleDraft, setFontSampleDraft] = useState<string>('');
+  const [previewFontId, setPreviewFontId] = useState<UnlockableFontId | null>(null);
 
   // Auto-open left-side creator panels whenever jonascapo283@gmail.com connects
   useEffect(() => {
@@ -323,12 +433,19 @@ export const CreatorThemePanels: React.FC = () => {
     return unsub;
   }, [authReady, isCreator, user]);
 
+  useEffect(() => {
+    if (newRewardKind === 'font') {
+      void ensureStudioFontLoaded(newFontId);
+    }
+  }, [newRewardKind, newFontId]);
+
   const activeCount = useMemo(() => tokens.filter((t) => t.active).length, [tokens]);
 
   const filteredCatalog = useMemo(() => {
     const q = themeSearch.trim().toLowerCase();
     return CREATOR_TOP_THEMES.filter((t) => {
       if (themeFilter === 'new' && !t.isNew) return false;
+      if (themeFilter === 'movies' && !t.category.includes('Película')) return false;
       if (themeFilter === 'series' && !t.category.includes('Serie')) return false;
       if (themeFilter === 'games' && !t.category.includes('Videojuego')) return false;
       if (themeFilter === 'custom' && t.id !== 'custom-image') return false;
@@ -342,12 +459,45 @@ export const CreatorThemePanels: React.FC = () => {
     });
   }, [themeFilter, themeSearch]);
 
+  const filteredFontCatalog = useMemo(() => {
+    const q = fontSearch.trim().toLowerCase();
+    return CREATOR_UNLOCKABLE_FONTS.filter((f) => {
+      if (fontCategoryFilter !== 'all' && f.category !== fontCategoryFilter) return false;
+      if (!q) return true;
+      return (
+        f.label.toLowerCase().includes(q) ||
+        f.category.toLowerCase().includes(q) ||
+        f.suggestedCode.toLowerCase().includes(q) ||
+        f.description.toLowerCase().includes(q)
+      );
+    });
+  }, [fontCategoryFilter, fontSearch]);
+
+  useEffect(() => {
+    if (catalogMode !== 'fonts') return;
+    filteredFontCatalog.slice(0, 24).forEach((font) => {
+      void ensureStudioFontLoaded(font.id, 20);
+    });
+  }, [catalogMode, filteredFontCatalog]);
+
   const tokenCountByTheme = useMemo(() => {
     const map: Record<string, { total: number; active: number }> = {};
     for (const t of tokens) {
+      if (t.rewardKind !== 'theme' || !t.themeId) continue;
       if (!map[t.themeId]) map[t.themeId] = { total: 0, active: 0 };
       map[t.themeId].total += 1;
       if (t.active) map[t.themeId].active += 1;
+    }
+    return map;
+  }, [tokens]);
+
+  const tokenCountByFont = useMemo(() => {
+    const map: Record<string, { total: number; active: number }> = {};
+    for (const t of tokens) {
+      if (t.rewardKind !== 'font' || !t.fontId) continue;
+      if (!map[t.fontId]) map[t.fontId] = { total: 0, active: 0 };
+      map[t.fontId].total += 1;
+      if (t.active) map[t.fontId].active += 1;
     }
     return map;
   }, [tokens]);
@@ -370,6 +520,13 @@ export const CreatorThemePanels: React.FC = () => {
     return `${prefix}_${suffix}`;
   };
 
+  const generateRandomCodeForFont = (fontId: UnlockableFontId) => {
+    const meta = getUnlockableFontMeta(fontId);
+    const prefix = meta ? meta.suggestedCode.slice(0, 12) : 'FONT_JD';
+    const suffix = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+    return `${prefix}_${suffix}`;
+  };
+
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
@@ -377,16 +534,25 @@ export const CreatorThemePanels: React.FC = () => {
     try {
       await createCreatorThemeToken(user, {
         code: newCode,
-        themeId: newThemeId,
+        rewardKind: newRewardKind,
+        themeId: newRewardKind === 'theme' ? newThemeId : undefined,
+        fontId: newRewardKind === 'font' ? newFontId : undefined,
         active: newActive,
         label: newLabel,
       });
-      const themeMeta = getCreatorThemeMeta(newThemeId);
+      const rewardText =
+        newRewardKind === 'font'
+          ? `la fuente ${getUnlockableFontMeta(newFontId)?.label || newFontId}`
+          : `el tema ${getCreatorThemeMeta(newThemeId)?.label || newThemeId}`;
       showToast(
         'ok',
-        `Token "${normalizeTokenCode(newCode)}" añadido con el tema ${themeMeta?.label || newThemeId}.`
+        `Token "${normalizeTokenCode(newCode)}" añadido con ${rewardText}.`
       );
-      setNewCode(generateRandomCodeForTheme(newThemeId));
+      setNewCode(
+        newRewardKind === 'font'
+          ? generateRandomCodeForFont(newFontId)
+          : generateRandomCodeForTheme(newThemeId)
+      );
       setNewLabel('');
     } catch (err: unknown) {
       const formatted = formatCreatorTokenError(err, 'No se pudo añadir el token.');
@@ -399,12 +565,19 @@ export const CreatorThemePanels: React.FC = () => {
 
   const handleSaveToken = async (
     token: ThemeTokenRecord,
-    patch: { code: string; themeId: UnlockableThemeId; active: boolean; label: string }
+    patch: {
+      code: string;
+      rewardKind: TokenRewardKind;
+      themeId?: UnlockableThemeId;
+      fontId?: UnlockableFontId;
+      active: boolean;
+      label: string;
+    }
   ) => {
     setBusyTokenId(token.id);
     try {
       await updateCreatorThemeToken(user, token, patch);
-      showToast('ok', `Token "${patch.code}" actualizado.`);
+      showToast('ok', `Token "${patch.code}" actualizado (${formatTokenRewardSummary(patch)}).`);
     } catch (err: unknown) {
       const formatted = formatCreatorTokenError(err, 'No se pudo actualizar el token.');
       if (formatted.permissionDenied) setRulesWarning(formatted.text);
@@ -460,6 +633,11 @@ export const CreatorThemePanels: React.FC = () => {
     setGlassMode(prev);
   };
 
+  const handlePreviewFont = (fontId: UnlockableFontId) => {
+    void ensureStudioFontLoaded(fontId, 28);
+    setPreviewFontId((prev) => (prev === fontId ? null : fontId));
+  };
+
   const handleAddThemeToToken = async (themeId: UnlockableThemeId) => {
     const themeMeta = getCreatorThemeMeta(themeId);
     if (assignTargetTokenId !== '__new__') {
@@ -467,7 +645,7 @@ export const CreatorThemePanels: React.FC = () => {
       if (targetToken) {
         setBusyTokenId(targetToken.id);
         try {
-          await updateCreatorThemeToken(user, targetToken, { themeId });
+          await updateCreatorThemeToken(user, targetToken, { rewardKind: 'theme', themeId });
           showToast(
             'ok',
             `Tema "${themeMeta?.label || themeId}" asignado al token "${targetToken.code}".`
@@ -483,7 +661,7 @@ export const CreatorThemePanels: React.FC = () => {
       }
     }
 
-    // Populate Panel 1 new token form & focus it so creator can customize the code or create immediately
+    setNewRewardKind('theme');
     setNewThemeId(themeId);
     if (themeMeta) {
       const alreadyHasSuggested = tokens.some((t) => t.code === themeMeta.suggestedCode);
@@ -497,6 +675,43 @@ export const CreatorThemePanels: React.FC = () => {
     );
   };
 
+  const handleAddFontToToken = async (fontId: UnlockableFontId) => {
+    const fontMeta = getUnlockableFontMeta(fontId);
+    if (assignTargetTokenId !== '__new__') {
+      const targetToken = tokens.find((t) => t.id === assignTargetTokenId);
+      if (targetToken) {
+        setBusyTokenId(targetToken.id);
+        try {
+          await updateCreatorThemeToken(user, targetToken, { rewardKind: 'font', fontId });
+          showToast(
+            'ok',
+            `Fuente "${fontMeta?.label || fontId}" asignada al token "${targetToken.code}".`
+          );
+        } catch (err: unknown) {
+          const formatted = formatCreatorTokenError(err, 'No se pudo asignar la fuente al token.');
+          if (formatted.permissionDenied) setRulesWarning(formatted.text);
+          showToast('error', formatted.text);
+        } finally {
+          setBusyTokenId(null);
+        }
+        return;
+      }
+    }
+
+    setNewRewardKind('font');
+    setNewFontId(fontId);
+    if (fontMeta) {
+      const alreadyHasSuggested = tokens.some((t) => t.code === fontMeta.suggestedCode);
+      setNewCode(alreadyHasSuggested ? generateRandomCodeForFont(fontId) : fontMeta.suggestedCode);
+    }
+    codeInputRef.current?.focus();
+    codeInputRef.current?.select();
+    showToast(
+      'ok',
+      `Fuente "${fontMeta?.label || fontId}" cargada en Nuevo Token. Ajusta el código y pulsa "Añadir Token".`
+    );
+  };
+
   if (!dockOpen) {
     return (
       <>
@@ -505,7 +720,7 @@ export const CreatorThemePanels: React.FC = () => {
             type="button"
             onClick={() => setDockOpen(true)}
             className="px-3 py-2.5 rounded-2xl frosted-matte border border-amber-400/55 text-amber-200 hover:text-white text-xs font-bold shadow-2xl flex items-center gap-2 studio-interactive"
-            title={`Abrir paneles de creador (Tokens y ${CREATOR_TOP_THEMES.length} Temas Top)`}
+            title={`Abrir paneles de creador (Tokens, ${CREATOR_TOP_THEMES.length} Temas y ${CREATOR_UNLOCKABLE_FONTS.length} Fuentes)`}
           >
             <Crown className="w-4 h-4 text-amber-300" />
             <span className="hidden sm:inline">Panel Creador</span>
@@ -618,7 +833,7 @@ export const CreatorThemePanels: React.FC = () => {
                   Panel 1 · Tokens Editables
                 </h2>
                 <p className="text-[10px] text-neutral-300/80 truncate">
-                  Sistema de reclamo de temas JD studio
+                  Reclamo de temas ({CREATOR_TOP_THEMES.length}) y fuentes ({CREATOR_UNLOCKABLE_FONTS.length})
                 </p>
               </div>
             </div>
@@ -651,6 +866,38 @@ export const CreatorThemePanels: React.FC = () => {
                 </button>
               </div>
 
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewRewardKind('theme');
+                    setNewCode(generateRandomCodeForTheme(newThemeId));
+                  }}
+                  className={`flex-1 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                    newRewardKind === 'theme'
+                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                      : 'bg-neutral-950 border-white/10 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  Tema ({CREATOR_TOP_THEMES.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNewRewardKind('font');
+                    const meta = getUnlockableFontMeta(newFontId);
+                    setNewCode(meta ? meta.suggestedCode : generateRandomCodeForFont(newFontId));
+                  }}
+                  className={`flex-1 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                    newRewardKind === 'font'
+                      ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                      : 'bg-neutral-950 border-white/10 text-neutral-400 hover:text-white'
+                  }`}
+                >
+                  Fuente ({CREATOR_UNLOCKABLE_FONTS.length})
+                </button>
+              </div>
+
               <div className="flex items-center gap-1.5">
                 <input
                   ref={codeInputRef}
@@ -663,7 +910,13 @@ export const CreatorThemePanels: React.FC = () => {
                 />
                 <button
                   type="button"
-                  onClick={() => setNewCode(generateRandomCodeForTheme(newThemeId))}
+                  onClick={() =>
+                    setNewCode(
+                      newRewardKind === 'font'
+                        ? generateRandomCodeForFont(newFontId)
+                        : generateRandomCodeForTheme(newThemeId)
+                    )
+                  }
                   className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 shrink-0"
                   title="Generar código sugerido"
                 >
@@ -671,17 +924,52 @@ export const CreatorThemePanels: React.FC = () => {
                 </button>
               </div>
 
-              <select
-                value={newThemeId}
-                onChange={(e) => setNewThemeId(e.target.value as UnlockableThemeId)}
-                className="w-full bg-neutral-950 border border-neutral-700 focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"
-              >
-                {CREATOR_TOP_THEMES.map((theme) => (
-                  <option key={theme.id} value={theme.id}>
-                    {theme.label} ({theme.franchise})
-                  </option>
-                ))}
-              </select>
+              {newRewardKind === 'theme' ? (
+                <select
+                  value={newThemeId}
+                  onChange={(e) => setNewThemeId(e.target.value as UnlockableThemeId)}
+                  className="w-full bg-neutral-950 border border-neutral-700 focus:border-amber-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"
+                >
+                  {CREATOR_TOP_THEMES.map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.label} ({theme.franchise})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="space-y-1">
+                  <select
+                    value={newFontId}
+                    onChange={(e) => setNewFontId(e.target.value as UnlockableFontId)}
+                    className="w-full bg-neutral-950 border border-neutral-700 focus:border-violet-400 rounded-lg px-2 py-1.5 text-[11px] text-white outline-none"
+                  >
+                    {UNLOCKABLE_FONT_CATEGORIES.map((cat) => (
+                      <optgroup key={cat} label={cat}>
+                        {CREATOR_UNLOCKABLE_FONTS.filter((f) => f.category === cat).map((font) => (
+                          <option key={font.id} value={font.id}>
+                            {font.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  {(() => {
+                    const meta = getUnlockableFontMeta(newFontId);
+                    if (!meta) return null;
+                    return (
+                      <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-neutral-950/90 border border-white/10">
+                        <span className="text-[10px] text-violet-300 truncate">{meta.category}</span>
+                        <span
+                          className="text-xs text-white truncate"
+                          style={{ fontFamily: getStudioFontCssFamily(meta.id) }}
+                        >
+                          {meta.sampleText}
+                        </span>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
 
               <div className="flex items-center gap-1.5">
                 <input
@@ -710,7 +998,7 @@ export const CreatorThemePanels: React.FC = () => {
               </div>
             ) : tokens.length === 0 ? (
               <div className="rounded-xl border border-dashed border-white/15 p-3 text-center text-[11px] text-neutral-400">
-                Aún no hay tokens creados. Añade uno arriba o elige uno de los {CREATOR_TOP_THEMES.length} temas de abajo para crear su token.
+                Aún no hay tokens creados. Añade uno arriba o elige uno de los {CREATOR_TOP_THEMES.length} temas o {CREATOR_UNLOCKABLE_FONTS.length} fuentes abajo.
               </div>
             ) : (
               <div className="space-y-2">
@@ -729,79 +1017,196 @@ export const CreatorThemePanels: React.FC = () => {
           </div>
         </section>
 
-        {/* PANEL 2: All Unlockable Themes & Custom Background */}
+        {/* PANEL 2: All Unlockable Themes (71) & Text Fonts (80) */}
         <section className="frosted-matte border border-white/15 rounded-2xl flex flex-col min-h-0 flex-1 shadow-2xl overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-4 h-4 text-sky-300 shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-xs font-bold text-white truncate">
-                  Panel 2 · Temas Top y Fondo ({CREATOR_TOP_THEMES.length})
-                </h2>
-                <p className="text-[10px] text-neutral-300/80 truncate">
-                  Sorpresas ocultas hasta reclamar token · Pruébalos en vivo
-                </p>
+          <div className="px-3.5 py-2 border-b border-white/10 space-y-2 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {catalogMode === 'fonts' ? (
+                  <Type className="w-4 h-4 text-violet-300 shrink-0" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-sky-300 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <h2 className="text-xs font-bold text-white truncate">
+                    {catalogMode === 'fonts'
+                      ? `Panel 2 · Fuentes Texto (${CREATOR_UNLOCKABLE_FONTS.length})`
+                      : `Panel 2 · Temas Top (${CREATOR_TOP_THEMES.length})`}
+                  </h2>
+                  <p className="text-[10px] text-neutral-300/80 truncate">
+                    {catalogMode === 'fonts'
+                      ? 'Tipografías canjeables por token · Vista en vivo'
+                      : 'Sorpresas ocultas hasta reclamar token · Pruébalos en vivo'}
+                  </p>
+                </div>
               </div>
-            </div>
-            {CREATOR_TOP_THEMES.some((t) => t.id === glassMode) && (
-              <button
-                type="button"
-                onClick={handleRestorePreviousTheme}
-                className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-neutral-200 flex items-center gap-1 shrink-0"
-                title="Salir de la prueba y restaurar tema anterior"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Restaurar</span>
-              </button>
-            )}
-          </div>
-
-          {/* Filter pills & quick search for All / New / Series & Anime / Games / Custom Image */}
-          <div className="px-3 pt-2 space-y-1.5 shrink-0">
-            <div className="flex items-center gap-1 flex-wrap">
-              {[
-                { id: 'all' as const, label: `Todos (${CREATOR_TOP_THEMES.length})` },
-                { id: 'new' as const, label: `Nuevos (${CREATOR_TOP_THEMES.filter((t) => t.isNew).length})` },
-                { id: 'series' as const, label: 'Series/Anime' },
-                { id: 'games' as const, label: 'Juegos' },
-                { id: 'custom' as const, label: 'Fondo' },
-              ].map((tab) => (
+              {catalogMode === 'themes' && CREATOR_TOP_THEMES.some((t) => t.id === glassMode) && (
                 <button
-                  key={tab.id}
                   type="button"
-                  onClick={() => setThemeFilter(tab.id)}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
-                    themeFilter === tab.id
-                      ? 'bg-sky-400/20 border-sky-400/60 text-sky-200'
-                      : 'bg-black/30 border-white/10 text-neutral-400 hover:text-neutral-200'
-                  }`}
+                  onClick={handleRestorePreviousTheme}
+                  className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-neutral-200 flex items-center gap-1 shrink-0"
+                  title="Salir de la prueba y restaurar tema anterior"
                 >
-                  {tab.label}
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Restaurar</span>
                 </button>
-              ))}
-            </div>
-            <div className="relative">
-              <Search className="w-3 h-3 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={themeSearch}
-                onChange={(e) => setThemeSearch(e.target.value)}
-                placeholder="Buscar Simpsons, Bob Esponja, anime o juego..."
-                aria-label="Buscar temas desbloqueables"
-                className="w-full bg-neutral-950/90 border border-white/10 focus:border-sky-400/60 rounded-lg pl-7 pr-6 py-1 text-[11px] text-neutral-100 placeholder:text-neutral-500 outline-none"
-              />
-              {themeSearch && (
+              )}
+              {catalogMode === 'fonts' && previewFontId && (
                 <button
                   type="button"
-                  onClick={() => setThemeSearch('')}
-                  aria-label="Limpiar búsqueda de temas"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-400 hover:text-white"
+                  onClick={() => setPreviewFontId(null)}
+                  className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-neutral-200 flex items-center gap-1 shrink-0"
                 >
                   <X className="w-3 h-3" />
+                  <span>Cerrar</span>
                 </button>
               )}
             </div>
+
+            <div className="grid grid-cols-2 gap-1 bg-black/40 p-0.5 rounded-xl border border-white/10">
+              <button
+                type="button"
+                onClick={() => setCatalogMode('themes')}
+                className={`py-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors ${
+                  catalogMode === 'themes'
+                    ? 'bg-sky-400/20 border border-sky-400/50 text-sky-100'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Temas ({CREATOR_TOP_THEMES.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogMode('fonts')}
+                className={`py-1 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors ${
+                  catalogMode === 'fonts'
+                    ? 'bg-violet-400/20 border border-violet-400/50 text-violet-100'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                <Type className="w-3 h-3" />
+                <span>Fuentes ({CREATOR_UNLOCKABLE_FONTS.length})</span>
+              </button>
+            </div>
           </div>
+
+          {catalogMode === 'themes' ? (
+            <>
+              {/* Filter pills & quick search for Themes */}
+              <div className="px-3 pt-2 space-y-1.5 shrink-0">
+                <div className="flex items-center gap-1 flex-wrap">
+                  {[
+                    { id: 'all' as const, label: `Todos (${CREATOR_TOP_THEMES.length})` },
+                    { id: 'new' as const, label: `Nuevos (${CREATOR_TOP_THEMES.filter((t) => t.isNew).length})` },
+                    { id: 'movies' as const, label: 'Películas' },
+                    { id: 'series' as const, label: 'Series/Anime' },
+                    { id: 'games' as const, label: 'Juegos' },
+                    { id: 'custom' as const, label: 'Fondo' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setThemeFilter(tab.id)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                        themeFilter === tab.id
+                          ? 'bg-sky-400/20 border-sky-400/60 text-sky-200'
+                          : 'bg-black/30 border-white/10 text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative">
+                  <Search className="w-3 h-3 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={themeSearch}
+                    onChange={(e) => setThemeSearch(e.target.value)}
+                    placeholder="Buscar Simpsons, Bob Esponja, anime o juego..."
+                    aria-label="Buscar temas desbloqueables"
+                    className="w-full bg-neutral-950/90 border border-white/10 focus:border-sky-400/60 rounded-lg pl-7 pr-6 py-1 text-[11px] text-neutral-100 placeholder:text-neutral-500 outline-none"
+                  />
+                  {themeSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setThemeSearch('')}
+                      aria-label="Limpiar búsqueda de temas"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-400 hover:text-white"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Filter pills & quick search for 80 Fonts */}
+              <div className="px-3 pt-2 space-y-1.5 shrink-0">
+                <div className="flex items-center gap-1 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setFontCategoryFilter('all')}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
+                      fontCategoryFilter === 'all'
+                        ? 'bg-violet-400/20 border-violet-400/60 text-violet-200'
+                        : 'bg-black/30 border-white/10 text-neutral-400 hover:text-neutral-200'
+                    }`}
+                  >
+                    Todas ({CREATOR_UNLOCKABLE_FONTS.length})
+                  </button>
+                  {UNLOCKABLE_FONT_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setFontCategoryFilter(cat)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border whitespace-nowrap shrink-0 transition-colors ${
+                        fontCategoryFilter === cat
+                          ? 'bg-violet-400/20 border-violet-400/60 text-violet-200'
+                          : 'bg-black/30 border-white/10 text-neutral-400 hover:text-neutral-200'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="relative">
+                    <Search className="w-3 h-3 text-neutral-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={fontSearch}
+                      onChange={(e) => setFontSearch(e.target.value)}
+                      placeholder="Buscar fuente..."
+                      aria-label="Buscar fuentes desbloqueables"
+                      className="w-full bg-neutral-950/90 border border-white/10 focus:border-violet-400/60 rounded-lg pl-6 pr-5 py-1 text-[11px] text-neutral-100 placeholder:text-neutral-500 outline-none"
+                    />
+                    {fontSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setFontSearch('')}
+                        aria-label="Limpiar búsqueda de fuentes"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-neutral-400 hover:text-white"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={fontSampleDraft}
+                    onChange={(e) => setFontSampleDraft(e.target.value)}
+                    placeholder="Texto de prueba..."
+                    maxLength={40}
+                    aria-label="Texto de prueba para fuentes"
+                    className="w-full bg-neutral-950/90 border border-white/10 focus:border-violet-400/60 rounded-lg px-2 py-1 text-[11px] text-neutral-100 placeholder:text-neutral-500 outline-none"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           {/* Target selector for "Añadir a Token" */}
           <div className="px-3 py-2 border-b border-white/10 bg-black/25 flex items-center gap-2 shrink-0 mt-1.5">
@@ -822,108 +1227,225 @@ export const CreatorThemePanels: React.FC = () => {
           </div>
 
           <div className="p-3 space-y-2 touch-scroll-y flex-1 min-h-0">
-            {glassMode === 'custom-image' && (
-              <CustomThemeImageControl compact />
-            )}
+            {catalogMode === 'themes' ? (
+              <>
+                {glassMode === 'custom-image' && (
+                  <CustomThemeImageControl compact />
+                )}
 
-            {filteredCatalog.length === 0 && (
-              <div className="rounded-xl border border-dashed border-white/15 p-4 text-center text-[11px] text-neutral-400">
-                No se encontraron temas con ese filtro o búsqueda.
-              </div>
-            )}
+                {filteredCatalog.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-white/15 p-4 text-center text-[11px] text-neutral-400">
+                    No se encontraron temas con ese filtro o búsqueda.
+                  </div>
+                )}
 
-            {filteredCatalog.map((theme, idx) => {
-              const isTesting = glassMode === theme.id;
-              const stats = tokenCountByTheme[theme.id];
-              const previewStyle = getGlassModePreviewStyle(
-                theme.id,
-                DEFAULT_UI_GLASS_COLOR,
-                DEFAULT_UI_GLASS_BLUR
-              );
+                {filteredCatalog.map((theme, idx) => {
+                  const isTesting = glassMode === theme.id;
+                  const stats = tokenCountByTheme[theme.id];
+                  const previewStyle = getGlassModePreviewStyle(
+                    theme.id,
+                    DEFAULT_UI_GLASS_COLOR,
+                    DEFAULT_UI_GLASS_BLUR
+                  );
 
-              return (
-                <div
-                  key={theme.id}
-                  className={`rounded-xl border p-2.5 space-y-2 transition-all ${
-                    isTesting
-                      ? 'bg-white/12 border-amber-300/75 shadow-lg'
-                      : 'bg-black/30 border-white/10 hover:border-white/25'
-                  }`}
-                >
-                  <div className="flex items-start gap-2.5">
+                  return (
                     <div
-                      className="w-12 h-10 rounded-lg border shrink-0 flex items-center justify-center"
-                      style={previewStyle}
+                      key={theme.id}
+                      className={`rounded-xl border p-2.5 space-y-2 transition-all ${
+                        isTesting
+                          ? 'bg-white/12 border-amber-300/75 shadow-lg'
+                          : 'bg-black/30 border-white/10 hover:border-white/25'
+                      }`}
                     >
-                      <span className="text-[9px] font-black text-white drop-shadow">
-                        #{idx + 1}
-                      </span>
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold text-white truncate">
-                          {theme.label}
-                        </span>
-                        {theme.isNew && (
-                          <span className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-400/50 text-[9px] font-bold text-sky-200 shrink-0">
-                            NUEVO
+                      <div className="flex items-start gap-2.5">
+                        <div
+                          className="w-12 h-10 rounded-lg border shrink-0 flex items-center justify-center"
+                          style={previewStyle}
+                        >
+                          <span className="text-[9px] font-black text-white drop-shadow">
+                            #{idx + 1}
                           </span>
-                        )}
-                        {theme.category.includes('Videojuego') ? (
-                          <Gamepad2 className="w-3 h-3 text-amber-300 shrink-0" />
-                        ) : (
-                          <Tv className="w-3 h-3 text-sky-300 shrink-0" />
-                        )}
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-bold text-white truncate">
+                              {theme.label}
+                            </span>
+                            {theme.isNew && (
+                              <span className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-400/50 text-[9px] font-bold text-sky-200 shrink-0">
+                                NUEVO
+                              </span>
+                            )}
+                            {theme.category.includes('Videojuego') ? (
+                              <Gamepad2 className="w-3 h-3 text-amber-300 shrink-0" />
+                            ) : theme.category.includes('Película') ? (
+                              <Film className="w-3 h-3 text-rose-300 shrink-0" />
+                            ) : (
+                              <Tv className="w-3 h-3 text-sky-300 shrink-0" />
+                            )}
+                          </div>
+                          <div className="text-[10px] font-semibold text-amber-200/90 truncate">
+                            {theme.franchise} · {theme.category}
+                          </div>
+                          <p className="text-[10px] text-neutral-300/80 leading-snug mt-0.5 line-clamp-2">
+                            {theme.description}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-[10px] font-semibold text-amber-200/90 truncate">
-                        {theme.franchise} · {theme.category}
+
+                      <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                        <span className="text-[10px] font-mono text-neutral-400">
+                          {stats
+                            ? `${stats.active} activo${stats.active === 1 ? '' : 's'} / ${stats.total} token${stats.total === 1 ? '' : 's'}`
+                            : 'Sin token aún'}
+                        </span>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handlePreviewTheme(theme.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-colors ${
+                              isTesting
+                                ? 'bg-amber-400 border-amber-200 text-neutral-950'
+                                : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-600 text-white'
+                            }`}
+                          >
+                            <Eye className="w-3 h-3" />
+                            <span>{isTesting ? 'Probando' : 'Probar'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleAddThemeToToken(theme.id)}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold flex items-center gap-1"
+                            title={
+                              assignTargetTokenId === '__new__'
+                                ? 'Cargar este tema en un nuevo token editable'
+                                : 'Asignar este tema al token seleccionado'
+                            }
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Añadir a Token</span>
+                          </button>
+                        </div>
                       </div>
-                      <p className="text-[10px] text-neutral-300/80 leading-snug mt-0.5 line-clamp-2">
-                        {theme.description}
+                    </div>
+                  );
+                })}
+              </>
+            ) : (
+              <>
+                {previewFontId && (() => {
+                  const previewMeta = getUnlockableFontMeta(previewFontId);
+                  if (!previewMeta) return null;
+                  return (
+                    <div className="rounded-xl border border-violet-400/60 bg-violet-950/40 p-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-violet-200 uppercase tracking-wide">
+                          Vista previa: {previewMeta.label}
+                        </span>
+                        <span className="text-[10px] font-mono text-violet-300/90">
+                          {previewMeta.suggestedCode}
+                        </span>
+                      </div>
+                      <div
+                        className="text-xl text-white leading-snug break-words px-2 py-2 rounded-lg bg-black/45 border border-white/10"
+                        style={{ fontFamily: getStudioFontCssFamily(previewMeta.id) }}
+                      >
+                        {fontSampleDraft.trim() || `${previewMeta.sampleText} · JD studio 2D`}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {filteredFontCatalog.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-white/15 p-4 text-center text-[11px] text-neutral-400">
+                    No se encontraron fuentes con ese filtro o búsqueda.
+                  </div>
+                )}
+
+                {filteredFontCatalog.map((font, idx) => {
+                  const isPreview = previewFontId === font.id;
+                  const stats = tokenCountByFont[font.id];
+                  const sample = fontSampleDraft.trim() || font.sampleText;
+
+                  return (
+                    <div
+                      key={font.id}
+                      className={`rounded-xl border p-2.5 space-y-2 transition-all ${
+                        isPreview
+                          ? 'bg-violet-500/15 border-violet-300/75 shadow-lg'
+                          : 'bg-black/30 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: font.accentHex }}
+                            />
+                            <span className="text-xs font-bold text-white truncate">
+                              #{idx + 1} {font.label}
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-semibold text-violet-200/90 truncate">
+                            {font.category} · <span className="font-mono text-neutral-300">{font.suggestedCode}</span>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono text-neutral-400 shrink-0">
+                          {stats
+                            ? `${stats.active} act.`
+                            : 'Sin token'}
+                        </span>
+                      </div>
+
+                      <div
+                        className="px-2.5 py-2 rounded-lg bg-neutral-950/80 border border-white/10 text-base text-white truncate"
+                        style={{ fontFamily: getStudioFontCssFamily(font.id) }}
+                        title={sample}
+                      >
+                        {sample}
+                      </div>
+
+                      <p className="text-[10px] text-neutral-300/80 leading-snug line-clamp-2">
+                        {font.description}
                       </p>
+
+                      <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handlePreviewFont(font.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-colors ${
+                            isPreview
+                              ? 'bg-violet-400 border-violet-200 text-neutral-950'
+                              : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-600 text-white'
+                          }`}
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>{isPreview ? 'Viendo' : 'Probar'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleAddFontToToken(font.id)}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold flex items-center gap-1"
+                          title={
+                            assignTargetTokenId === '__new__'
+                              ? 'Cargar esta fuente en un nuevo token editable'
+                              : 'Asignar esta fuente al token seleccionado'
+                          }
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Añadir a Token</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-1.5 pt-0.5">
-                    <span className="text-[10px] font-mono text-neutral-400">
-                      {stats
-                        ? `${stats.active} activo${stats.active === 1 ? '' : 's'} / ${stats.total} token${stats.total === 1 ? '' : 's'}`
-                        : 'Sin token aún'}
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handlePreviewTheme(theme.id)}
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 border transition-colors ${
-                          isTesting
-                            ? 'bg-amber-400 border-amber-200 text-neutral-950'
-                            : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-600 text-white'
-                        }`}
-                      >
-                        <Eye className="w-3 h-3" />
-                        <span>{isTesting ? 'Probando' : 'Probar'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => void handleAddThemeToToken(theme.id)}
-                        className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold flex items-center gap-1"
-                        title={
-                          assignTargetTokenId === '__new__'
-                            ? 'Cargar este tema en un nuevo token editable'
-                            : 'Asignar este tema al token seleccionado'
-                        }
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Añadir a Token</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                  );
+                })}
+              </>
+            )}
           </div>
         </section>
       </div>
