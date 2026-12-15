@@ -21,6 +21,13 @@ import {
   normalizeTokenCode,
   resolveTokenTarget,
 } from './tokenRewardPure';
+import {
+  DEFAULT_UI_FONT_CSS,
+  UI_FONT_STORAGE_KEY,
+  getUiFontLabel,
+  isValidUiFontChoiceId,
+  resolveUiFontCssFamily,
+} from './uiFont';
 
 test('UNLOCKABLE_FONT_IDS has 80 unique fonts across 8 categories (10 each)', () => {
   assert.equal(UNLOCKABLE_FONT_IDS.length, 80);
@@ -130,3 +137,29 @@ test('Firestore rules, blueprint, and index.html Google Fonts stylesheets are 10
     );
   }
 });
+
+test('UI font selector supports default, 4 base fonts, all 80 unlockable fonts, and global CSS bootstrap', () => {
+  assert.equal(UI_FONT_STORAGE_KEY, 'jdstudio_ui_font_v1');
+  assert.equal(isValidUiFontChoiceId('default'), true);
+  assert.equal(isValidUiFontChoiceId('sans'), true);
+  assert.equal(isValidUiFontChoiceId('comic'), true);
+  assert.equal(isValidUiFontChoiceId('not-a-font'), false);
+
+  assert.equal(resolveUiFontCssFamily('default'), DEFAULT_UI_FONT_CSS);
+  assert.equal(resolveUiFontCssFamily('sans'), DEFAULT_UI_FONT_CSS);
+  assert.equal(getUiFontLabel('default'), 'Original (Plus Jakarta)');
+
+  for (const font of CREATOR_UNLOCKABLE_FONTS) {
+    assert.equal(isValidUiFontChoiceId(font.id), true);
+    assert.ok(resolveUiFontCssFamily(font.id).includes(font.cssFamily));
+    assert.equal(getUiFontLabel(font.id), font.label);
+  }
+
+  const root = process.cwd();
+  const indexCss = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const mainTsx = fs.readFileSync(path.join(root, 'src/main.tsx'), 'utf8');
+  assert.ok(indexCss.includes('--studio-ui-font:'), 'index.css missing --studio-ui-font');
+  assert.ok(indexCss.includes('font-family: var(--studio-ui-font);'), 'index.css not applying --studio-ui-font');
+  assert.ok(mainTsx.includes('applyUiFontToDom(getStoredUiFont())'), 'main.tsx not bootstrapping UI font');
+});
+

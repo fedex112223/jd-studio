@@ -2,17 +2,20 @@ import React, { useState } from 'react';
 import { Check, Gift, KeyRound, Loader2, Sparkles } from 'lucide-react';
 import { useFirebaseAuthState } from '../utils/firebaseClient';
 import { claimThemeToken, ClaimThemeTokenResult } from '../utils/themeTokens';
-import { setStoredUiGlassMode, UnlockableThemeId } from '../utils/uiGlassTheme';
+import { setStoredUiFont } from '../utils/uiFont';
+import { setStoredUiGlassMode } from '../utils/uiGlassTheme';
 import { UnlockableFontId } from '../utils/unlockableFonts';
 
 interface RedeemThemeTokenBoxProps {
   compact?: boolean;
+  autoApplyFontToUi?: boolean;
   onClaimed?: (result: ClaimThemeTokenResult) => void;
   onFontClaimed?: (fontId: UnlockableFontId) => void;
 }
 
 export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
   compact = false,
+  autoApplyFontToUi = true,
   onClaimed,
   onFontClaimed,
 }) => {
@@ -31,6 +34,9 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
       setStatus({ ok: result.ok, message: result.message });
       if (result.ok) {
         if (result.rewardKind === 'font' && result.fontId) {
+          if (autoApplyFontToUi) {
+            setStoredUiFont(result.fontId);
+          }
           setCodeInput('');
           onFontClaimed?.(result.fontId);
         } else if (result.themeId) {
@@ -57,10 +63,10 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
           </div>
           <div className="min-w-0">
             <h4 className="text-xs font-bold text-white truncate">
-              Reclamar Token de Tema
+              Reclamar Token (Tema o Fuente)
             </h4>
             <p className="text-[10px] text-neutral-300/80 truncate">
-              Canjea un código del creador para descubrir un tema sorpresa exclusivo
+              Canjea un código del creador para aplicar un tema o fuente exclusiva a tu UI y Estudio
             </p>
           </div>
         </div>

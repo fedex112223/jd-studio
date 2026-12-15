@@ -38,6 +38,7 @@ import {
   UnlockableThemeId,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
+import { UiFontChoiceId, useUiFont } from '../utils/uiFont';
 import {
   CREATOR_UNLOCKABLE_FONTS,
   ensureStudioFontLoaded,
@@ -352,11 +353,13 @@ export const CreatorThemePanels: React.FC = () => {
   const { user, authReady } = useFirebaseAuthState();
   const isCreator = isCreatorUser(user);
   const [glassMode, setGlassMode] = useUiGlassMode();
+  const [uiFont, setUiFont] = useUiFont();
 
   const [dockOpen, setDockOpen] = useState(false);
   const [inviteEditorOpen, setInviteEditorOpen] = useState(false);
   const previousCreatorUidRef = useRef<string | null>(null);
   const previousThemeBeforePreviewRef = useRef<UiGlassMode | null>(null);
+  const previousFontBeforePreviewRef = useRef<UiFontChoiceId | null>(null);
   const codeInputRef = useRef<HTMLInputElement | null>(null);
 
   const [tokens, setTokens] = useState<ThemeTokenRecord[]>([]);
@@ -633,9 +636,24 @@ export const CreatorThemePanels: React.FC = () => {
     setGlassMode(prev);
   };
 
+  const handleRestorePreviousFont = () => {
+    const prev = previousFontBeforePreviewRef.current || 'default';
+    previousFontBeforePreviewRef.current = null;
+    setPreviewFontId(null);
+    setUiFont(prev);
+  };
+
   const handlePreviewFont = (fontId: UnlockableFontId) => {
     void ensureStudioFontLoaded(fontId, 28);
-    setPreviewFontId((prev) => (prev === fontId ? null : fontId));
+    if (previewFontId === fontId && uiFont === fontId) {
+      handleRestorePreviousFont();
+      return;
+    }
+    if (previousFontBeforePreviewRef.current === null) {
+      previousFontBeforePreviewRef.current = uiFont;
+    }
+    setPreviewFontId(fontId);
+    setUiFont(fontId);
   };
 
   const handleAddThemeToToken = async (themeId: UnlockableThemeId) => {
@@ -1051,14 +1069,15 @@ export const CreatorThemePanels: React.FC = () => {
                   <span>Restaurar</span>
                 </button>
               )}
-              {catalogMode === 'fonts' && previewFontId && (
+              {catalogMode === 'fonts' && (previewFontId || uiFont !== 'default') && (
                 <button
                   type="button"
-                  onClick={() => setPreviewFontId(null)}
+                  onClick={handleRestorePreviousFont}
                   className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-neutral-200 flex items-center gap-1 shrink-0"
+                  title="Salir de la prueba y restaurar fuente anterior de la UI"
                 >
-                  <X className="w-3 h-3" />
-                  <span>Cerrar</span>
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Restaurar</span>
                 </button>
               )}
             </div>
@@ -1343,7 +1362,7 @@ export const CreatorThemePanels: React.FC = () => {
                     <div className="rounded-xl border border-violet-400/60 bg-violet-950/40 p-3 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-bold text-violet-200 uppercase tracking-wide">
-                          Vista previa: {previewMeta.label}
+                          Aplicada en UI: {previewMeta.label}
                         </span>
                         <span className="text-[10px] font-mono text-violet-300/90">
                           {previewMeta.suggestedCode}
@@ -1366,7 +1385,7 @@ export const CreatorThemePanels: React.FC = () => {
                 )}
 
                 {filteredFontCatalog.map((font, idx) => {
-                  const isPreview = previewFontId === font.id;
+                  const isPreview = previewFontId === font.id || uiFont === font.id;
                   const stats = tokenCountByFont[font.id];
                   const sample = fontSampleDraft.trim() || font.sampleText;
 
@@ -1424,7 +1443,7 @@ export const CreatorThemePanels: React.FC = () => {
                           }`}
                         >
                           <Eye className="w-3 h-3" />
-                          <span>{isPreview ? 'Viendo' : 'Probar'}</span>
+                          <span>{isPreview ? 'En UI' : 'Probar en UI'}</span>
                         </button>
 
                         <button

@@ -12,6 +12,7 @@
   --studio-header-h: 48px;
   --studio-footer-h: 68px;
   --studio-dock-max-h: 68dvh;
+  --studio-ui-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 @layer base {
@@ -20,10 +21,11 @@
     overscroll-behavior: none;
     background-color: #0b0b0d;
     -webkit-tap-highlight-color: transparent;
+    font-family: var(--studio-ui-font);
   }
 
   body {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: var(--studio-ui-font);
   }
 
   .font-mono {

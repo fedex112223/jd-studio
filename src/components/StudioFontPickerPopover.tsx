@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Crown, Gift, Search, Sparkles, Type, X } from 'lucide-react';
 import { useFirebaseAuthState } from '../utils/firebaseClient';
 import { useUnlockedFonts } from '../utils/themeTokens';
+import { getUiFontLabel, useUiFont } from '../utils/uiFont';
 import {
   BASE_TEXT_FONTS,
   CREATOR_UNLOCKABLE_FONTS,
@@ -31,6 +32,7 @@ export const StudioFontPickerPopover: React.FC<StudioFontPickerPopoverProps> = (
 }) => {
   const { user } = useFirebaseAuthState();
   const { unlockedFontIds, creatorMode, isFontUnlocked } = useUnlockedFonts(user);
+  const [uiFont, setUiFont] = useUiFont();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | UnlockableFontCategory>('all');
   const [showRedeemBox, setShowRedeemBox] = useState(false);
@@ -139,7 +141,11 @@ export const StudioFontPickerPopover: React.FC<StudioFontPickerPopoverProps> = (
 
       <div className="p-3 space-y-3 touch-scroll-y flex-1 min-h-0">
         {showRedeemBox && (
-          <RedeemThemeTokenBox compact onFontClaimed={handleFontClaimed} />
+          <RedeemThemeTokenBox
+            compact
+            autoApplyFontToUi={false}
+            onFontClaimed={handleFontClaimed}
+          />
         )}
 
         {/* Base Fonts (4) */}
@@ -299,6 +305,45 @@ export const StudioFontPickerPopover: React.FC<StudioFontPickerPopoverProps> = (
               )}
             </>
           )}
+        </div>
+      </div>
+
+      {/* Footer quick action: apply active font to the app UI */}
+      <div className="px-3.5 py-2 border-t border-white/10 bg-black/35 flex items-center justify-between gap-2 shrink-0">
+        <span className="text-[10px] text-neutral-300 truncate">
+          UI actual: <strong className="text-white">{getUiFontLabel(uiFont)}</strong>
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {uiFont !== 'default' && (
+            <button
+              type="button"
+              onClick={() => setUiFont('default')}
+              className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-neutral-200"
+            >
+              UI original
+            </button>
+          )}
+          {(() => {
+            const targetChoice = selectedFont === 'sans' ? 'default' : selectedFont;
+            const alreadyApplied =
+              targetChoice === 'default'
+                ? uiFont === 'default' || uiFont === 'sans'
+                : uiFont === targetChoice;
+            if (targetChoice === 'default' && alreadyApplied) return null;
+            return (
+              <button
+                type="button"
+                onClick={() => setUiFont(alreadyApplied ? 'default' : targetChoice)}
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
+                  alreadyApplied
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : 'bg-violet-500/25 hover:bg-violet-500/40 border-violet-400/55 text-violet-100'
+                }`}
+              >
+                {alreadyApplied ? 'Aplicada en UI' : 'Aplicar selección a UI'}
+              </button>
+            );
+          })()}
         </div>
       </div>
     </div>
