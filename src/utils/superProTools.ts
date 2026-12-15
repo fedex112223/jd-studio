@@ -11,8 +11,10 @@ import {
   computeLayerElementsBounds,
   drawElement,
   registerBitmapCanvas,
+  renderOrderedLayerElements,
   renderSingleFrameLayers,
 } from './canvasRenderer';
+import { resolveAlphaLockDrawParams } from './eraserHelpers';
 
 function cloneCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -34,10 +36,14 @@ function renderLayerToCanvas(
   c.height = height;
   const ctx = c.getContext('2d');
   if (ctx) {
-    const layerEls = elements.filter((el) => el.layerId === layerId);
-    for (const el of layerEls) {
-      drawElement(ctx, el);
-    }
+    renderOrderedLayerElements(
+      ctx,
+      width,
+      height,
+      { id: layerId, lineArtVisible: true, colorArtVisible: true },
+      elements,
+      false
+    );
   }
   return c;
 }
@@ -1226,13 +1232,20 @@ export function bakeElementsWithAlphaLock(
   const ctx = c.getContext('2d');
   if (!ctx) return null;
 
-  for (const el of existingLayerEls) {
-    drawElement(ctx, el);
-  }
+  renderOrderedLayerElements(
+    ctx,
+    width,
+    height,
+    { id: layerId, lineArtVisible: true, colorArtVisible: true },
+    existingLayerEls,
+    false
+  );
   for (const el of newElements) {
+    if (el.isInvisibleStroke) continue;
+    const { compositeOperation, preserveComposite } = resolveAlphaLockDrawParams(el, true);
     ctx.save();
-    ctx.globalCompositeOperation = el.isEraser ? 'destination-out' : 'source-atop';
-    drawElement(ctx, { ...el, isEraser: false });
+    ctx.globalCompositeOperation = compositeOperation;
+    drawElement(ctx, el, false, preserveComposite);
     ctx.restore();
   }
   return makeBitmapElement(layerId, 'alock', c);

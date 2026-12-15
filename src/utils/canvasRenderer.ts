@@ -1,4 +1,5 @@
 import {
+  ArtSubLayer,
   BoneNode,
   BrushStyle,
   CanvasElement,
@@ -22,6 +23,14 @@ import {
   SelectionState,
   SymmetryMode,
 } from '../types/animation';
+import {
+  computeSingleTapStrokeRadius,
+  filterLayerElementsBySubLayerVisibility,
+  isZeroLengthPathStroke,
+  needsIsolatedSubLayerCompositing,
+  resolveAlphaLockDrawParams,
+  resolveElementEffectiveSubLayer,
+} from './eraserHelpers';
 import { Muxer, ArrayBufferTarget } from 'webm-muxer';
 import { drawDynamicBackground, preloadCustomDynamicBgImage } from './dynamicBackgrounds';
 import { evaluateCameraAtFrame } from './audioSync';
@@ -237,9 +246,14 @@ function getCachedElementLayerPuppetMesh(
   if (!sCtx) return null;
   sCtx.imageSmoothingEnabled = true;
   sCtx.imageSmoothingQuality = 'high';
-  for (const el of layerEls) {
-    drawElement(sCtx, el, showInvisibleStrokes);
-  }
+  renderOrderedLayerElements(
+    sCtx,
+    width,
+    height,
+    { id: layerId, lineArtVisible: true, colorArtVisible: true },
+    layerEls,
+    showInvisibleStrokes
+  );
 
   const mesh = buildPuppetMeshFromCanvas(
     src,
@@ -1003,18 +1017,23 @@ export function drawSmoothStroke(
   taperStart = 1,
   taperEnd = 1,
   pointWidths?: number[],
-  secondaryColor?: string
+  secondaryColor?: string,
+  preserveComposite = false
 ) {
   if (points.length === 0) return;
 
   ctx.save();
   if (isEraser) {
-    ctx.globalCompositeOperation = 'destination-out';
+    if (!preserveComposite) {
+      ctx.globalCompositeOperation = 'destination-out';
+    }
     ctx.strokeStyle = 'rgba(0,0,0,1)';
     ctx.fillStyle = 'rgba(0,0,0,1)';
     ctx.globalAlpha = 1;
   } else {
-    ctx.globalCompositeOperation = 'source-over';
+    if (!preserveComposite) {
+      ctx.globalCompositeOperation = 'source-over';
+    }
     ctx.strokeStyle = strokeColor;
     ctx.fillStyle = strokeColor;
     ctx.globalAlpha = opacity;
@@ -1032,7 +1051,7 @@ export function drawSmoothStroke(
         return;
       }
     }
-    const r = Math.max(0.8, (strokeWidth * Math.max(0.2, taperStart)) / 2);
+    const r = computeSingleTapStrokeRadius(strokeWidth, taperStart, isEraser);
     if (!isEraser) {
       let stampKind: TexturedStampKind | null = null;
       if (brushStyle === 'watercolor' || brushStyle === 'wet-wash') stampKind = 'watercolor-wash';
@@ -1207,6 +1226,14 @@ export function drawSmoothStroke(
 
   // Eraser or uniform crisp path
   if (isEraser) {
+    if (totalLen < 0.5 || isZeroLengthPathStroke(points, 0.5)) {
+      const r = computeSingleTapStrokeRadius(strokeWidth, taperStart, true);
+      ctx.beginPath();
+      ctx.arc(sampled[0].x, sampled[0].y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.lineWidth = strokeWidth;
@@ -4144,7 +4171,8 @@ export function drawSmoothStroke(
 export function drawElement(
   ctx: CanvasRenderingContext2D,
   el: CanvasElement,
-  showInvisibleStrokes = false
+  showInvisibleStrokes = false,
+  preserveComposite = false
 ) {
   if (el.isInvisibleStroke) {
     if (!showInvisibleStrokes) return;
@@ -4185,7 +4213,8 @@ export function drawElement(
       el.taperStart ?? 1,
       el.taperEnd ?? 1,
       el.pointWidths,
-      el.fill
+      el.fill,
+      preserveComposite
     );
     return;
   }
@@ -4277,6 +4306,71 @@ export function drawElement(
   }
 
   ctx.restore();
+}
+
+export function renderOrderedLayerElements(
+  targetCtx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  layer: Pick<LayerMeta, 'id' | 'lineArtVisible' | 'colorArtVisible'>,
+  layerElements: CanvasElement[],
+  showInvisibleStrokes = false
+) {
+  const showLine = layer.lineArtVisible !== false;
+  const showColor = layer.colorArtVisible !== false;
+  if (!showLine && !showColor) return;
+
+  const filtered = filterLayerElementsBySubLayerVisibility(layer, layerElements);
+  if (filtered.length === 0) return;
+
+  if (!needsIsolatedSubLayerCompositing(filtered)) {
+    for (let i = 0; i < filtered.length; i++) {
+      drawElement(targetCtx, filtered[i], showInvisibleStrokes, false);
+    }
+    return;
+  }
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = width;
+  colorCanvas.height = height;
+  const colorCtx = colorCanvas.getContext('2d');
+
+  const lineCanvas = document.createElement('canvas');
+  lineCanvas.width = width;
+  lineCanvas.height = height;
+  const lineCtx = lineCanvas.getContext('2d');
+
+  if (!colorCtx || !lineCtx) {
+    for (const el of filtered) {
+      drawElement(targetCtx, el, showInvisibleStrokes, false);
+    }
+    return;
+  }
+
+  colorCtx.imageSmoothingEnabled = true;
+  colorCtx.imageSmoothingQuality = 'high';
+  lineCtx.imageSmoothingEnabled = true;
+  lineCtx.imageSmoothingQuality = 'high';
+
+  for (let i = 0; i < filtered.length; i++) {
+    const el = filtered[i];
+    const effSub = resolveElementEffectiveSubLayer(el);
+    if (effSub === 'all') {
+      if (el.isEraser || el.type === 'erase-mask') {
+        if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false);
+        if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false);
+      } else {
+        if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false);
+      }
+    } else if (effSub === 'color-art') {
+      if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false);
+    } else {
+      if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false);
+    }
+  }
+
+  if (showColor) targetCtx.drawImage(colorCanvas, 0, 0);
+  if (showLine) targetCtx.drawImage(lineCanvas, 0, 0);
 }
 
 let layerScratchCanvas: HTMLCanvasElement | null = null;
@@ -4715,22 +4809,8 @@ export function renderSingleFrameLayers(
         ])
       : null;
 
-  const filterAndOrderLayerElements = (layer: LayerMeta, list: CanvasElement[]) => {
-    const showLine = layer.lineArtVisible !== false;
-    const showColor = layer.colorArtVisible !== false;
-    const filtered = list.filter((el) => {
-      if (el.layerId !== layer.id) return false;
-      if (el.subLayer === 'color-art') return showColor;
-      if (el.subLayer === 'line-art') return showLine;
-      return true;
-    });
-    if (!filtered.some((el) => el.subLayer === 'color-art')) {
-      return filtered;
-    }
-    const colorArtEls = filtered.filter((el) => el.subLayer === 'color-art');
-    const restEls = filtered.filter((el) => el.subLayer !== 'color-art');
-    return [...colorArtEls, ...restEls];
-  };
+  const filterLayerElements = (layer: LayerMeta, list: CanvasElement[]) =>
+    filterLayerElementsBySubLayerVisibility(layer, list);
 
   for (const layer of layers) {
     if (!layer.visible) continue;
@@ -4862,9 +4942,9 @@ export function renderSingleFrameLayers(
       sCtx.clearRect(0, 0, width, height);
       sCtx.drawImage(modernLayerOverride.canvas, 0, 0);
     } else {
-      const layerEls = filterAndOrderLayerElements(layer, elements);
+      const layerEls = filterLayerElements(layer, elements);
       const ephemEls = ephemeralElements
-        ? filterAndOrderLayerElements(layer, ephemeralElements)
+        ? filterLayerElements(layer, ephemeralElements)
         : [];
       if (layerEls.length === 0 && ephemEls.length === 0) continue;
       layerElsForBounds = ephemEls.length > 0 ? [...layerEls, ...ephemEls] : layerEls;
@@ -4884,9 +4964,14 @@ export function renderSingleFrameLayers(
         if (liveOut) {
           sCtx.drawImage(liveOut.canvas, liveOut.paddedBounds.x, liveOut.paddedBounds.y);
         } else {
-          for (const el of layerElsForBounds) {
-            drawElement(sCtx, el, showInvisibleStrokes);
-          }
+          renderOrderedLayerElements(
+            sCtx,
+            width,
+            height,
+            layer,
+            layerElsForBounds,
+            showInvisibleStrokes
+          );
         }
       } else {
         const cacheKey = `${layer.id}:${width}x${height}:${showInvisibleStrokes ? 1 : 0}:${
@@ -4900,69 +4985,98 @@ export function renderSingleFrameLayers(
               layerEls.length > 0
           );
 
-        if (shouldRenderFrameRig && frameRigBones) {
-          const rigMesh = getCachedElementLayerPuppetMesh(
-            elements,
-            layer.id,
-            cacheKey,
-            layerEls,
+        const canRenderCombinedSubLayers =
+          !shouldRenderFrameRig &&
+          !layer.alphaLock &&
+          ephemEls.length > 0 &&
+          (needsIsolatedSubLayerCompositing(layerEls) ||
+            needsIsolatedSubLayerCompositing(ephemEls));
+
+        if (canRenderCombinedSubLayers) {
+          renderOrderedLayerElements(
+            sCtx,
             width,
             height,
-            showInvisibleStrokes,
-            frameRigCutLinesByLayer?.[layer.id]
+            layer,
+            [...layerEls, ...ephemEls],
+            showInvisibleStrokes
           );
-          if (rigMesh) {
-            renderDeformedPuppet(sCtx, rigMesh, frameRigBones);
-          } else {
-            for (const el of layerEls) {
-              drawElement(sCtx, el, showInvisibleStrokes);
-            }
-          }
         } else {
-          const bSig = getLayerBitmapReadinessSig(layerEls);
-          let frameLayerMap = committedLayerCache.get(elements);
-          const cached = frameLayerMap?.get(cacheKey);
-          if (
-            cached &&
-            bSig !== null &&
-            cached.bitmapSig === bSig &&
-            cached.width === width &&
-            cached.height === height
-          ) {
-            sCtx.drawImage(cached.canvas, 0, 0);
-          } else {
-            for (const el of layerEls) {
-              drawElement(sCtx, el, showInvisibleStrokes);
+          if (shouldRenderFrameRig && frameRigBones) {
+            const rigMesh = getCachedElementLayerPuppetMesh(
+              elements,
+              layer.id,
+              cacheKey,
+              layerEls,
+              width,
+              height,
+              showInvisibleStrokes,
+              frameRigCutLinesByLayer?.[layer.id]
+            );
+            if (rigMesh) {
+              renderDeformedPuppet(sCtx, rigMesh, frameRigBones);
+            } else {
+              renderOrderedLayerElements(
+                sCtx,
+                width,
+                height,
+                layer,
+                layerEls,
+                showInvisibleStrokes
+              );
             }
-            if (bSig !== null && layerEls.length > 0) {
-              const cCanvas = document.createElement('canvas');
-              cCanvas.width = width;
-              cCanvas.height = height;
-              const cCtx = cCanvas.getContext('2d');
-              if (cCtx) {
-                cCtx.drawImage(scratch, 0, 0);
-                if (!frameLayerMap) {
-                  frameLayerMap = new Map();
-                  committedLayerCache.set(elements, frameLayerMap);
+          } else {
+            const bSig = getLayerBitmapReadinessSig(layerEls);
+            let frameLayerMap = committedLayerCache.get(elements);
+            const cached = frameLayerMap?.get(cacheKey);
+            if (
+              cached &&
+              bSig !== null &&
+              cached.bitmapSig === bSig &&
+              cached.width === width &&
+              cached.height === height
+            ) {
+              sCtx.drawImage(cached.canvas, 0, 0);
+            } else {
+              renderOrderedLayerElements(
+                sCtx,
+                width,
+                height,
+                layer,
+                layerEls,
+                showInvisibleStrokes
+              );
+              if (bSig !== null && layerEls.length > 0) {
+                const cCanvas = document.createElement('canvas');
+                cCanvas.width = width;
+                cCanvas.height = height;
+                const cCtx = cCanvas.getContext('2d');
+                if (cCtx) {
+                  cCtx.drawImage(scratch, 0, 0);
+                  if (!frameLayerMap) {
+                    frameLayerMap = new Map();
+                    committedLayerCache.set(elements, frameLayerMap);
+                  }
+                  frameLayerMap.set(cacheKey, {
+                    bitmapSig: bSig,
+                    width,
+                    height,
+                    canvas: cCanvas,
+                  });
                 }
-                frameLayerMap.set(cacheKey, {
-                  bitmapSig: bSig,
-                  width,
-                  height,
-                  canvas: cCanvas,
-                });
               }
             }
           }
-        }
-        for (const el of ephemEls) {
-          if (layer.alphaLock && layerEls.length > 0 && !el.isInvisibleStroke) {
-            sCtx.save();
-            sCtx.globalCompositeOperation = el.isEraser ? 'destination-out' : 'source-atop';
-            drawElement(sCtx, { ...el, isEraser: false }, showInvisibleStrokes);
-            sCtx.restore();
-          } else {
-            drawElement(sCtx, el, showInvisibleStrokes);
+          for (const el of ephemEls) {
+            if (layer.alphaLock && layerEls.length > 0 && !el.isInvisibleStroke) {
+              const { compositeOperation, preserveComposite } = resolveAlphaLockDrawParams(el, true);
+              sCtx.save();
+              sCtx.globalCompositeOperation = compositeOperation;
+              drawElement(sCtx, el, showInvisibleStrokes, preserveComposite);
+              sCtx.restore();
+            } else {
+              drawElement(sCtx, el, showInvisibleStrokes);
+            }
           }
         }
       }
@@ -5059,6 +5173,7 @@ export interface RenderOptions {
     taperEnd: number;
     isEraser: boolean;
     layerId: string;
+    subLayer?: ArtSubLayer | 'all';
   } | null;
   previewShape?: CanvasElement | null;
   lassoPreviewPoints?: Point[] | null;
@@ -5128,6 +5243,7 @@ export interface RenderOptions {
     taperEnd: number;
     isEraser: boolean;
     layerId: string;
+    subLayer?: ArtSubLayer | 'all';
   }[];
   symmetryOverlay?: {
     mode: SymmetryMode;
@@ -5468,7 +5584,9 @@ export function renderCompositeCanvas(
       taperStart: opts.activeStroke.taperStart,
       taperEnd: opts.activeStroke.taperEnd,
       isEraser: opts.activeStroke.isEraser,
-      subLayer: opts.activeSubLayer,
+      subLayer:
+        opts.activeStroke.subLayer ||
+        (opts.activeStroke.isEraser ? 'all' : opts.activeSubLayer),
       isInvisibleStroke: opts.isInvisibleStrokeActive,
       swatchId: opts.activeSwatchId,
     });
@@ -5493,7 +5611,7 @@ export function renderCompositeCanvas(
           taperStart: st.taperStart,
           taperEnd: st.taperEnd,
           isEraser: st.isEraser,
-          subLayer: opts.activeSubLayer,
+          subLayer: st.subLayer || (st.isEraser ? 'all' : opts.activeSubLayer),
         });
       }
     });

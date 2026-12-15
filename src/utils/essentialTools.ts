@@ -1006,6 +1006,7 @@ export function bakePixelStroke(
     stroke: 'transparent',
     strokeWidth: 0,
     opacity: preview.isEraser ? 1 : preview.opacity,
+    ...(preview.isEraser ? { subLayer: 'all' as const } : {}),
   };
 }
 

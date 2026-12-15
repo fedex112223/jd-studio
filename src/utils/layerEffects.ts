@@ -7,7 +7,11 @@ import {
   Project,
   SelectionState,
 } from '../types/animation';
-import { drawElement, getCachedBitmap, registerBitmapCanvas } from './canvasRenderer';
+import {
+  getCachedBitmap,
+  registerBitmapCanvas,
+  renderOrderedLayerElements,
+} from './canvasRenderer';
 import { captureLayerArtwork } from './transformMesh';
 
 export interface AtmosphereFilterPresetDef {
@@ -3977,6 +3981,8 @@ function computeElementsSignature(
     )},${Math.round(el.height || 0)}:${el.fill || ''}:${el.stroke || ''}:${
       el.strokeWidth || 0
     }:${ptCount}:${pFirst}:${pLast}:${el.opacity}:${
+      el.isEraser ? 1 : 0
+    }:${el.subLayer || ''}:${el.brushStyle || ''}:${el.isInvisibleStroke ? 1 : 0}:${
       el.dataUrl ? el.dataUrl.length : ''
     }:${bReady}`;
   }
@@ -3996,9 +4002,14 @@ function captureLayerElementsDirect(
   const { canvas: fullCanvas, ctx: fCtx } = getPooledCanvas('capture_full', width, height, true);
   if (!fCtx) return null;
 
-  for (const el of layerEls) {
-    drawElement(fCtx, el);
-  }
+  renderOrderedLayerElements(
+    fCtx,
+    width,
+    height,
+    { id: layerId, lineArtVisible: true, colorArtVisible: true },
+    layerEls,
+    false
+  );
 
   const data = fCtx.getImageData(0, 0, width, height).data;
   let minX = width;

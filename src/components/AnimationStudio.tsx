@@ -98,6 +98,7 @@ import {
   resetStoredKeybinds,
   saveStoredKeybinds,
 } from '../utils/keybinds';
+import { resolveEraserSubLayer } from '../utils/eraserHelpers';
 import {
   analyzeAudioFile,
   buildSmoothCurvePoints,
@@ -1620,6 +1621,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     taperEnd: number;
     isEraser: boolean;
     layerId: string;
+    subLayer?: 'line-art' | 'color-art' | 'all';
   } | null>(null);
   const [previewShape, setPreviewShape] = useState<CanvasElement | null>(null);
 
@@ -5392,7 +5394,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     const taggedElements = newElements.map((el) => ({
       ...el,
-      subLayer: el.subLayer || activeSubLayer,
+      subLayer:
+        el.subLayer ||
+        (el.isEraser || el.type === 'erase-mask'
+          ? resolveEraserSubLayer(activeLayerMeta)
+          : activeSubLayer),
       ...(activeSwatchId && !el.swatchId && !el.isEraser && !el.isInvisibleStroke
         ? { swatchId: activeSwatchId }
         : {}),
@@ -10445,6 +10451,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const initSymW = symmetryEraser ? eraserSize : brushSize;
       smoothWidthRef.current = initSymW;
       drawPointWidthsRef.current = [initSymW];
+      const symSubLayer = symmetryEraser
+        ? resolveEraserSubLayer(project.layers.find((l) => l.id === activeLayerId))
+        : activeSubLayer;
       setActiveStroke({
         points: [symStartPt],
         pointWidths: [initSymW],
@@ -10458,6 +10467,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         taperEnd,
         isEraser: symmetryEraser,
         layerId: activeLayerId,
+        subLayer: symSubLayer,
       });
       return;
     }
@@ -10956,6 +10966,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       drawPointsRef.current = [startPt];
       smoothWidthRef.current = initW;
       drawPointWidthsRef.current = [initW];
+      const strokeSubLayer = isEr
+        ? resolveEraserSubLayer(project.layers.find((l) => l.id === activeLayerId))
+        : activeSubLayer;
       setActiveStroke({
         points: [startPt],
         pointWidths: [initW],
@@ -10974,6 +10987,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
         isEraser: isEr,
         layerId: activeLayerId,
+        subLayer: strokeSubLayer,
       });
 
       setPointerCircle({
@@ -12919,6 +12933,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         const symWidth = symmetryEraser ? eraserSize : brushSize;
         const symFill =
           !symmetryEraser && brushStyle === 'filled-outline-tube' ? tubeInnerColor : 'transparent';
+        const symSubLayer = symmetryEraser
+          ? resolveEraserSubLayer(project.layers.find((l) => l.id === activeLayerId))
+          : activeSubLayer;
         newEl = {
           id,
           layerId: activeLayerId,
@@ -12935,7 +12952,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           taperStart,
           taperEnd,
           isEraser: symmetryEraser,
-          subLayer: activeSubLayer,
+          subLayer: symSubLayer,
         };
         const mirrored = computeSymmetryStrokes(
           pts,
@@ -12961,7 +12978,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             taperStart,
             taperEnd,
             isEraser: symmetryEraser,
-            subLayer: activeSubLayer,
+            subLayer: symSubLayer,
           });
         });
       }
@@ -13126,6 +13143,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       }
 
       if (pts.length > 0) {
+        const resolvedSubLayer = isEr
+          ? resolveEraserSubLayer(project.layers.find((l) => l.id === activeLayerId))
+          : activeSubLayer;
         newEl = {
           id,
           layerId: activeLayerId,
@@ -13142,7 +13162,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           taperStart: selectedTool === 'vector-pencil' ? 0.85 : taperStart,
           taperEnd: selectedTool === 'vector-pencil' ? 0.85 : taperEnd,
           isEraser: isEr,
-          subLayer: activeSubLayer,
+          subLayer: resolvedSubLayer,
           isInvisibleStroke: isInv,
         };
       }

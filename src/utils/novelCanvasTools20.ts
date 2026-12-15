@@ -1,5 +1,5 @@
 import { ArtSubLayer, BrushStyle, CanvasElement, Point, Project } from '../types/animation';
-import { drawElement } from './canvasRenderer';
+import { registerBitmapCanvas, renderOrderedLayerElements } from './canvasRenderer';
 
 function parseHexRgb(hex: string): [number, number, number] {
   const clean = hex.trim().replace('#', '');
@@ -78,9 +78,14 @@ function renderLayerToOffscreen(
   c.height = h;
   const ctx = c.getContext('2d');
   if (!ctx) return null;
-  for (const el of layerEls) {
-    drawElement(ctx, el, false);
-  }
+  renderOrderedLayerElements(
+    ctx,
+    w,
+    h,
+    { id: layerId, lineArtVisible: true, colorArtVisible: true },
+    layerEls,
+    false
+  );
   return { canvas: c, ctx };
 }
 
@@ -327,6 +332,9 @@ export function performMagicColorErase(
   }
   maskCtx.putImageData(maskImg, 0, 0);
 
+  const maskUrl = maskCanvas.toDataURL('image/png');
+  registerBitmapCanvas(maskUrl, maskCanvas);
+
   return {
     id: `magice-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     layerId: activeLayerId,
@@ -335,11 +343,12 @@ export function performMagicColorErase(
     y: padMinY,
     width: bw,
     height: bh,
-    dataUrl: maskCanvas.toDataURL('image/png'),
+    dataUrl: maskUrl,
     fill: 'transparent',
     stroke: 'transparent',
     strokeWidth: 0,
     opacity: 1,
+    subLayer: 'all',
   };
 }
 

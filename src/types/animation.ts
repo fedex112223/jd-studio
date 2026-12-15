@@ -709,7 +709,7 @@ export interface CanvasElement {
   taperStart?: number;
   taperEnd?: number;
   isEraser?: boolean;
-  subLayer?: ArtSubLayer;
+  subLayer?: ArtSubLayer | 'all';
   isInvisibleStroke?: boolean;
   swatchId?: string;
 }
