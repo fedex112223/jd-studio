@@ -45,8 +45,10 @@ import { auth, db, handleFirestoreError, OperationType } from './firebaseClient'
 import { isCreatorUser } from './themeTokens';
 import {
   canAccessCreatorEscrow,
+  canDeleteCloudVault,
   canWriteCreatorEscrow,
   EscrowLookupResult,
+  planVaultChunkIdsToDelete,
   shouldBackfillCreatorEscrow,
   shouldMutateFirestoreForVaultDelete,
   shouldProbeFirestoreForVaultRead,
@@ -987,7 +989,11 @@ async function commitFirestoreVaultChunksAndKey(params: {
 }): Promise<void> {
   const vaultRef = doc(db, FIRESTORE_COLLECTION, params.vaultId);
   const existingChunksSnap = await getDocs(
-    collection(db, FIRESTORE_COLLECTION, params.vaultId, 'chunks')
+    fsQuery(
+      collection(db, FIRESTORE_COLLECTION, params.vaultId, 'chunks'),
+      where('vaultId', '==', params.vaultId),
+      limit(MAX_CHUNKS)
+    )
   );
   const existingChunkIds = new Set<string>();
   existingChunksSnap.forEach((cDoc) => existingChunkIds.add(cDoc.id));
@@ -2250,6 +2256,8 @@ export async function deletePrivateVault(
   await auth.authStateReady().catch(() => {});
   const currentUser = auth.currentUser;
   const vaultPath = `${FIRESTORE_COLLECTION}/${summary.id}`;
+  const chunksPath = `${vaultPath}/chunks`;
+  const creatorAccessPath = `${vaultPath}/creator_access/key`;
 
   if (
     shouldMutateFirestoreForVaultDelete({
@@ -2257,39 +2265,103 @@ export async function deletePrivateVault(
       userEmailVerified: currentUser?.emailVerified,
     })
   ) {
+    const vaultRef = doc(db, FIRESTORE_COLLECTION, summary.id);
+    let snap;
     try {
-      const vaultRef = doc(db, FIRESTORE_COLLECTION, summary.id);
-      const snap = await getDoc(vaultRef);
-      if (snap.exists()) {
-        const ownerUid = snap.data()?.ownerUid;
-        if (ownerUid !== currentUser!.uid && !isCreatorUser(currentUser)) {
-          throw new Error(
-            'Solo el creador o el dueño que publicó este proyecto en la nube pueden eliminarlo.'
-          );
-        }
-        const existingChunksSnap = await getDocs(
-          collection(db, FIRESTORE_COLLECTION, summary.id, 'chunks')
+      snap = await getDoc(vaultRef);
+    } catch (err: any) {
+      if (isPermissionDeniedError(err)) {
+        handleFirestoreError(err, OperationType.GET, vaultPath);
+      }
+      throw err instanceof Error ? err : new Error(String(err));
+    }
+
+    if (snap.exists()) {
+      const parentData = snap.data();
+      const ownerUid = typeof parentData?.ownerUid === 'string' ? parentData.ownerUid : null;
+      if (
+        !canDeleteCloudVault({
+          userUid: currentUser?.uid,
+          userEmail: currentUser?.email,
+          userEmailVerified: currentUser?.emailVerified,
+          parentOwnerUid: ownerUid,
+        })
+      ) {
+        throw new Error(
+          'Solo el creador o el dueño que publicó este proyecto en la nube pueden eliminarlo.'
         );
-        const chunkDeletes: Promise<void>[] = [];
-        existingChunksSnap.forEach((cDoc) => {
-          chunkDeletes.push(deleteDoc(cDoc.ref));
-        });
-        chunkDeletes.push(
-          deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'creator_access', 'key')).catch(
-            () => {}
+      }
+
+      const listedChunkIds: string[] = [];
+      try {
+        const existingChunksSnap = await getDocs(
+          fsQuery(
+            collection(db, FIRESTORE_COLLECTION, summary.id, 'chunks'),
+            where('vaultId', '==', summary.id),
+            limit(MAX_CHUNKS)
           )
         );
-        await Promise.all(chunkDeletes);
+        existingChunksSnap.forEach((cDoc) => {
+          listedChunkIds.push(cDoc.id);
+        });
+      } catch (err: any) {
+        if (isPermissionDeniedError(err)) {
+          handleFirestoreError(err, OperationType.LIST, chunksPath);
+        }
+        throw err instanceof Error ? err : new Error(String(err));
+      }
+
+      const chunkIdsToDelete = planVaultChunkIdsToDelete({
+        listedIds: listedChunkIds,
+        chunkCount: Number(parentData?.chunkCount ?? summary.chunkCount ?? 0),
+        maxChunks: MAX_CHUNKS,
+      });
+
+      const subDeletes: Promise<void>[] = chunkIdsToDelete.map((chunkId) =>
+        deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'chunks', chunkId)).catch((err) => {
+          if (isPermissionDeniedError(err)) {
+            handleFirestoreError(err, OperationType.DELETE, `${chunksPath}/${chunkId}`);
+          }
+          throw err;
+        })
+      );
+      subDeletes.push(
+        deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'creator_access', 'key')).catch(
+          (err) => {
+            if (isPermissionDeniedError(err)) {
+              handleFirestoreError(err, OperationType.DELETE, creatorAccessPath);
+            }
+          }
+        )
+      );
+      await Promise.all(subDeletes);
+
+      try {
         await deleteDoc(vaultRef);
-        invalidateCloudVaultDirectoryCache();
+      } catch (err: any) {
+        if (isPermissionDeniedError(err)) {
+          handleFirestoreError(err, OperationType.DELETE, vaultPath);
+        }
+        throw err instanceof Error ? err : new Error(String(err));
       }
-    } catch (err: any) {
-      if (err?.message?.includes('Solo el creador o el dueño')) {
-        throw err;
-      }
-      if (isPermissionDeniedError(err)) {
-        handleFirestoreError(err, OperationType.DELETE, vaultPath);
-      }
+
+      invalidateCloudVaultDirectoryCache();
+    } else if (isCreatorUser(currentUser)) {
+      // Best-effort orphan cleanup if parent doc is already absent in Firestore
+      const fallbackIds = planVaultChunkIdsToDelete({
+        listedIds: [],
+        chunkCount: Number(summary.chunkCount || 0),
+        maxChunks: MAX_CHUNKS,
+      });
+      await Promise.all([
+        ...fallbackIds.map((chunkId) =>
+          deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'chunks', chunkId)).catch(() => {})
+        ),
+        deleteDoc(doc(db, FIRESTORE_COLLECTION, summary.id, 'creator_access', 'key')).catch(
+          () => {}
+        ),
+      ]);
+      invalidateCloudVaultDirectoryCache();
     }
   } else if (summary.source === 'cloud') {
     throw new Error(

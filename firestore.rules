@@ -639,7 +639,14 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(vaultId)
-        && (existing().ownerUid == request.auth.uid || isCreator());
+        && (
+          isCreator()
+          || (
+            resource != null
+            && 'ownerUid' in existing()
+            && existing().ownerUid == request.auth.uid
+          )
+        );
 
       match /chunks/{chunkId} {
         allow get: if isValidId(vaultId)
@@ -650,10 +657,13 @@ service cloud.firestore {
             || (isSignedIn() && (get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid || isCreator()))
           );
 
-        allow list: if existing().vaultId == vaultId
-          && (
-            get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
-            || (isSignedIn() && (get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid || isCreator()))
+        allow list: if (isVerifiedUser() && isCreator())
+          || (
+            existing().vaultId == vaultId
+            && (
+              get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+              || (isSignedIn() && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid)
+            )
           );
 
         allow create: if isVerifiedUser()
@@ -679,9 +689,14 @@ service cloud.firestore {
 
         allow delete: if isVerifiedUser()
           && isValidId(vaultId)
-          && isValidChunkId(chunkId)
-          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
-          && (get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid || isCreator());
+          && (isValidChunkId(chunkId) || (isCreator() && isValidId(chunkId)))
+          && (
+            isCreator()
+            || (
+              exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+              && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            )
+          );
       }
 
       match /creator_access/{accessId} {
@@ -713,10 +728,12 @@ service cloud.firestore {
         allow delete: if isVerifiedUser()
           && isValidId(vaultId)
           && accessId == 'key'
-          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
           && (
             isCreator()
-            || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            || (
+              exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+              && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            )
           );
       }
     }

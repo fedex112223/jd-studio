@@ -804,7 +804,7 @@ export const UnlockPrivateVaultModal: React.FC<UnlockPrivateVaultModalProps> = (
         onDeleted(vault.id);
         onClose();
       } catch (err: any) {
-        setError(err?.message || 'No se pudo eliminar el proyecto remoto cifrado.');
+        setError(formatVaultUpdateError(err));
       } finally {
         setLoading(false);
       }

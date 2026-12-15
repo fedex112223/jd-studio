@@ -85,3 +85,40 @@ export function shouldMutateFirestoreForVaultDelete(params: {
 }): boolean {
   return Boolean(params.userUid && params.userEmailVerified);
 }
+
+export function canDeleteCloudVault(params: {
+  userUid?: string | null;
+  userEmail?: string | null;
+  userEmailVerified?: boolean | null;
+  parentOwnerUid?: string | null;
+}): boolean {
+  if (!params.userUid || !params.userEmailVerified) {
+    return false;
+  }
+  if (isVerifiedCreatorEmail(params.userEmail, params.userEmailVerified)) {
+    return true;
+  }
+  if (typeof params.parentOwnerUid !== 'string' || !params.parentOwnerUid) {
+    return false;
+  }
+  return params.parentOwnerUid === params.userUid;
+}
+
+export function planVaultChunkIdsToDelete(params: {
+  listedIds: Iterable<string>;
+  chunkCount?: number | null;
+  maxChunks?: number;
+}): string[] {
+  const cap = Math.max(1, Math.min(100, Math.round(params.maxChunks ?? 50)));
+  const ids = new Set<string>();
+  for (const id of params.listedIds) {
+    if (typeof id === 'string' && id.trim()) {
+      ids.add(id.trim());
+    }
+  }
+  const safeCount = Math.max(0, Math.min(cap, Math.round(Number(params.chunkCount) || 0)));
+  for (let i = 0; i < safeCount; i++) {
+    ids.add(String(i));
+  }
+  return Array.from(ids);
+}

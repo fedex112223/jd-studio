@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canAccessCreatorEscrow,
+  canDeleteCloudVault,
   canWriteCreatorEscrow,
   isVerifiedCreatorEmail,
+  planVaultChunkIdsToDelete,
   shouldBackfillCreatorEscrow,
   shouldMutateFirestoreForVaultDelete,
   shouldProbeFirestoreForVaultRead,
@@ -207,5 +209,82 @@ test('server/local vaults skip unauthenticated Firestore probes and deletes', ()
   assert.equal(
     shouldMutateFirestoreForVaultDelete({ userUid: 'u1', userEmailVerified: true }),
     true
+  );
+});
+
+test('canDeleteCloudVault allows verified owner or verified creator and blocks everyone else', () => {
+  assert.equal(
+    canDeleteCloudVault({
+      userUid: null,
+      userEmail: 'jonascapo283@gmail.com',
+      userEmailVerified: true,
+      parentOwnerUid: 'owner-1',
+    }),
+    false
+  );
+  assert.equal(
+    canDeleteCloudVault({
+      userUid: 'creator-uid',
+      userEmail: 'jonascapo283@gmail.com',
+      userEmailVerified: false,
+      parentOwnerUid: 'owner-1',
+    }),
+    false
+  );
+  assert.equal(
+    canDeleteCloudVault({
+      userUid: 'other-uid',
+      userEmail: 'other@example.com',
+      userEmailVerified: true,
+      parentOwnerUid: 'owner-1',
+    }),
+    false
+  );
+  assert.equal(
+    canDeleteCloudVault({
+      userUid: 'owner-1',
+      userEmail: 'owner@example.com',
+      userEmailVerified: true,
+      parentOwnerUid: 'owner-1',
+    }),
+    true
+  );
+  assert.equal(
+    canDeleteCloudVault({
+      userUid: 'TbX7RdoX4ndw3A77DwF3NGy3Ubs2',
+      userEmail: 'jonascapo283@gmail.com',
+      userEmailVerified: true,
+      parentOwnerUid: 'different-owner-uid',
+    }),
+    true
+  );
+  assert.equal(
+    canDeleteCloudVault({
+      userUid: 'TbX7RdoX4ndw3A77DwF3NGy3Ubs2',
+      userEmail: 'jonascapo283@gmail.com',
+      userEmailVerified: true,
+      parentOwnerUid: null,
+    }),
+    true
+  );
+});
+
+test('planVaultChunkIdsToDelete combines listed IDs with bounded 0..chunkCount-1 fallback', () => {
+  assert.deepEqual(
+    planVaultChunkIdsToDelete({
+      listedIds: ['0', '2'],
+      chunkCount: 3,
+      maxChunks: 50,
+    }).sort(),
+    ['0', '1', '2']
+  );
+
+  assert.deepEqual(
+    planVaultChunkIdsToDelete({
+      listedIds: [],
+      chunkCount: 2,
+      maxChunks: 50,
+    }),
+    ['0', '1']
   );
 });
