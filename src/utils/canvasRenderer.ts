@@ -1,4 +1,5 @@
 import {
+  AnimatedColorConfig,
   ArtSubLayer,
   BoneNode,
   BrushStyle,
@@ -31,10 +32,23 @@ import {
   resolveAlphaLockDrawParams,
   resolveElementEffectiveSubLayer,
 } from './eraserHelpers';
+import {
+  computeLocalStrokeWidth,
+  isWatercolorTextureBrush,
+  sampleArcLengthStamps,
+  smoothAndResamplePath,
+} from './brushEngineHelpers';
 import { Muxer, ArrayBufferTarget } from 'webm-muxer';
 import { drawDynamicBackground, preloadCustomDynamicBgImage } from './dynamicBackgrounds';
 import { evaluateCameraAtFrame } from './audioSync';
 import { computeTimelineTiming, findFrameIndexAtTime } from './speedTiming';
+import {
+  computeAnimatedDynamicScale,
+  evaluateAnimatedColorAt,
+  interpolateGradientStops,
+  normalizeAnimatedColorConfig,
+  StrokeGradientMode,
+} from './smartColorEngine';
 import type { EllipseGuideSession } from './proBrushAndCanvasTools';
 import {
   CelShadeSession,
@@ -160,9 +174,20 @@ const loadingUrls = new Set<string>();
 const softStampCache = new Map<string, HTMLCanvasElement>();
 const tintedCustomBrushCache = new Map<string, HTMLCanvasElement>();
 
-type GrainKind = 'cold-press' | 'charcoal-tooth' | 'canvas-weave' | 'felt-grain' | 'watercolor-tooth';
+type GrainKind =
+  | 'cold-press'
+  | 'charcoal-tooth'
+  | 'canvas-weave'
+  | 'felt-grain'
+  | 'watercolor-tooth'
+  | 'wc-granulation'
+  | 'wc-cotton-rough'
+  | 'wc-salt-bloom';
 type TexturedStampKind =
   | 'watercolor-wash'
+  | 'wc-bloom-puddle'
+  | 'wc-salt-rosette'
+  | 'wc-mineral-fleck'
   | 'oil-bristle'
   | 'gouache-dab'
   | 'chalk-crumb'
@@ -432,6 +457,29 @@ function getGrainMaskData(kind: GrainKind): Uint8Array {
         const fine = hashGrid2D(x, y, size, 23.1);
         val = fiberA * 0.44 + fiberB * 0.4 + fine * 0.16;
         val = Math.max(0, Math.min(1, (val - 0.45) * 1.3 + 0.62));
+      } else if (kind === 'wc-granulation') {
+        // Flocculating mineral pigment clumps settling into paper valleys
+        const valley = periodicNoise(u, v, 18, 4.1);
+        const clump = periodicNoise(u, v, 52, 9.7);
+        const grit = periodicNoise(u, v, 112, 17.5);
+        const speck = hashGrid2D(x, y, size, 29.3);
+        val = valley * 0.34 + clump * 0.36 + grit * 0.2 + speck * 0.1;
+        val = Math.max(0, Math.min(1, (val - 0.44) * 1.95 + 0.48));
+      } else if (kind === 'wc-cotton-rough') {
+        // Heavy 300gsm rough cotton paper weave + tooth peaks
+        const weaveU = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 24 + periodicNoise(u, v, 12, 3.3) * 1.2);
+        const weaveV = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 * 24 + periodicNoise(u, v, 12, 7.1) * 1.2);
+        const pulp = periodicNoise(u, v, 44, 11.2);
+        const tooth = periodicNoise(u, v, 92, 19.4);
+        val = Math.max(weaveU, weaveV) * 0.42 + pulp * 0.34 + tooth * 0.24;
+        val = Math.max(0, Math.min(1, (val - 0.46) * 1.75 + 0.5));
+      } else if (kind === 'wc-salt-bloom') {
+        // Mottled wet wash punctuated by subtle salt-crystal halo rings
+        const base = periodicNoise(u, v, 16, 5.1) * 0.45 + periodicNoise(u, v, 48, 13.7) * 0.35;
+        const crystal = periodicNoise(u, v, 28, 21.9);
+        const rim = Math.max(0, 1 - Math.abs(crystal - 0.56) * 7.5) * 0.35;
+        val = base + rim + hashGrid2D(x, y, size, 31.1) * 0.12;
+        val = Math.max(0, Math.min(1, (val - 0.42) * 1.65 + 0.52));
       } else {
         // watercolor-tooth: mottled granulating pools + fine paper bumps
         const pool = periodicNoise(u, v, 12, 2.8);
@@ -589,6 +637,86 @@ function getTexturedBrushStamp(
         sCtx.arc(gx, gy, gr, 0, Math.PI * 2);
       }
       sCtx.fill();
+    } else if (kind === 'wc-bloom-puddle') {
+      // Wet-on-wet capillary bloom: translucent core pushed outward into a crisp darker tide mark
+      const steps = 48;
+      const traceBloom = (mul: number) => {
+        sCtx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const a = (i / steps) * Math.PI * 2;
+          const wob =
+            0.76 +
+            0.14 * Math.sin(a * 4 + 0.9) +
+            0.09 * Math.cos(a * 7 + 1.3) +
+            0.05 * Math.sin(a * 11 + 2.1);
+          const rr = quantR * wob * mul;
+          const px = cx + Math.cos(a) * rr;
+          const py = cy + Math.sin(a) * rr;
+          if (i === 0) sCtx.moveTo(px, py);
+          else sCtx.lineTo(px, py);
+        }
+        sCtx.closePath();
+      };
+      const grad = sCtx.createRadialGradient(cx, cy, quantR * 0.08, cx, cy, quantR);
+      grad.addColorStop(0, 'rgba(255,255,255,0.12)');
+      grad.addColorStop(0.62, 'rgba(255,255,255,0.36)');
+      grad.addColorStop(0.88, 'rgba(255,255,255,0.82)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      traceBloom(1.0);
+      sCtx.fillStyle = grad;
+      sCtx.fill();
+      sCtx.globalCompositeOperation = 'source-in';
+      sCtx.fillStyle = color;
+      sCtx.fillRect(0, 0, size, size);
+      sCtx.globalCompositeOperation = 'source-over';
+      traceBloom(0.88);
+      sCtx.strokeStyle = darkRgb;
+      sCtx.lineWidth = Math.max(1.0, quantR * 0.13);
+      sCtx.globalAlpha = 0.55;
+      sCtx.stroke();
+    } else if (kind === 'wc-salt-rosette') {
+      // Authentic watercolor salt crystal bloom: soft pale lifted halo + feathered outer pigment ring + fine specks
+      const haloGrad = sCtx.createRadialGradient(cx, cy, 0.5, cx, cy, quantR * 0.92);
+      haloGrad.addColorStop(0, 'rgba(255,255,255,0.68)');
+      haloGrad.addColorStop(0.45, lightRgb);
+      haloGrad.addColorStop(0.76, color);
+      haloGrad.addColorStop(0.9, darkRgb);
+      haloGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      sCtx.fillStyle = haloGrad;
+      sCtx.globalAlpha = 0.42;
+      sCtx.beginPath();
+      sCtx.arc(cx, cy, quantR * 0.92, 0, Math.PI * 2);
+      sCtx.fill();
+
+      // Delicate radiating capillary feather wisps inside bloom
+      const rays = 10;
+      for (let i = 0; i < rays; i++) {
+        const a = (i / rays) * Math.PI * 2 + deterministicRand(i * 17) * 0.35;
+        const rIn = quantR * 0.18;
+        const rOut = quantR * (0.58 + deterministicRand(i * 29) * 0.28);
+        sCtx.strokeStyle = i % 2 === 0 ? 'rgba(255,255,255,0.55)' : darkRgb;
+        sCtx.lineWidth = Math.max(0.6, quantR * 0.08);
+        sCtx.globalAlpha = i % 2 === 0 ? 0.45 : 0.24;
+        sCtx.beginPath();
+        sCtx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
+        sCtx.lineTo(cx + Math.cos(a) * rOut, cy + Math.sin(a) * rOut);
+        sCtx.stroke();
+      }
+    } else if (kind === 'wc-mineral-fleck') {
+      // Clustered granulating mineral sediment specks
+      const flecks = Math.max(12, Math.min(36, Math.round(quantR * 1.3)));
+      for (let i = 0; i < flecks; i++) {
+        const a = deterministicRand(i * 23 + 5) * Math.PI * 2;
+        const d = Math.pow(deterministicRand(i * 37 + 11), 0.78) * quantR * 0.88;
+        const fx = cx + Math.cos(a) * d;
+        const fy = cy + Math.sin(a) * d;
+        const fr = Math.max(0.55, quantR * (0.045 + deterministicRand(i * 53) * 0.095));
+        sCtx.fillStyle = i % 3 === 0 ? darkRgb : color;
+        sCtx.globalAlpha = 0.28 + deterministicRand(i * 61) * 0.52;
+        sCtx.beginPath();
+        sCtx.arc(fx, fy, fr, 0, Math.PI * 2);
+        sCtx.fill();
+      }
     } else if (kind === 'oil-bristle') {
       // Grooved flat bristle dab with thick impasto ridges & subtle highlight lip
       const rx = quantR * 1.05;
@@ -865,41 +993,34 @@ function drawStarPath(
   ctx.closePath();
 }
 
-function smoothstep(t: number): number {
-  const c = Math.max(0, Math.min(1, t));
-  return c * c * (3 - 2 * c);
-}
-
 function deterministicRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return x - Math.floor(x);
 }
 
-/**
- * Generates evenly-spaced smoothed points along a quadratic curve through input points.
- */
-function sampleSmoothCurve(points: Point[], stepPx = 2.2): Point[] {
-  if (points.length <= 2) return points;
-  let approxTotal = 0;
-  for (let i = 1; i < points.length; i++) {
-    approxTotal += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+function strokeChiselRibbon(
+  ctx: CanvasRenderingContext2D,
+  sampled: Point[],
+  cumDist: number[],
+  getW: (idx: number) => number,
+  nibAngle: number,
+  strokeWidth: number
+) {
+  const spacing = Math.max(1.2, Math.min(2.8, strokeWidth * 0.12));
+  const stamps = sampleArcLengthStamps(sampled, cumDist, getW, spacing, true);
+  const thickScale = Math.max(0.18, Math.min(0.45, 2.8 / Math.max(4, strokeWidth)));
+  for (let i = 0; i < stamps.length; i++) {
+    const st = stamps[i];
+    const hw = Math.max(0.8, st.width * 0.62);
+    const hh = Math.max(0.7, st.width * thickScale * 0.5);
+    ctx.save();
+    ctx.translate(st.x, st.y);
+    ctx.rotate(nibAngle);
+    ctx.beginPath();
+    ctx.roundRect(-hw, -hh, hw * 2, hh * 2, Math.min(hh, 1.5));
+    ctx.fill();
+    ctx.restore();
   }
-  const effectiveStep = Math.max(1.0, Math.min(stepPx, approxTotal / Math.max(10, points.length * 4)));
-  const out: Point[] = [points[0]];
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i];
-    const p1 = points[i + 1];
-    const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-    const steps = Math.max(1, Math.ceil(segLen / effectiveStep));
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps;
-      out.push({
-        x: p0.x + (p1.x - p0.x) * t,
-        y: p0.y + (p1.y - p0.y) * t,
-      });
-    }
-  }
-  return out;
 }
 
 function strokeVariableWidth(
@@ -1039,23 +1160,29 @@ export function drawSmoothStroke(
     ctx.globalAlpha = opacity;
   }
 
-  if (points.length === 1) {
+  const renderSingleTapPoint = (tapPt: Point) => {
     if (
       !isEraser &&
       (brushStyle.startsWith('custom-') || customBrushCache.has(brushStyle))
     ) {
       const customCanvas = customBrushCache.get(brushStyle) || getCachedBitmap(brushStyle);
       if (customCanvas) {
-        stampCustomBrush(ctx, customCanvas, points[0].x, points[0].y, strokeWidth, strokeColor);
-        ctx.restore();
+        stampCustomBrush(ctx, customCanvas, tapPt.x, tapPt.y, strokeWidth, strokeColor);
         return;
       }
     }
     const r = computeSingleTapStrokeRadius(strokeWidth, taperStart, isEraser);
     if (!isEraser) {
       let stampKind: TexturedStampKind | null = null;
-      if (brushStyle === 'watercolor' || brushStyle === 'wet-wash') stampKind = 'watercolor-wash';
-      else if (brushStyle === 'oil-impasto') stampKind = 'oil-bristle';
+      if (brushStyle === 'watercolor' || brushStyle === 'wet-wash' || brushStyle === 'wc-cold-press-wash' || brushStyle === 'wc-soft-glaze' || brushStyle === 'wc-bleed-feather' || brushStyle === 'wc-ink-wash-sumi') {
+        stampKind = 'watercolor-wash';
+      } else if (brushStyle === 'wc-pigment-bloom' || brushStyle === 'wc-wet-edge-pool') {
+        stampKind = 'wc-bloom-puddle';
+      } else if (brushStyle === 'wc-salt-crystal') {
+        stampKind = 'wc-salt-rosette';
+      } else if (brushStyle === 'wc-granulation-mineral' || brushStyle === 'wc-dry-paper-drag' || brushStyle === 'wc-rough-cotton') {
+        stampKind = 'wc-mineral-fleck';
+      } else if (brushStyle === 'oil-impasto') stampKind = 'oil-bristle';
       else if (brushStyle === 'gouache' || brushStyle === 'tempera' || brushStyle === 'acrylic-flat')
         stampKind = 'gouache-dab';
       else if (brushStyle === 'pastel-chalk' || brushStyle === 'conte-crayon') stampKind = 'chalk-crumb';
@@ -1065,15 +1192,17 @@ export function drawSmoothStroke(
 
       if (stampKind) {
         const sr = Math.max(4, r * 1.35);
+        if (isWatercolorTextureBrush(brushStyle)) {
+          ctx.globalAlpha = opacity * 0.78;
+        }
         const stamp = getTexturedBrushStamp(stampKind, strokeColor, sr);
-        ctx.drawImage(stamp, points[0].x - sr, points[0].y - sr, sr * 2, sr * 2);
-        ctx.restore();
+        ctx.drawImage(stamp, tapPt.x - sr, tapPt.y - sr, sr * 2, sr * 2);
         return;
       }
 
       if (brushStyle === 'sakura-petals') {
-        const px = points[0].x;
-        const py = points[0].y;
+        const px = tapPt.x;
+        const py = tapPt.y;
         const ps = Math.max(5, strokeWidth * 0.72);
         ctx.save();
         ctx.translate(px, py);
@@ -1089,13 +1218,12 @@ export function drawSmoothStroke(
         ctx.globalAlpha = opacity * 0.92;
         ctx.fill();
         ctx.restore();
-        ctx.restore();
         return;
       }
 
       if (brushStyle === 'glitter-shimmer') {
-        const px = points[0].x;
-        const py = points[0].y;
+        const px = tapPt.x;
+        const py = tapPt.y;
         const arm = Math.max(5, strokeWidth * 0.85);
         const thin = Math.max(1, arm * 0.18);
         const orb = getSoftBrushStamp(strokeColor, arm * 1.2, 0.9);
@@ -1111,20 +1239,18 @@ export function drawSmoothStroke(
         ctx.quadraticCurveTo(px - thin, py - thin, px, py - arm);
         ctx.closePath();
         ctx.fill();
-        ctx.restore();
         return;
       }
 
       if (brushStyle === 'neon-laser-double') {
         const orb = getSoftBrushStamp(strokeColor, r * 2.1, 0.92);
         ctx.globalAlpha = opacity * 0.65;
-        ctx.drawImage(orb, points[0].x - r * 2.1, points[0].y - r * 2.1, r * 4.2, r * 4.2);
+        ctx.drawImage(orb, tapPt.x - r * 2.1, tapPt.y - r * 2.1, r * 4.2, r * 4.2);
         ctx.fillStyle = '#ffffff';
         ctx.globalAlpha = opacity;
         ctx.beginPath();
-        ctx.arc(points[0].x, points[0].y, Math.max(1.2, r * 0.52), 0, Math.PI * 2);
+        ctx.arc(tapPt.x, tapPt.y, Math.max(1.2, r * 0.52), 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
         return;
       }
 
@@ -1136,26 +1262,24 @@ export function drawSmoothStroke(
         ctx.fillStyle = strokeColor;
         ctx.globalAlpha = opacity;
         ctx.beginPath();
-        ctx.arc(points[0].x, points[0].y, r, 0, Math.PI * 2);
+        ctx.arc(tapPt.x, tapPt.y, r, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = innerCol;
         ctx.beginPath();
-        ctx.arc(points[0].x, points[0].y, Math.max(1, r * 0.62), 0, Math.PI * 2);
+        ctx.arc(tapPt.x, tapPt.y, Math.max(1, r * 0.62), 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
         return;
       }
 
       if (brushStyle === 'chrome-highlight') {
         const orb = getSoftBrushStamp(strokeColor, r * 1.9, 0.9);
         ctx.globalAlpha = opacity * 0.65;
-        ctx.drawImage(orb, points[0].x - r * 1.9, points[0].y - r * 1.9, r * 3.8, r * 3.8);
+        ctx.drawImage(orb, tapPt.x - r * 1.9, tapPt.y - r * 1.9, r * 3.8, r * 3.8);
         ctx.fillStyle = '#ffffff';
         ctx.globalAlpha = opacity * 0.96;
         ctx.beginPath();
-        ctx.arc(points[0].x, points[0].y, Math.max(1.2, r * 0.5), 0, Math.PI * 2);
+        ctx.arc(tapPt.x, tapPt.y, Math.max(1.2, r * 0.5), 0, Math.PI * 2);
         ctx.fill();
-        ctx.restore();
         return;
       }
 
@@ -1163,65 +1287,55 @@ export function drawSmoothStroke(
         const outerR = Math.max(4, r * 1.75);
         const orb = getSoftBrushStamp(strokeColor, outerR, brushStyle === 'airbrush-hard-edge' ? 0.55 : 0.92);
         ctx.globalAlpha = opacity * 0.72;
-        ctx.drawImage(orb, points[0].x - outerR, points[0].y - outerR, outerR * 2, outerR * 2);
+        ctx.drawImage(orb, tapPt.x - outerR, tapPt.y - outerR, outerR * 2, outerR * 2);
         if (brushStyle === 'airbrush-neon-bloom') {
           const core = getSoftBrushStamp('#ffffff', Math.max(2.5, r * 0.8), 0.7);
           ctx.globalAlpha = opacity * 0.92;
-          ctx.drawImage(core, points[0].x - r * 0.8, points[0].y - r * 0.8, r * 1.6, r * 1.6);
+          ctx.drawImage(core, tapPt.x - r * 0.8, tapPt.y - r * 0.8, r * 1.6, r * 1.6);
         } else if (brushStyle === 'airbrush-dual-gradient') {
           const sec = secondaryColor && secondaryColor !== 'transparent' ? secondaryColor : '#38bdf8';
           const core = getSoftBrushStamp(sec, Math.max(3, r * 1.05), 0.85);
           ctx.globalAlpha = opacity * 0.75;
-          ctx.drawImage(core, points[0].x - r * 1.05, points[0].y - r * 1.05, r * 2.1, r * 2.1);
+          ctx.drawImage(core, tapPt.x - r * 1.05, tapPt.y - r * 1.05, r * 2.1, r * 2.1);
         }
-        ctx.restore();
         return;
       }
     }
     ctx.beginPath();
-    ctx.arc(points[0].x, points[0].y, r, 0, Math.PI * 2);
+    ctx.arc(tapPt.x, tapPt.y, r, 0, Math.PI * 2);
     ctx.fill();
+  };
+
+  if (points.length === 1) {
+    renderSingleTapPoint(points[0]);
     ctx.restore();
     return;
   }
 
-  const baseStep = Math.max(1.5, Math.min(4.2, strokeWidth * 0.16));
-  const sampled = sampleSmoothCurve(points, baseStep);
-  const cumDist: number[] = [0];
-  let totalLen = 0;
-  for (let i = 1; i < sampled.length; i++) {
-    totalLen += Math.hypot(sampled[i].x - sampled[i - 1].x, sampled[i].y - sampled[i - 1].y);
-    cumDist.push(totalLen);
-  }
+  const baseStep = Math.max(1.4, Math.min(3.5, strokeWidth * 0.14));
+  const resampled = smoothAndResamplePath(
+    points,
+    baseStep,
+    !isEraser ? pointWidths : undefined
+  );
+  const sampled = resampled.points;
+  const sampledWidths = resampled.widths;
+  const cumDist = resampled.cumDist;
+  const totalLen = resampled.totalLen;
 
-  const hasCustomWidths = !isEraser && Boolean(pointWidths && pointWidths.length >= 2);
-  const hasTaper = !isEraser && (taperStart < 0.99 || taperEnd < 0.99 || hasCustomWidths);
-  const startZone = Math.min(totalLen * 0.35, Math.max(20, strokeWidth * 5));
-  const endZone = Math.min(totalLen * 0.38, Math.max(20, strokeWidth * 5.5));
+  const hasCustomWidths = !isEraser && Boolean(sampledWidths && sampledWidths.length === sampled.length);
 
   const getWidthAt = (idx: number): number => {
-    let baseW = strokeWidth;
-    if (hasCustomWidths && pointWidths && pointWidths.length >= 2) {
-      const ratio = sampled.length > 1 ? idx / (sampled.length - 1) : 0;
-      const fIdx = ratio * (pointWidths.length - 1);
-      const i0 = Math.floor(fIdx);
-      const i1 = Math.min(pointWidths.length - 1, i0 + 1);
-      const frac = fIdx - i0;
-      baseW = pointWidths[i0] + (pointWidths[i1] - pointWidths[i0]) * frac;
-    }
-    if (!hasTaper || totalLen < 2) return Math.max(0.8, baseW);
-    const s = cumDist[idx];
-    let mult = 1;
-    if (taperStart < 1 && s < startZone) {
-      const k = smoothstep(s / Math.max(1, startZone));
-      mult *= taperStart + (1 - taperStart) * k;
-    }
-    const rem = totalLen - s;
-    if (taperEnd < 1 && rem < endZone) {
-      const k = smoothstep(rem / Math.max(1, endZone));
-      mult *= taperEnd + (1 - taperEnd) * k;
-    }
-    return Math.max(0.8, baseW * mult);
+    const baseW =
+      hasCustomWidths && sampledWidths ? sampledWidths[idx] ?? strokeWidth : strokeWidth;
+    return computeLocalStrokeWidth({
+      baseWidth: baseW,
+      strokeWidth,
+      s: cumDist[idx] ?? 0,
+      totalLen,
+      taperStart,
+      taperEnd,
+    });
   };
 
   // Eraser or uniform crisp path
@@ -1245,27 +1359,20 @@ export function drawSmoothStroke(
     return;
   }
 
+  if (totalLen < 0.5 || sampled.length <= 1) {
+    renderSingleTapPoint(sampled[0] || points[0]);
+    ctx.restore();
+    return;
+  }
+
   if (brushStyle.startsWith('custom-') || customBrushCache.has(brushStyle)) {
     const customCanvas = customBrushCache.get(brushStyle) || getCachedBitmap(brushStyle);
     if (customCanvas) {
       const stampSpacing = Math.max(1.2, strokeWidth * 0.12);
-      let distSinceLastStamp = stampSpacing;
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, stampSpacing, true);
       ctx.globalAlpha = opacity;
-
-      for (let i = 0; i < sampled.length; i++) {
-        const pt = sampled[i];
-        const w = getWidthAt(i);
-        if (i === 0) {
-          stampCustomBrush(ctx, customCanvas, pt.x, pt.y, w, strokeColor);
-        } else {
-          const prev = sampled[i - 1];
-          const d = Math.hypot(pt.x - prev.x, pt.y - prev.y);
-          distSinceLastStamp += d;
-          if (distSinceLastStamp >= stampSpacing) {
-            stampCustomBrush(ctx, customCanvas, pt.x, pt.y, w, strokeColor);
-            distSinceLastStamp = 0;
-          }
-        }
+      for (const st of stamps) {
+        stampCustomBrush(ctx, customCanvas, st.x, st.y, st.width, strokeColor);
       }
       ctx.restore();
       return;
@@ -1330,25 +1437,11 @@ export function drawSmoothStroke(
     ctx.lineJoin = 'round';
     if (brushStyle === 'chisel-marker' || brushStyle === 'gothic-nib') {
       const nibAngle = brushStyle === 'gothic-nib' ? (35 * Math.PI) / 180 : (-30 * Math.PI) / 180;
-      const cosA = Math.cos(nibAngle);
-      const sinA = Math.sin(nibAngle);
       ctx.globalAlpha = opacity * (brushStyle === 'chisel-marker' ? 0.8 : 0.95);
       if (brushStyle === 'chisel-marker') {
         ctx.fillStyle = getGrainPattern(ctx, strokeColor, 'felt-grain', 170, 0.95);
       }
-      ctx.beginPath();
-      for (let i = 1; i < sampled.length; i++) {
-        const p0 = sampled[i - 1];
-        const p1 = sampled[i];
-        const w0 = getWidthAt(i - 1) * 0.62;
-        const w1 = getWidthAt(i) * 0.62;
-        ctx.moveTo(p0.x - cosA * w0, p0.y - sinA * w0);
-        ctx.lineTo(p0.x + cosA * w0, p0.y + sinA * w0);
-        ctx.lineTo(p1.x + cosA * w1, p1.y + sinA * w1);
-        ctx.lineTo(p1.x - cosA * w1, p1.y - sinA * w1);
-        ctx.closePath();
-      }
-      ctx.fill();
+      strokeChiselRibbon(ctx, sampled, cumDist, getWidthAt, nibAngle, strokeWidth);
       ctx.restore();
       return;
     }
@@ -1374,19 +1467,7 @@ export function drawSmoothStroke(
 
   if (brushStyle === 'flat-ribbon') {
     ctx.globalAlpha = opacity * 0.9;
-    ctx.beginPath();
-    for (let i = 1; i < sampled.length; i++) {
-      const n0 = getNormalAt(i - 1);
-      const n1 = getNormalAt(i);
-      const r0 = getWidthAt(i - 1) * 0.55;
-      const r1 = getWidthAt(i) * 0.55;
-      ctx.moveTo(sampled[i - 1].x - n0.nx * r0, sampled[i - 1].y - n0.ny * r0);
-      ctx.lineTo(sampled[i - 1].x + n0.nx * r0, sampled[i - 1].y + n0.ny * r0);
-      ctx.lineTo(sampled[i].x + n1.nx * r1, sampled[i].y + n1.ny * r1);
-      ctx.lineTo(sampled[i].x - n1.nx * r1, sampled[i].y - n1.ny * r1);
-      ctx.closePath();
-    }
-    ctx.fill();
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(1, getWidthAt(i) * 1.1));
     ctx.restore();
     return;
   }
@@ -1394,32 +1475,27 @@ export function drawSmoothStroke(
   // --- TEXTURAS Y EFECTOS (Optimized soft radial + misted overspray) ---
   if (brushStyle === 'airbrush' || brushStyle === 'blend-smear') {
     const isBlend = brushStyle === 'blend-smear';
-    const spacing = Math.max(2.5, strokeWidth * 0.28);
+    const spacing = Math.max(2.2, strokeWidth * 0.24);
     const radMult = isBlend ? 1.55 : 1.18;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
     ctx.globalAlpha = opacity * (isBlend ? 0.14 : 0.22);
-    let acc = spacing;
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const r = Math.max(4, getWidthAt(i) * radMult);
+    for (const st of stamps) {
+      const r = Math.max(4, st.width * radMult);
       const stamp = getSoftBrushStamp(strokeColor, r, isBlend ? 0.94 : 0.88);
-      ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+      ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
     }
-    // Fine nozzle overspray mist on airbrush so it has subtle atmospheric grain
     if (!isBlend) {
+      const mistStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3, strokeWidth * 0.28), true);
       ctx.fillStyle = strokeColor;
       ctx.globalAlpha = opacity * 0.28;
       ctx.beginPath();
-      const mistStep = sampled.length > 140 ? 2 : 1;
-      for (let i = 0; i < sampled.length; i += mistStep) {
-        const w = getWidthAt(i);
+      for (const st of mistStamps) {
+        const w = st.width;
         for (let m = 0; m < 3; m++) {
-          const ang = deterministicRand(i * 31 + m * 17) * Math.PI * 2;
-          const dist = (0.35 + deterministicRand(i * 47 + m * 23) * 0.88) * w;
-          const mx = sampled[i].x + Math.cos(ang) * dist;
-          const my = sampled[i].y + Math.sin(ang) * dist;
+          const ang = deterministicRand(st.stampIndex * 31 + m * 17) * Math.PI * 2;
+          const dist = (0.35 + deterministicRand(st.stampIndex * 47 + m * 23) * 0.88) * w;
+          const mx = st.x + Math.cos(ang) * dist;
+          const my = st.y + Math.sin(ang) * dist;
           const mr = Math.max(0.45, Math.min(1.2, w * 0.07));
           ctx.moveTo(mx + mr, my);
           ctx.arc(mx, my, mr, 0, Math.PI * 2);
@@ -1437,16 +1513,12 @@ export function drawSmoothStroke(
       const isVelvet = brushStyle === 'airbrush-velvet-shader';
       const spacing = Math.max(2, strokeWidth * (isVelvet ? 0.22 : 0.2));
       const radMult = isVelvet ? 1.85 : 1.45;
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * (isVelvet ? 0.11 : 0.16);
-      let acc = spacing;
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const r = Math.max(5, getWidthAt(i) * radMult);
+      for (const st of stamps) {
+        const r = Math.max(5, st.width * radMult);
         const stamp = getSoftBrushStamp(strokeColor, r, isVelvet ? 0.96 : 0.93);
-        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+        ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
       }
       ctx.restore();
       return;
@@ -1455,19 +1527,14 @@ export function drawSmoothStroke(
     if (brushStyle === 'airbrush-hard-edge' || brushStyle === 'airbrush-stencil-crisp') {
       const isStencil = brushStyle === 'airbrush-stencil-crisp';
       const spacing = Math.max(2, strokeWidth * 0.22);
-      let acc = spacing;
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * (isStencil ? 0.24 : 0.28);
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const r = Math.max(3.5, getWidthAt(i) * (isStencil ? 1.1 : 1.0));
+      for (const st of stamps) {
+        const r = Math.max(3.5, st.width * (isStencil ? 1.1 : 1.0));
         const stamp = getSoftBrushStamp(strokeColor, r, isStencil ? 0.35 : 0.52);
-        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+        ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
       }
       if (isStencil) {
-        // Sharp inner core spine for stencil clean airbrush mask look
         ctx.strokeStyle = strokeColor;
         ctx.globalAlpha = opacity * 0.42;
         ctx.lineCap = 'round';
@@ -1480,32 +1547,27 @@ export function drawSmoothStroke(
 
     if (brushStyle === 'airbrush-stipple-noise' || brushStyle === 'airbrush-spatter-mist') {
       const isSpatter = brushStyle === 'airbrush-spatter-mist';
-      const spacing = Math.max(2.5, strokeWidth * 0.28);
-      let acc = spacing;
+      const spacing = Math.max(2.5, strokeWidth * 0.26);
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * (isSpatter ? 0.14 : 0.18);
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const r = Math.max(4, getWidthAt(i) * 1.25);
+      for (const st of stamps) {
+        const r = Math.max(4, st.width * 1.25);
         const stamp = getSoftBrushStamp(strokeColor, r, 0.9);
-        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+        ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
       }
       ctx.fillStyle = strokeColor;
       ctx.globalAlpha = opacity * (isSpatter ? 0.46 : 0.36);
       ctx.beginPath();
-      const countPerPt = isSpatter ? 7 : 5;
-      const step = sampled.length > 160 ? 2 : 1;
-      for (let i = 0; i < sampled.length; i += step) {
-        const w = getWidthAt(i);
+      const countPerPt = isSpatter ? 6 : 4;
+      for (const st of stamps) {
+        const w = st.width;
         for (let m = 0; m < countPerPt; m++) {
-          const ang = deterministicRand(i * 41 + m * 19) * Math.PI * 2;
-          const dist = Math.pow(deterministicRand(i * 53 + m * 29), 0.72) * w * (isSpatter ? 1.55 : 1.15);
-          const mx = sampled[i].x + Math.cos(ang) * dist;
-          const my = sampled[i].y + Math.sin(ang) * dist;
+          const ang = deterministicRand(st.stampIndex * 41 + m * 19) * Math.PI * 2;
+          const dist = Math.pow(deterministicRand(st.stampIndex * 53 + m * 29), 0.72) * w * (isSpatter ? 1.55 : 1.15);
+          const mx = st.x + Math.cos(ang) * dist;
+          const my = st.y + Math.sin(ang) * dist;
           const mr = isSpatter
-            ? Math.max(0.55, Math.min(2.2, w * (0.04 + deterministicRand(i * 11 + m) * 0.1)))
+            ? Math.max(0.55, Math.min(2.2, w * (0.04 + deterministicRand(st.stampIndex * 11 + m) * 0.1)))
             : Math.max(0.45, Math.min(1.15, w * 0.065));
           ctx.moveTo(mx + mr, my);
           ctx.arc(mx, my, mr, 0, Math.PI * 2);
@@ -1517,17 +1579,13 @@ export function drawSmoothStroke(
     }
 
     if (brushStyle === 'airbrush-neon-bloom') {
-      const spacing = Math.max(2.5, strokeWidth * 0.25);
-      let acc = spacing;
+      const spacing = Math.max(2.5, strokeWidth * 0.24);
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * 0.24;
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const r = Math.max(6, getWidthAt(i) * 1.95);
+      for (const st of stamps) {
+        const r = Math.max(6, st.width * 1.95);
         const stamp = getSoftBrushStamp(strokeColor, r, 0.94);
-        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+        ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
       }
       ctx.strokeStyle = strokeColor;
       ctx.globalAlpha = opacity * 0.65;
@@ -1545,55 +1603,39 @@ export function drawSmoothStroke(
       const innerColor =
         secondaryColor && secondaryColor !== 'transparent' ? secondaryColor : '#38bdf8';
       const spacing = Math.max(2.4, strokeWidth * 0.24);
-      let acc = spacing;
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * 0.2;
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const w = getWidthAt(i);
-        const rOut = Math.max(5, w * 1.55);
+      for (const st of stamps) {
+        const rOut = Math.max(5, st.width * 1.55);
         const stampOut = getSoftBrushStamp(strokeColor, rOut, 0.92);
-        ctx.drawImage(stampOut, sampled[i].x - rOut, sampled[i].y - rOut, rOut * 2, rOut * 2);
+        ctx.drawImage(stampOut, st.x - rOut, st.y - rOut, rOut * 2, rOut * 2);
       }
-      acc = spacing;
       ctx.globalAlpha = opacity * 0.22;
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const w = getWidthAt(i);
-        const rIn = Math.max(3, w * 0.85);
+      for (const st of stamps) {
+        const rIn = Math.max(3, st.width * 0.85);
         const stampIn = getSoftBrushStamp(innerColor, rIn, 0.84);
-        ctx.drawImage(stampIn, sampled[i].x - rIn, sampled[i].y - rIn, rIn * 2, rIn * 2);
+        ctx.drawImage(stampIn, st.x - rIn, st.y - rIn, rIn * 2, rIn * 2);
       }
       ctx.restore();
       return;
     }
 
     if (brushStyle === 'airbrush-starlight-dust') {
-      const spacing = Math.max(3, strokeWidth * 0.28);
-      let acc = spacing;
+      const spacing = Math.max(2.8, strokeWidth * 0.26);
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * 0.16;
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const r = Math.max(5, getWidthAt(i) * 1.6);
+      for (const st of stamps) {
+        const r = Math.max(5, st.width * 1.6);
         const stamp = getSoftBrushStamp(strokeColor, r, 0.94);
-        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+        ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
       }
-      // Twinkling micro-starlight specks & tiny cross glints
-      const starStep = Math.max(2, Math.floor(sampled.length / 24));
-      for (let i = 0; i < sampled.length; i += starStep) {
-        const w = Math.max(4, getWidthAt(i));
+      const starStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(10, strokeWidth * 0.95), true);
+      for (const st of starStamps) {
+        const w = Math.max(4, st.width);
         for (let k = 0; k < 2; k++) {
-          const h = i * 67 + k * 41;
-          const sx = sampled[i].x + (deterministicRand(h) - 0.5) * w * 2.5;
-          const sy = sampled[i].y + (deterministicRand(h + 3) - 0.5) * w * 2.5;
+          const h = st.stampIndex * 67 + k * 41;
+          const sx = st.x + (deterministicRand(h) - 0.5) * w * 2.5;
+          const sy = st.y + (deterministicRand(h + 3) - 0.5) * w * 2.5;
           const sz = Math.max(1, w * (0.08 + deterministicRand(h + 9) * 0.16));
           ctx.fillStyle = k === 0 ? '#ffffff' : strokeColor;
           ctx.globalAlpha = opacity * 0.88;
@@ -1618,38 +1660,31 @@ export function drawSmoothStroke(
 
     if (brushStyle === 'airbrush-graffiti-cap') {
       const spacing = Math.max(2.2, strokeWidth * 0.22);
-      let acc = spacing;
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * 0.26;
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const w = getWidthAt(i);
-        const r = Math.max(4.5, w * 1.25);
+      for (const st of stamps) {
+        const r = Math.max(4.5, st.width * 1.25);
         const stamp = getSoftBrushStamp(strokeColor, r, 0.75);
-        ctx.drawImage(stamp, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+        ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
       }
-      // Dense fat-cap overspray specks + occasional gravity drip
       ctx.fillStyle = strokeColor;
       ctx.globalAlpha = opacity * 0.5;
       ctx.beginPath();
-      const step = sampled.length > 150 ? 2 : 1;
-      for (let i = 0; i < sampled.length; i += step) {
-        const w = getWidthAt(i);
+      for (const st of stamps) {
+        const w = st.width;
         for (let m = 0; m < 4; m++) {
-          const ang = deterministicRand(i * 37 + m * 13) * Math.PI * 2;
-          const dist = (0.45 + deterministicRand(i * 61 + m * 23) * 1.15) * w;
-          const mx = sampled[i].x + Math.cos(ang) * dist;
-          const my = sampled[i].y + Math.sin(ang) * dist;
+          const ang = deterministicRand(st.stampIndex * 37 + m * 13) * Math.PI * 2;
+          const dist = (0.45 + deterministicRand(st.stampIndex * 61 + m * 23) * 1.15) * w;
+          const mx = st.x + Math.cos(ang) * dist;
+          const my = st.y + Math.sin(ang) * dist;
           const mr = Math.max(0.6, Math.min(1.8, w * 0.08));
           ctx.moveTo(mx + mr, my);
           ctx.arc(mx, my, mr, 0, Math.PI * 2);
         }
-        if (i % 19 === 7 && w >= 6) {
-          const dripLen = w * (1.1 + deterministicRand(i * 17) * 1.8);
-          const dx = sampled[i].x + (deterministicRand(i * 23) - 0.5) * w * 0.5;
-          const dy = sampled[i].y + w * 0.4;
+        if (st.stampIndex % 11 === 4 && w >= 6) {
+          const dripLen = w * (1.1 + deterministicRand(st.stampIndex * 17) * 1.8);
+          const dx = st.x + (deterministicRand(st.stampIndex * 23) - 0.5) * w * 0.5;
+          const dy = st.y + w * 0.4;
           const dr = Math.max(0.8, w * 0.09);
           ctx.moveTo(dx + dr, dy);
           ctx.ellipse(dx, dy + dripLen * 0.5, dr, dripLen * 0.5, 0, 0, Math.PI * 2);
@@ -1661,21 +1696,15 @@ export function drawSmoothStroke(
     }
 
     if (brushStyle === 'airbrush-directional-fan') {
-      const spacing = Math.max(2.5, strokeWidth * 0.25);
-      let acc = spacing;
+      const spacing = Math.max(2.4, strokeWidth * 0.24);
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
       ctx.globalAlpha = opacity * 0.2;
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const w = getWidthAt(i);
-        const r = Math.max(5, w * 1.35);
-        const { ang } = getNormalAt(i);
+      for (const st of stamps) {
+        const r = Math.max(5, st.width * 1.35);
         const stamp = getSoftBrushStamp(strokeColor, r, 0.85);
         ctx.save();
-        ctx.translate(sampled[i].x, sampled[i].y);
-        ctx.rotate(ang);
+        ctx.translate(st.x, st.y);
+        ctx.rotate(st.ang);
         ctx.scale(0.45, 1.45);
         ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
         ctx.restore();
@@ -1690,42 +1719,36 @@ export function drawSmoothStroke(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Rotated organic watercolor-wash puddles with wet capillary pigment rings
-    const spacing = Math.max(4, strokeWidth * (isWet ? 0.36 : 0.42));
-    let acc = spacing;
-    ctx.globalAlpha = opacity * (isWet ? 0.28 : 0.34);
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = getWidthAt(i);
-      const r = Math.max(5, w * (isWet ? 1.12 : 0.92));
-      const { ang } = getNormalAt(i);
-      const twist = ang + (deterministicRand(i * 19) - 0.5) * 1.4;
+    // Continuous watercolor-tooth wash ribbon so stroke always follows the finger smoothly
+    ctx.globalAlpha = opacity * (isWet ? 0.34 : 0.48);
+    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 26, 1.35);
+    strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * (isWet ? 1.22 : 0.98));
+
+    // Overlapping organic watercolor-wash puddles along exact arc-length intervals
+    const spacing = Math.max(2.6, strokeWidth * (isWet ? 0.28 : 0.32));
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
+    ctx.globalAlpha = opacity * (isWet ? 0.24 : 0.28);
+    for (const st of stamps) {
+      const r = Math.max(5, st.width * (isWet ? 1.08 : 0.9));
+      const twist = st.ang + (deterministicRand(st.stampIndex * 19) - 0.5) * 1.4;
       const stamp = getTexturedBrushStamp('watercolor-wash', strokeColor, r);
       ctx.save();
-      ctx.translate(sampled[i].x, sampled[i].y);
+      ctx.translate(st.x, st.y);
       ctx.rotate(twist);
       ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
       ctx.restore();
     }
 
-    // Internal granulating watercolor-tooth wash ribbon
-    ctx.globalAlpha = opacity * (isWet ? 0.28 : 0.44);
-    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 24, 1.35);
-    strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * (isWet ? 1.25 : 0.96));
-
-    // Organic wobbly pigment backrun rim on wet-wash
+    // Organic capillary backrun rim on wet-wash
     if (isWet) {
       ctx.strokeStyle = strokeColor;
-      ctx.globalAlpha = opacity * 0.28;
+      ctx.globalAlpha = opacity * 0.26;
       ctx.lineWidth = Math.max(0.9, strokeWidth * 0.11);
       for (const side of [-1, 1]) {
         ctx.beginPath();
         for (let i = 0; i < sampled.length; i++) {
           const { nx, ny } = getNormalAt(i);
-          const wob = 0.72 + deterministicRand(i * 23 + (side > 0 ? 7 : 13)) * 0.24;
+          const wob = 0.78 + 0.14 * Math.sin(cumDist[i] * 0.09 + (side > 0 ? 1.1 : 3.7));
           const r = getWidthAt(i) * wob;
           const px = sampled[i].x + nx * r * side;
           const py = sampled[i].y + ny * r * side;
@@ -1739,46 +1762,237 @@ export function drawSmoothStroke(
     return;
   }
 
+  // --- 10 PINCELES DE TEXTURA DE ACUARELA (Continuos y sin estiramiento) ---
+  if (isWatercolorTextureBrush(brushStyle)) {
+    const [cr, cg, cb] = parseCssColorRgb(strokeColor);
+    const darkPigment = `rgb(${Math.max(0, Math.round(cr * 0.66))},${Math.max(
+      0,
+      Math.round(cg * 0.66)
+    )},${Math.max(0, Math.round(cb * 0.66))})`;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const drawCapillaryRims = (alphaMul: number, scaleBase: number, wobbleAmp: number, lineMul: number) => {
+      ctx.strokeStyle = darkPigment;
+      ctx.globalAlpha = opacity * alphaMul;
+      ctx.lineWidth = Math.max(0.75, strokeWidth * lineMul);
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        for (let i = 0; i < sampled.length; i++) {
+          const { nx, ny } = getNormalAt(i);
+          const wob =
+            scaleBase +
+            wobbleAmp * Math.sin(cumDist[i] * 0.085 + (side > 0 ? 0.6 : 2.9)) +
+            wobbleAmp * 0.45 * Math.cos(cumDist[i] * 0.19 + side);
+          const r = getWidthAt(i) * 0.5 * wob;
+          const px = sampled[i].x + nx * r * side;
+          const py = sampled[i].y + ny * r * side;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+    };
+
+    if (brushStyle === 'wc-cold-press-wash') {
+      ctx.globalAlpha = opacity * 0.52;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 36, 1.38);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.06);
+
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.8, strokeWidth * 0.3), true);
+      ctx.globalAlpha = opacity * 0.24;
+      for (const st of stamps) {
+        const r = Math.max(4.5, st.width * 0.86);
+        const stamp = getTexturedBrushStamp('watercolor-wash', strokeColor, r);
+        ctx.save();
+        ctx.translate(st.x, st.y);
+        ctx.rotate(st.ang + (deterministicRand(st.stampIndex * 13) - 0.5) * 0.9);
+        ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+      drawCapillaryRims(0.26, 1.02, 0.08, 0.08);
+    } else if (brushStyle === 'wc-pigment-bloom') {
+      ctx.globalAlpha = opacity * 0.36;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 22, 1.32);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.12);
+
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3.2, strokeWidth * 0.34), true);
+      ctx.globalAlpha = opacity * 0.34;
+      for (const st of stamps) {
+        const r = Math.max(5, st.width * (0.94 + deterministicRand(st.stampIndex * 17) * 0.22));
+        const stamp = getTexturedBrushStamp('wc-bloom-puddle', strokeColor, r);
+        ctx.save();
+        ctx.translate(st.x, st.y);
+        ctx.rotate(deterministicRand(st.stampIndex * 29) * Math.PI * 2);
+        ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+      drawCapillaryRims(0.32, 1.06, 0.14, 0.09);
+    } else if (brushStyle === 'wc-granulation-mineral') {
+      ctx.globalAlpha = opacity * 0.54;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'wc-granulation', 20, 1.55);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.02);
+
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.6, strokeWidth * 0.28), true);
+      ctx.globalAlpha = opacity * 0.48;
+      for (const st of stamps) {
+        const r = Math.max(4, st.width * 0.66);
+        const stamp = getTexturedBrushStamp('wc-mineral-fleck', strokeColor, r);
+        ctx.save();
+        ctx.translate(st.x, st.y);
+        ctx.rotate(st.ang + deterministicRand(st.stampIndex * 19) * 2.2);
+        ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+    } else if (brushStyle === 'wc-dry-paper-drag') {
+      ctx.globalAlpha = opacity * 0.68;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'wc-cotton-rough', 12, 1.85);
+      strokeVariableWidth(ctx, sampled, (i) =>
+        Math.max(1, getWidthAt(i) * (0.88 + 0.16 * Math.sin(cumDist[i] * 0.12)))
+      );
+
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 8, 1.9);
+      ctx.lineWidth = Math.max(0.7, strokeWidth * 0.14);
+      for (const off of [-0.36, 0, 0.36]) {
+        ctx.globalAlpha = opacity * 0.42;
+        ctx.beginPath();
+        for (let i = 0; i < sampled.length; i++) {
+          const w = getWidthAt(i);
+          const { nx, ny } = getNormalAt(i);
+          const px = sampled[i].x + nx * w * off;
+          const py = sampled[i].y + ny * w * off;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+    } else if (brushStyle === 'wc-soft-glaze') {
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.2, strokeWidth * 0.22), true);
+      ctx.globalAlpha = opacity * 0.15;
+      for (const st of stamps) {
+        const r = Math.max(4.5, st.width * 1.16);
+        const soft = getSoftBrushStamp(strokeColor, r, 0.92);
+        ctx.drawImage(soft, st.x - r, st.y - r, r * 2, r * 2);
+      }
+      ctx.globalAlpha = opacity * 0.32;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 42, 1.18);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 0.94);
+    } else if (brushStyle === 'wc-wet-edge-pool') {
+      ctx.globalAlpha = opacity * 0.3;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 24, 1.25);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.08);
+
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3, strokeWidth * 0.32), true);
+      ctx.globalAlpha = opacity * 0.28;
+      for (const st of stamps) {
+        const r = Math.max(5, st.width * 0.92);
+        const stamp = getTexturedBrushStamp('wc-bloom-puddle', strokeColor, r);
+        ctx.save();
+        ctx.translate(st.x, st.y);
+        ctx.rotate(st.ang + deterministicRand(st.stampIndex * 23));
+        ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+      drawCapillaryRims(0.56, 1.04, 0.1, 0.12);
+    } else if (brushStyle === 'wc-salt-crystal') {
+      ctx.globalAlpha = opacity * 0.58;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'wc-salt-bloom', 28, 1.45);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.04);
+
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(5, strokeWidth * 0.5), true);
+      ctx.globalAlpha = opacity * 0.48;
+      for (const st of stamps) {
+        const r = Math.max(3.5, st.width * (0.36 + deterministicRand(st.stampIndex * 31) * 0.18));
+        const ox = (deterministicRand(st.stampIndex * 17) - 0.5) * st.width * 0.28;
+        const stamp = getTexturedBrushStamp('wc-salt-rosette', strokeColor, r);
+        ctx.save();
+        ctx.translate(st.x + st.nx * ox, st.y + st.ny * ox);
+        ctx.rotate(deterministicRand(st.stampIndex * 41) * Math.PI * 2);
+        ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
+        ctx.restore();
+      }
+      drawCapillaryRims(0.22, 1.0, 0.1, 0.08);
+    } else if (brushStyle === 'wc-rough-cotton') {
+      ctx.globalAlpha = opacity * 0.64;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'wc-cotton-rough', 24, 1.6);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.1);
+
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3, strokeWidth * 0.34), true);
+      ctx.globalAlpha = opacity * 0.36;
+      for (const st of stamps) {
+        const r = Math.max(4, st.width * 0.72);
+        const stamp = getTexturedBrushStamp('wc-mineral-fleck', strokeColor, r);
+        ctx.drawImage(stamp, st.x - r, st.y - r, r * 2, r * 2);
+      }
+      drawCapillaryRims(0.24, 1.02, 0.12, 0.08);
+    } else if (brushStyle === 'wc-bleed-feather') {
+      const bleedStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.6, strokeWidth * 0.26), true);
+      ctx.globalAlpha = opacity * 0.16;
+      for (const st of bleedStamps) {
+        const r = Math.max(5.5, st.width * 1.48);
+        const soft = getSoftBrushStamp(strokeColor, r, 0.94);
+        ctx.drawImage(soft, st.x - r, st.y - r, r * 2, r * 2);
+      }
+      ctx.globalAlpha = opacity * 0.44;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 26, 1.32);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 0.96);
+
+      ctx.globalAlpha = opacity * 0.28;
+      for (let i = 0; i < bleedStamps.length; i += 2) {
+        const st = bleedStamps[i];
+        const side = i % 4 === 0 ? 1 : -1;
+        const reach = st.width * (0.45 + deterministicRand(st.stampIndex * 19) * 0.42) * side;
+        const r = Math.max(4, st.width * 0.62);
+        const wash = getTexturedBrushStamp('watercolor-wash', strokeColor, r);
+        ctx.drawImage(wash, st.x + st.nx * reach - r, st.y + st.ny * reach - r, r * 2, r * 2);
+      }
+    } else if (brushStyle === 'wc-ink-wash-sumi') {
+      ctx.globalAlpha = opacity * 0.24;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 22, 1.3);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.34);
+
+      ctx.globalAlpha = opacity * 0.78;
+      ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 92, 1.15);
+      strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 0.86);
+
+      drawCapillaryRims(0.3, 0.94, 0.09, 0.08);
+    }
+
+    ctx.restore();
+    return;
+  }
+
   // --- PINTURA Y ACUARELA (cont.) ---
   if (brushStyle === 'gouache' || brushStyle === 'tempera') {
     const isTempera = brushStyle === 'tempera';
     ctx.lineCap = isTempera ? 'round' : 'square';
     ctx.lineJoin = 'round';
 
-    // Creamy textured base biting lightly into paper tooth
     ctx.globalAlpha = opacity * (isTempera ? 0.72 : 0.9);
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', isTempera ? 140 : 185, 0.95);
     strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * (isTempera ? 0.96 : 1.02));
 
-    // Rotated fibrous gouache flat-bristle dabs along stroke
-    const spacing = Math.max(3.5, strokeWidth * 0.34);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3, strokeWidth * 0.3), true);
     ctx.globalAlpha = opacity * (isTempera ? 0.42 : 0.65);
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = getWidthAt(i);
-      const r = Math.max(4, w * 0.68);
-      const { ang } = getNormalAt(i);
+    for (const st of stamps) {
+      const r = Math.max(4, st.width * 0.68);
       const stamp = getTexturedBrushStamp('gouache-dab', strokeColor, r);
       ctx.save();
-      ctx.translate(sampled[i].x, sampled[i].y);
-      ctx.rotate(ang + (deterministicRand(i * 13) - 0.5) * 0.18);
+      ctx.translate(st.x, st.y);
+      ctx.rotate(st.ang + (deterministicRand(st.stampIndex * 13) - 0.5) * 0.18);
       ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
       ctx.restore();
     }
 
     if (isTempera) {
-      // Mineral pigment flecks
+      const fleckStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3.5, strokeWidth * 0.25), true);
       ctx.fillStyle = strokeColor;
       ctx.globalAlpha = opacity * 0.3;
       ctx.beginPath();
-      for (let i = 0; i < sampled.length; i += 2) {
-        const w = getWidthAt(i);
-        const sx = sampled[i].x + (deterministicRand(i * 19) - 0.5) * w * 1.15;
-        const sy = sampled[i].y + (deterministicRand(i * 29) - 0.5) * w * 1.15;
+      for (const st of fleckStamps) {
+        const w = st.width;
+        const sx = st.x + (deterministicRand(st.stampIndex * 19) - 0.5) * w * 1.15;
+        const sy = st.y + (deterministicRand(st.stampIndex * 29) - 0.5) * w * 1.15;
         const gr = Math.max(0.7, w * 0.13);
         ctx.moveTo(sx + gr, sy);
         ctx.arc(sx, sy, gr, 0, Math.PI * 2);
@@ -1793,32 +2007,22 @@ export function drawSmoothStroke(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Textured canvas-weave under-layer
     ctx.globalAlpha = opacity * 0.72;
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'canvas-weave', 150, 1.05);
     strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.04);
 
-    // Directionally-aligned grooved bristle stamps
-    const spacing = Math.max(3.5, strokeWidth * 0.34);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3, strokeWidth * 0.3), true);
     ctx.globalAlpha = opacity * 0.78;
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = getWidthAt(i);
-      const r = Math.max(4, w * 0.72);
-      const { ang } = getNormalAt(i);
+    for (const st of stamps) {
+      const r = Math.max(4, st.width * 0.72);
       const stamp = getTexturedBrushStamp('oil-bristle', strokeColor, r);
       ctx.save();
-      ctx.translate(sampled[i].x, sampled[i].y);
-      ctx.rotate(ang);
+      ctx.translate(st.x, st.y);
+      ctx.rotate(st.ang);
       ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
       ctx.restore();
     }
 
-    // Raised 3D impasto ridges (subtle dark groove + thick paint + bright specular crest)
     const offsets = [-0.36, -0.14, 0.12, 0.34];
     offsets.forEach((off, bIdx) => {
       ctx.strokeStyle = bIdx === 0 ? '#ffffff' : bIdx === 3 ? '#0f172a' : strokeColor;
@@ -1841,50 +2045,30 @@ export function drawSmoothStroke(
 
   if (brushStyle === 'acrylic-flat' || brushStyle === 'palette-knife') {
     const isKnife = brushStyle === 'palette-knife';
-    const spacing = Math.max(2.6, strokeWidth * (isKnife ? 0.36 : 0.28));
-    let acc = spacing;
+    ctx.lineCap = isKnife ? 'butt' : 'square';
+    ctx.lineJoin = 'round';
 
-    // Woven linen canvas texture fill
-    ctx.globalAlpha = opacity * (isKnife ? 0.88 : 0.82);
-    ctx.fillStyle = getGrainPattern(ctx, strokeColor, 'canvas-weave', isKnife ? 135 : 155, 1.15);
+    // Continuous textured ribbon so strokes never separate into disconnected blocks
+    ctx.globalAlpha = opacity * (isKnife ? 0.88 : 0.86);
+    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'canvas-weave', isKnife ? 135 : 155, 1.15);
+    strokeVariableWidth(ctx, sampled, (i) =>
+      Math.max(1.5, getWidthAt(i) * (isKnife ? 1.18 : 1.06))
+    );
 
-    const rects: { cx: number; cy: number; hw: number; hh: number; cos: number; sin: number }[] = [];
-    ctx.beginPath();
-    for (let i = 1; i < sampled.length; i++) {
-      const d = cumDist[i] - cumDist[i - 1];
-      acc += d;
-      if (acc >= spacing || i === 1) {
-        acc = 0;
-        if (isKnife && deterministicRand(i * 19) < 0.14) continue; // Dry canvas scrape skip
-        const w = getWidthAt(i);
-        const { ang } = getNormalAt(i);
-        const rot = isKnife ? ang + 0.38 : ang + 0.12;
-        const cos = Math.cos(rot);
-        const sin = Math.sin(rot);
-        const hw = (w * (isKnife ? 1.38 : 1.12)) / 2;
-        const hh = Math.max(2, w * (isKnife ? 0.28 : 0.48)) / 2;
-        const cx = sampled[i].x;
-        const cy = sampled[i].y;
-        rects.push({ cx, cy, hw, hh, cos, sin });
-        ctx.moveTo(cx - hw * cos + hh * sin, cy - hw * sin - hh * cos);
-        ctx.lineTo(cx + hw * cos + hh * sin, cy + hw * sin - hh * cos);
-        ctx.lineTo(cx + hw * cos - hh * sin, cy + hw * sin + hh * cos);
-        ctx.lineTo(cx - hw * cos - hh * sin, cy - hw * sin + hh * cos);
-        ctx.closePath();
-      }
-    }
-    ctx.fill();
-
-    // Raised paint ridge lip on palette-knife / bristle streak lines on acrylic-flat
-    if (rects.length > 0) {
-      ctx.strokeStyle = isKnife ? '#ffffff' : strokeColor;
-      ctx.globalAlpha = opacity * (isKnife ? 0.32 : 0.34);
-      ctx.lineWidth = Math.max(0.8, strokeWidth * (isKnife ? 0.11 : 0.1));
+    // Continuous bristle / knife edge highlights along the curve
+    const ridgeOffsets = isKnife ? [-0.42, 0.42] : [-0.32, 0, 0.32];
+    ctx.strokeStyle = isKnife ? '#ffffff' : strokeColor;
+    ctx.globalAlpha = opacity * (isKnife ? 0.32 : 0.35);
+    ctx.lineWidth = Math.max(0.8, strokeWidth * (isKnife ? 0.11 : 0.1));
+    for (const off of ridgeOffsets) {
       ctx.beginPath();
-      for (let rIdx = 0; rIdx < rects.length; rIdx++) {
-        const r = rects[rIdx];
-        ctx.moveTo(r.cx - r.hw * r.cos + r.hh * r.sin, r.cy - r.hw * r.sin - r.hh * r.cos);
-        ctx.lineTo(r.cx + r.hw * r.cos + r.hh * r.sin, r.cy + r.hw * r.sin - r.hh * r.cos);
+      for (let i = 0; i < sampled.length; i++) {
+        const n = getNormalAt(i);
+        const w = getWidthAt(i);
+        const px = sampled[i].x + n.nx * w * off;
+        const py = sampled[i].y + n.ny * w * off;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
       }
       ctx.stroke();
     }
@@ -1897,29 +2081,21 @@ export function drawSmoothStroke(
     const strands = isFan ? 11 : 9;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 26, 1.45);
+    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', isFan ? 38 : 22, 1.55);
     ctx.lineWidth = Math.max(0.75, strokeWidth * (isFan ? 0.13 : 0.18));
 
     for (let s = 0; s < strands; s++) {
       const normOff = (s / (strands - 1) - 0.5) * (isFan ? 1.9 : 1.18);
-      ctx.globalAlpha = opacity * (isFan ? 0.55 + (s % 3) * 0.12 : 0.48 + (s % 2) * 0.28);
+      ctx.globalAlpha = opacity * (isFan ? 0.55 + (s % 3) * 0.12 : 0.52 + (s % 2) * 0.25);
       ctx.beginPath();
-      for (let i = 1; i < sampled.length; i++) {
-        const skipThreshold = isFan ? 0.12 : 0.28;
-        if (deterministicRand(i * 13 + s * 41) < skipThreshold) continue;
-        const n0 = getNormalAt(i - 1);
-        const n1 = getNormalAt(i);
-        const w0 = getWidthAt(i - 1);
-        const w1 = getWidthAt(i);
-        const jitter = (deterministicRand(i * 7 + s * 17) - 0.5) * 0.16;
-        ctx.moveTo(
-          sampled[i - 1].x + n0.nx * w0 * (normOff + jitter),
-          sampled[i - 1].y + n0.ny * w0 * (normOff + jitter)
-        );
-        ctx.lineTo(
-          sampled[i].x + n1.nx * w1 * (normOff + jitter),
-          sampled[i].y + n1.ny * w1 * (normOff + jitter)
-        );
+      for (let i = 0; i < sampled.length; i++) {
+        const n = getNormalAt(i);
+        const w = getWidthAt(i);
+        const jitter = Math.sin(cumDist[i] * 0.14 + s * 2.1) * 0.08;
+        const px = sampled[i].x + n.nx * w * (normOff + jitter);
+        const py = sampled[i].y + n.ny * w * (normOff + jitter);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
       }
       ctx.stroke();
     }
@@ -1966,28 +2142,20 @@ export function drawSmoothStroke(
       : 0.78;
 
     if (isPastel || isConte || isCharcoal) {
-      // Soft powdery smudge under-ribbon with laid-paper tooth
       ctx.globalAlpha = opacity * (isCharcoal ? 0.34 : 0.38);
       ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'charcoal-tooth', 12, 1.55);
       strokeVariableWidth(ctx, sampled, (i) => Math.max(1, getWidthAt(i) * widthMult * 1.1));
 
-      // Rotated gritty chalk/charcoal crumb stamps along path
       const stampKind: TexturedStampKind = isCharcoal ? 'charcoal-smudge' : 'chalk-crumb';
-      const spacing = Math.max(2.6, strokeWidth * 0.28);
-      let acc = spacing;
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.4, strokeWidth * 0.25), true);
       ctx.globalAlpha = opacity * (isConte ? 0.88 : isCharcoal ? 0.78 : 0.72);
-      for (let i = 0; i < sampled.length; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== sampled.length - 1) continue;
-        acc = 0;
-        const w = getWidthAt(i) * widthMult;
+      for (const st of stamps) {
+        const w = st.width * widthMult;
         const r = Math.max(3.5, w * 0.62);
-        const { ang } = getNormalAt(i);
         const stamp = getTexturedBrushStamp(stampKind, strokeColor, r);
         ctx.save();
-        ctx.translate(sampled[i].x, sampled[i].y);
-        ctx.rotate(isConte ? ang : ang + (deterministicRand(i * 17) - 0.5) * 0.9);
+        ctx.translate(st.x, st.y);
+        ctx.rotate(isConte ? st.ang : st.ang + (deterministicRand(st.stampIndex * 17) - 0.5) * 0.9);
         ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
         ctx.restore();
       }
@@ -1995,9 +2163,7 @@ export function drawSmoothStroke(
       return;
     }
 
-    // Graphite & Colored Pencils: True Cold-Press Paper Grain Core
     if (is6B) {
-      // Soft smudgy graphite shoulder around 6B core
       ctx.globalAlpha = opacity * 0.24;
       ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'charcoal-tooth', 18, 1.35);
       strokeVariableWidth(ctx, sampled, (i) => Math.max(1, getWidthAt(i) * widthMult * 1.28));
@@ -2011,20 +2177,19 @@ export function drawSmoothStroke(
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', grainFloor, grainContrast);
     strokeVariableWidth(ctx, sampled, (i) => Math.max(0.9, getWidthAt(i) * widthMult));
 
-    // Secondary waxy/graphite cross-tooth micro-pass for tactile depth
     ctx.globalAlpha = opacity * (isH ? 0.28 : isColored ? 0.42 : 0.36);
     ctx.fillStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 8, 1.7);
     ctx.beginPath();
-    const grainStep = sampled.length > 180 ? 2 : 1;
+    const grainStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.6, strokeWidth * 0.22), true);
     const grains = is6B || isColored ? 3 : 2;
-    for (let i = 1; i < sampled.length; i += grainStep) {
-      const w = getWidthAt(i) * widthMult;
+    for (const st of grainStamps) {
+      const w = st.width * widthMult;
       const gr = Math.max(0.45, w * 0.14);
       for (let g = 0; g < grains; g++) {
-        const r1 = deterministicRand(i * 17 + g * 31) - 0.5;
-        const r2 = deterministicRand(i * 23 + g * 47) - 0.5;
-        const gx = sampled[i].x + r1 * w * 1.15;
-        const gy = sampled[i].y + r2 * w * 1.15;
+        const r1 = deterministicRand(st.stampIndex * 17 + g * 31) - 0.5;
+        const r2 = deterministicRand(st.stampIndex * 23 + g * 47) - 0.5;
+        const gx = st.x + r1 * w * 1.15;
+        const gy = st.y + r2 * w * 1.15;
         ctx.moveTo(gx + gr, gy);
         ctx.arc(gx, gy, gr, 0, Math.PI * 2);
       }
@@ -2060,23 +2225,18 @@ export function drawSmoothStroke(
 
   // --- TEXTURAS Y EFECTOS (Organic Splatter + Stipple + Textured Spray) ---
   if (brushStyle === 'splatter') {
-    const spacing = Math.max(5, strokeWidth * 0.48);
-    let acc = spacing;
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = getWidthAt(i);
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(4.5, strokeWidth * 0.45), true);
+    for (const st of stamps) {
+      const w = st.width;
       const count = Math.max(2, Math.min(7, Math.round(w * 0.25)));
       for (let dIdx = 0; dIdx < count; dIdx++) {
-        const ang = deterministicRand(i * 37 + dIdx * 13) * Math.PI * 2;
-        const rad = deterministicRand(i * 53 + dIdx * 19) * w * 1.65;
-        const sx = sampled[i].x + Math.cos(ang) * rad;
-        const sy = sampled[i].y + Math.sin(ang) * rad;
-        const sr = Math.max(3.5, deterministicRand(i * 11 + dIdx * 7) * Math.max(4, w * 0.62));
+        const ang = deterministicRand(st.stampIndex * 37 + dIdx * 13) * Math.PI * 2;
+        const rad = deterministicRand(st.stampIndex * 53 + dIdx * 19) * w * 1.65;
+        const sx = st.x + Math.cos(ang) * rad;
+        const sy = st.y + Math.sin(ang) * rad;
+        const sr = Math.max(3.5, deterministicRand(st.stampIndex * 11 + dIdx * 7) * Math.max(4, w * 0.62));
         const stamp = getTexturedBrushStamp('ink-splat', strokeColor, sr);
-        ctx.globalAlpha = opacity * (0.52 + deterministicRand(i * 17 + dIdx * 23) * 0.45);
+        ctx.globalAlpha = opacity * (0.52 + deterministicRand(st.stampIndex * 17 + dIdx * 23) * 0.45);
         ctx.save();
         ctx.translate(sx, sy);
         ctx.rotate(ang);
@@ -2090,34 +2250,28 @@ export function drawSmoothStroke(
 
   if (brushStyle === 'spray' || brushStyle === 'stipple') {
     const isStipple = brushStyle === 'stipple';
-    const spacing = Math.max(3, strokeWidth * 0.22);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.6, strokeWidth * 0.2), true);
     if (!isStipple) {
-      // Soft textured pigment mist under-pass
       ctx.globalAlpha = opacity * 0.24;
       ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'charcoal-tooth', 10, 1.65);
       strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.35);
     }
     const buckets: [number[], number[], number[]] = [[], [], []];
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = getWidthAt(i);
+    for (const st of stamps) {
+      const w = st.width;
       const count = isStipple
         ? Math.max(3, Math.min(13, Math.round(w * 0.5)))
         : Math.max(4, Math.min(16, Math.round(w * 0.65)));
       for (let dIdx = 0; dIdx < count; dIdx++) {
-        const ang = deterministicRand(i * 37 + dIdx * 13) * Math.PI * 2;
+        const ang = deterministicRand(st.stampIndex * 37 + dIdx * 13) * Math.PI * 2;
         const maxRad = isStipple ? w * 0.72 : w * 1.2;
-        const rad = deterministicRand(i * 53 + dIdx * 19) * maxRad;
-        const sx = sampled[i].x + Math.cos(ang) * rad;
-        const sy = sampled[i].y + Math.sin(ang) * rad;
+        const rad = deterministicRand(st.stampIndex * 53 + dIdx * 19) * maxRad;
+        const sx = st.x + Math.cos(ang) * rad;
+        const sy = st.y + Math.sin(ang) * rad;
         const dotR = isStipple
           ? Math.max(0.55, w * 0.095)
-          : Math.max(0.65, deterministicRand(i * 11 + dIdx * 7) * Math.max(1.5, w * 0.14));
-        const bIdx = isStipple ? 2 : Math.min(2, Math.floor(deterministicRand(i + dIdx) * 3));
+          : Math.max(0.65, deterministicRand(st.stampIndex * 11 + dIdx * 7) * Math.max(1.5, w * 0.14));
+        const bIdx = isStipple ? 2 : Math.min(2, Math.floor(deterministicRand(st.stampIndex + dIdx) * 3));
         buckets[bIdx].push(sx, sy, dotR);
       }
     }
@@ -2175,24 +2329,17 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'crosshatch') {
-    const spacing = Math.max(4, strokeWidth * 0.45);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(4, strokeWidth * 0.45), true);
     ctx.lineCap = 'round';
     ctx.globalAlpha = opacity * 0.72;
     ctx.lineWidth = Math.max(0.9, strokeWidth * 0.14);
     ctx.beginPath();
-    for (let i = 1; i < sampled.length; i++) {
-      acc += cumDist[i] - cumDist[i - 1];
-      if (acc < spacing && i !== 1) continue;
-      acc = 0;
-      const w = getWidthAt(i);
-      const r = w * 0.68;
-      const cx = sampled[i].x;
-      const cy = sampled[i].y;
-      ctx.moveTo(cx - r * 0.7, cy - r * 0.7);
-      ctx.lineTo(cx + r * 0.7, cy + r * 0.7);
-      ctx.moveTo(cx - r * 0.7, cy + r * 0.7);
-      ctx.lineTo(cx + r * 0.7, cy - r * 0.7);
+    for (const st of stamps) {
+      const r = st.width * 0.68;
+      ctx.moveTo(st.x - r * 0.7, st.y - r * 0.7);
+      ctx.lineTo(st.x + r * 0.7, st.y + r * 0.7);
+      ctx.moveTo(st.x - r * 0.7, st.y + r * 0.7);
+      ctx.lineTo(st.x + r * 0.7, st.y - r * 0.7);
     }
     ctx.stroke();
     ctx.restore();
@@ -2219,21 +2366,15 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'sparkle-trail') {
-    const spacing = Math.max(7, strokeWidth * 0.9);
-    let acc = spacing;
-    // Fast halo + crisp 4-point star without per-star shadowBlur
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing) continue;
-      acc = 0;
-      const w = getWidthAt(i);
-      const ox = (deterministicRand(i * 19) - 0.5) * w * 1.3;
-      const oy = (deterministicRand(i * 31) - 0.5) * w * 1.3;
-      const sx = sampled[i].x + ox;
-      const sy = sampled[i].y + oy;
-      const sr = Math.max(3, w * (0.42 + deterministicRand(i * 43) * 0.55));
-      const baseAlpha = opacity * (0.65 + deterministicRand(i * 11) * 0.35);
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(7, strokeWidth * 0.9), true);
+    for (const st of stamps) {
+      const w = st.width;
+      const ox = (deterministicRand(st.stampIndex * 19) - 0.5) * w * 1.3;
+      const oy = (deterministicRand(st.stampIndex * 31) - 0.5) * w * 1.3;
+      const sx = st.x + ox;
+      const sy = st.y + oy;
+      const sr = Math.max(3, w * (0.42 + deterministicRand(st.stampIndex * 43) * 0.55));
+      const baseAlpha = opacity * (0.65 + deterministicRand(st.stampIndex * 11) * 0.35);
 
       ctx.globalAlpha = baseAlpha * 0.28;
       drawStarPath(ctx, sx, sy, 4, sr * 1.45, sr * 0.34);
@@ -2244,13 +2385,7 @@ export function drawSmoothStroke(
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(
-        sampled[i].x - ox * 0.7,
-        sampled[i].y - oy * 0.7,
-        Math.max(1, sr * 0.22),
-        0,
-        Math.PI * 2
-      );
+      ctx.arc(st.x - ox * 0.7, st.y - oy * 0.7, Math.max(1, sr * 0.22), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -2258,22 +2393,16 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'smoke-wisp') {
-    const spacing = Math.max(4, strokeWidth * 0.42);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3.5, strokeWidth * 0.38), true);
     ctx.globalAlpha = opacity * 0.24;
-    for (let i = 0; i < sampled.length; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing) continue;
-      acc = 0;
-      const w = getWidthAt(i);
-      const driftX = (deterministicRand(i * 29) - 0.5) * w * 0.75;
-      const driftY = (deterministicRand(i * 37) - 0.5) * w * 0.75;
-      const r = Math.max(5, w * 1.25);
+    for (const st of stamps) {
+      const driftX = (deterministicRand(st.stampIndex * 29) - 0.5) * st.width * 0.75;
+      const driftY = (deterministicRand(st.stampIndex * 37) - 0.5) * st.width * 0.75;
+      const r = Math.max(5, st.width * 1.25);
       const stamp = getTexturedBrushStamp('smoke-cloud', strokeColor, r);
       ctx.save();
-      ctx.translate(sampled[i].x + driftX, sampled[i].y + driftY);
-      ctx.rotate(deterministicRand(i * 43) * Math.PI * 2);
+      ctx.translate(st.x + driftX, st.y + driftY);
+      ctx.rotate(deterministicRand(st.stampIndex * 43) * Math.PI * 2);
       ctx.drawImage(stamp, -r, -r, r * 2, r * 2);
       ctx.restore();
     }
@@ -2284,7 +2413,6 @@ export function drawSmoothStroke(
   if (brushStyle === 'rainbow-prism') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Quantize hue into 15-degree steps to drastically cut stroke calls
     let segHue = Math.round((cumDist[0] * 1.35) % 360 / 12) * 12;
     ctx.strokeStyle = `hsl(${segHue}, 88%, 54%)`;
     ctx.lineWidth = strokeWidth;
@@ -2311,11 +2439,7 @@ export function drawSmoothStroke(
   if (brushStyle === 'anime-lineart') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    strokeVariableWidth(ctx, sampled, (i) => {
-      const t = cumDist[i] / Math.max(1, totalLen);
-      const sharp = 0.72 + 0.34 * Math.sin(t * Math.PI);
-      return Math.max(0.7, getWidthAt(i) * sharp);
-    });
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(0.7, getWidthAt(i) * 0.92));
     ctx.restore();
     return;
   }
@@ -2327,18 +2451,18 @@ export function drawSmoothStroke(
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 58, 1.25);
     strokeVariableWidth(ctx, sampled, (i) => Math.max(0.8, getWidthAt(i) * 0.88));
 
-    // Secondary light construction graphite tooth specks
     ctx.fillStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 18, 1.55);
     ctx.globalAlpha = opacity * 0.36;
     ctx.beginPath();
-    for (let i = 1; i < sampled.length; i += 2) {
-      const w = getWidthAt(i);
+    const gengaStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.8, strokeWidth * 0.25), true);
+    for (const st of gengaStamps) {
+      const w = st.width;
       const gr = Math.max(0.6, w * 0.14);
       for (let g = 0; g < 2; g++) {
-        const rx = (deterministicRand(i * 19 + g * 7) - 0.5) * w * 0.8;
-        const ry = (deterministicRand(i * 31 + g * 11) - 0.5) * w * 0.8;
-        const gx = sampled[i].x + rx;
-        const gy = sampled[i].y + ry;
+        const rx = (deterministicRand(st.stampIndex * 19 + g * 7) - 0.5) * w * 0.8;
+        const ry = (deterministicRand(st.stampIndex * 31 + g * 11) - 0.5) * w * 0.8;
+        const gx = st.x + rx;
+        const gy = st.y + ry;
         ctx.moveTo(gx + gr, gy);
         ctx.arc(gx, gy, gr, 0, Math.PI * 2);
       }
@@ -2349,36 +2473,26 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'anime-hair-shine') {
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'miter';
     const ang = -Math.PI / 5;
     const cxA = Math.cos(ang);
     const syA = Math.sin(ang);
     ctx.globalAlpha = opacity * 0.92;
-    ctx.beginPath();
-    for (let i = 1; i < sampled.length; i++) {
-      const p0 = sampled[i - 1];
-      const p1 = sampled[i];
-      const w0 = getWidthAt(i - 1) * 0.65;
-      const w1 = getWidthAt(i) * 0.65;
-      ctx.moveTo(p0.x - cxA * w0, p0.y - syA * w0);
-      ctx.lineTo(p0.x + cxA * w0, p0.y + syA * w0);
-      ctx.lineTo(p1.x + cxA * w1, p1.y + syA * w1);
-      ctx.lineTo(p1.x - cxA * w1, p1.y - syA * w1);
-      ctx.closePath();
-    }
-    ctx.fill();
+    strokeChiselRibbon(ctx, sampled, cumDist, getWidthAt, ang, strokeWidth);
 
-    // Batched glossy specular split accents
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.globalAlpha = 0.85;
+    const specStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(12, strokeWidth * 1.1), false);
+    if (!preserveComposite) {
+      ctx.globalCompositeOperation = 'destination-out';
+      ctx.globalAlpha = 0.85;
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = opacity * 0.55;
+    }
     ctx.beginPath();
-    for (let i = 6; i < sampled.length; i += 6) {
-      const p1 = sampled[i];
-      const w1 = getWidthAt(i) * 0.65;
-      const gx = p1.x + cxA * w1 * 0.35;
-      const gy = p1.y + syA * w1 * 0.35;
-      const gr = Math.max(1.2, w1 * 0.25);
+    for (const st of specStamps) {
+      const w1 = st.width * 0.65;
+      const gx = st.x + cxA * w1 * 0.35;
+      const gy = st.y + syA * w1 * 0.35;
+      const gr = Math.max(1.2, w1 * 0.24);
       ctx.moveTo(gx + gr, gy);
       ctx.arc(gx, gy, gr, 0, Math.PI * 2);
     }
@@ -2447,7 +2561,6 @@ export function drawSmoothStroke(
   if (brushStyle === 'dbz-hair-spike') {
     const n = sampled.length;
     if (n >= 2 && totalLen >= 1.5) {
-      // Smooth normals across neighboring segments so curved spikes never twist
       const normals: { nx: number; ny: number }[] = new Array(n);
       for (let i = 0; i < n; i++) {
         const a = getNormalAt(Math.max(0, i - 1));
@@ -2461,13 +2574,21 @@ export function drawSmoothStroke(
 
       const rootMult = 0.72 + 0.4 * Math.max(0.2, taperStart);
       const baseHalf = Math.max(2.2, strokeWidth * rootMult);
-      const tipFloor = baseHalf * 0.24 * Math.max(0, Math.min(1, taperEnd));
       const halfWidths: number[] = new Array(n);
       for (let i = 0; i < n; i++) {
-        const t = cumDist[i] / Math.max(1, totalLen);
-        const bulge = 1 + 0.1 * Math.sin(Math.min(1, t / 0.26) * Math.PI);
-        const sweep = Math.pow(Math.max(0, 1 - t), 1.18);
-        halfWidths[i] = baseHalf * bulge * sweep + tipFloor * t * (1 - t * 0.35);
+        const s = cumDist[i] ?? 0;
+        const localW = computeLocalStrokeWidth({
+          baseWidth: baseHalf,
+          strokeWidth: baseHalf,
+          s,
+          totalLen,
+          taperStart: 1,
+          taperEnd: Math.min(taperEnd, 0.04),
+          isHairSpike: true,
+        });
+        const rootZone = Math.min(totalLen * 0.25, Math.max(8, baseHalf * 1.4));
+        const bulge = s < rootZone ? 1 + 0.08 * Math.sin((s / Math.max(1, rootZone)) * Math.PI) : 1;
+        halfWidths[i] = localW * bulge;
       }
 
       const last = sampled[n - 1];
@@ -2495,7 +2616,6 @@ export function drawSmoothStroke(
         };
       }
 
-      // Subtle convex root anchor behind p0 so hair locks start thick and natural
       const p0 = sampled[0];
       const p1 = sampled[1];
       const bdx = p1.x - p0.x;
@@ -2521,7 +2641,6 @@ export function drawSmoothStroke(
         ctx.closePath();
       };
 
-      // Parse RGB luminance to distinguish dark ink spikes from colored cel-shaded Super Saiyan locks
       let lum = 0.6;
       const trimmed = strokeColor.trim();
       if (trimmed.startsWith('#')) {
@@ -2534,22 +2653,18 @@ export function drawSmoothStroke(
         }
       }
 
-      // 1) Main tapered lock fill
       traceSpikeClosed();
       ctx.fillStyle = strokeColor;
       ctx.fill();
 
       if (lum >= 0.16) {
-        // 2) Authentic Dragon Ball cel-shading, highlight sliver & Toriyama inner crease lines
         ctx.save();
         traceSpikeClosed();
         ctx.clip();
 
-        // Underside shadow wedge along the right edge
         ctx.beginPath();
         for (let i = 0; i < n - 1; i++) {
-          const t = cumDist[i] / Math.max(1, totalLen);
-          const off = halfWidths[i] * (-0.06 - 0.16 * (1 - t));
+          const off = halfWidths[i] * -0.14;
           const px = sampled[i].x + normals[i].nx * off;
           const py = sampled[i].y + normals[i].ny * off;
           if (i === 0) ctx.moveTo(px, py);
@@ -2566,25 +2681,22 @@ export function drawSmoothStroke(
         ctx.fillStyle = 'rgba(28, 14, 4, 0.24)';
         ctx.fill();
 
-        // Crisp specular highlight sliver along left flank
         if (n >= 4 && baseHalf >= 4) {
-          ctx.beginPath();
-          let started = false;
+          const hiStart = Math.min(totalLen * 0.12, Math.max(4, strokeWidth * 0.35));
+          const hiEnd = totalLen - Math.min(totalLen * 0.2, Math.max(8, strokeWidth * 0.9));
           const hiPts: Point[] = [];
           const loPts: Point[] = [];
           for (let i = 0; i < n - 1; i++) {
-            const t = cumDist[i] / Math.max(1, totalLen);
-            if (t < 0.06 || t > 0.84) continue;
-            const localT = (t - 0.06) / 0.78;
-            const pinch = Math.sin(localT * Math.PI);
+            const s = cumDist[i];
+            if (s < hiStart || s > hiEnd) continue;
             const hw = halfWidths[i];
             const outer = hw * 0.86;
-            const inner = hw * (0.86 - 0.26 * pinch);
+            const inner = hw * 0.62;
             hiPts.push({ x: sampled[i].x + normals[i].nx * outer, y: sampled[i].y + normals[i].ny * outer });
             loPts.push({ x: sampled[i].x + normals[i].nx * inner, y: sampled[i].y + normals[i].ny * inner });
-            started = true;
           }
-          if (started && hiPts.length >= 2) {
+          if (hiPts.length >= 2) {
+            ctx.beginPath();
             ctx.moveTo(hiPts[0].x, hiPts[0].y);
             for (let i = 1; i < hiPts.length; i++) ctx.lineTo(hiPts[i].x, hiPts[i].y);
             for (let i = loPts.length - 1; i >= 0; i--) ctx.lineTo(loPts[i].x, loPts[i].y);
@@ -2594,13 +2706,12 @@ export function drawSmoothStroke(
           }
         }
 
-        // Inner DBZ hair ridge creases near root/mid
         if (totalLen > 16 && baseHalf >= 6) {
-          const drawCrease = (latRatio: number, tStart: number, tEnd: number) => {
+          const drawCrease = (latRatio: number, sStart: number, sEnd: number) => {
             const cPts: Point[] = [];
             for (let i = 0; i < n - 1; i++) {
-              const t = cumDist[i] / Math.max(1, totalLen);
-              if (t >= tStart && t <= tEnd) {
+              const s = cumDist[i];
+              if (s >= sStart && s <= sEnd) {
                 const off = halfWidths[i] * latRatio;
                 cPts.push({
                   x: sampled[i].x + normals[i].nx * off,
@@ -2620,14 +2731,13 @@ export function drawSmoothStroke(
               ctx.stroke();
             }
           };
-          drawCrease(0.18, 0.08, 0.58);
+          drawCrease(0.18, 4, Math.min(totalLen * 0.65, Math.max(26, baseHalf * 3.8)));
           if (baseHalf >= 12) {
-            drawCrease(-0.24, 0.06, 0.42);
+            drawCrease(-0.24, 3, Math.min(totalLen * 0.48, Math.max(20, baseHalf * 2.8)));
           }
         }
         ctx.restore();
 
-        // 3) Crisp dark ink perimeter meeting at razor miter tip (open root blends overlapping locks)
         ctx.strokeStyle = '#1c1208';
         ctx.lineWidth = Math.max(1.1, Math.min(4.2, strokeWidth * 0.11));
         ctx.lineCap = 'round';
@@ -2644,7 +2754,6 @@ export function drawSmoothStroke(
         }
         ctx.stroke();
       } else {
-        // Pure crisp dark-ink spike edge for black hair / Manga lineart
         ctx.strokeStyle = strokeColor;
         ctx.lineWidth = 0.8;
         ctx.lineJoin = 'miter';
@@ -2662,10 +2771,7 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'aura-kaioken-mist') {
-    // Reference 1: Crimson/red outer billowing smoky flame edge + glowing violet/magenta inner core + white dust specks
-    const n = sampled.length;
     const outerHex = strokeColor;
-    // Pick rich complementary inner violet/magenta unless user already drew with purple/blue
     let innerViolet = '#8b5cf6';
     let innerMagenta = '#e879f9';
     if (strokeColor.trim().startsWith('#')) {
@@ -2679,73 +2785,56 @@ export function drawSmoothStroke(
       }
     }
 
-    const spacing = Math.max(2.8, strokeWidth * 0.28);
-    let acc = spacing;
-
-    // Pass 1: Billowing crimson smoky outer aura + ragged side flame wisps
-    for (let i = 0; i < n; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== n - 1) continue;
-      acc = 0;
-      const w = Math.max(4, getWidthAt(i));
-      const { nx, ny } = getNormalAt(i);
-
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.8, strokeWidth * 0.28), true);
+    for (const st of stamps) {
+      const w = Math.max(4, st.width);
       const outerR = Math.max(7, w * 1.95);
       const outerStamp = getSoftBrushStamp(outerHex, outerR, 0.94);
       ctx.globalAlpha = opacity * 0.42;
-      ctx.drawImage(outerStamp, sampled[i].x - outerR, sampled[i].y - outerR, outerR * 2, outerR * 2);
+      ctx.drawImage(outerStamp, st.x - outerR, st.y - outerR, outerR * 2, outerR * 2);
 
-      // Ragged outer crimson mist plumes on left/right sides
       for (const side of [-1, 1]) {
-        const jSeed = i * 31 + (side > 0 ? 7 : 19);
+        const jSeed = st.stampIndex * 31 + (side > 0 ? 7 : 19);
         const reach = w * (0.62 + deterministicRand(jSeed) * 0.72) * side;
         const flareR = Math.max(4, w * (0.7 + deterministicRand(jSeed + 5) * 0.55));
         const flareStamp = getSoftBrushStamp(outerHex, flareR, 0.82);
         ctx.globalAlpha = opacity * 0.34;
         ctx.drawImage(
           flareStamp,
-          sampled[i].x + nx * reach - flareR,
-          sampled[i].y + ny * reach - flareR,
+          st.x + st.nx * reach - flareR,
+          st.y + st.ny * reach - flareR,
           flareR * 2,
           flareR * 2
         );
       }
     }
 
-    // Pass 2: Glowing violet-purple inner misty plasma core
-    acc = spacing;
-    for (let i = 0; i < n; i++) {
-      const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-      acc += d;
-      if (acc < spacing && i !== n - 1) continue;
-      acc = 0;
-      const w = Math.max(3.5, getWidthAt(i));
+    for (const st of stamps) {
+      const w = Math.max(3.5, st.width);
       const vR = Math.max(5, w * 1.28);
       const vStamp = getSoftBrushStamp(innerViolet, vR, 0.9);
       ctx.globalAlpha = opacity * 0.5;
-      ctx.drawImage(vStamp, sampled[i].x - vR, sampled[i].y - vR, vR * 2, vR * 2);
+      ctx.drawImage(vStamp, st.x - vR, st.y - vR, vR * 2, vR * 2);
 
       const mR = Math.max(3.5, w * 0.78);
       const mStamp = getSoftBrushStamp(innerMagenta, mR, 0.86);
       ctx.globalAlpha = opacity * 0.36;
-      ctx.drawImage(mStamp, sampled[i].x - mR, sampled[i].y - mR, mR * 2, mR * 2);
+      ctx.drawImage(mStamp, st.x - mR, st.y - mR, mR * 2, mR * 2);
     }
 
-    // Pass 3: Tiny bright white pinpoint stardust specks inside purple haze
+    const dustStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(9, strokeWidth * 0.9), true);
     ctx.fillStyle = '#ffffff';
     ctx.globalAlpha = opacity * 0.88;
     ctx.beginPath();
-    const stepDust = Math.max(1, Math.floor(n / 26));
-    for (let i = 0; i < n; i += stepDust) {
-      const w = Math.max(4, getWidthAt(i));
+    for (const st of dustStamps) {
+      const w = Math.max(4, st.width);
       for (let k = 0; k < 2; k++) {
-        const h = i * 47 + k * 19;
+        const h = st.stampIndex * 47 + k * 19;
         const dx = (deterministicRand(h) - 0.5) * w * 2.1;
         const dy = (deterministicRand(h + 3) - 0.5) * w * 2.1;
         const dr = Math.max(0.65, Math.min(2.1, w * (0.04 + deterministicRand(h + 11) * 0.06)));
-        const px = sampled[i].x + dx;
-        const py = sampled[i].y + dy;
+        const px = st.x + dx;
+        const py = st.y + dy;
         ctx.moveTo(px + dr, py);
         ctx.arc(px, py, dr, 0, Math.PI * 2);
       }
@@ -2756,32 +2845,23 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'aura-rose-flame') {
-    // Reference 2: Sharp-edged curling stylized anime pink flame tongues + dark smoky outer halo + marbled inner streaks + floating droplets
     const n = sampled.length;
     if (n >= 2) {
-      const spacing = Math.max(3.5, strokeWidth * 0.42);
-      let acc = spacing;
-
-      // Pass 1: Soft dark smoky outer halo underneath crisp pink flames
-      for (let i = 0; i < n; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== n - 1) continue;
-        acc = 0;
-        const r = Math.max(6, getWidthAt(i) * 1.95);
+      const haloStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3.2, strokeWidth * 0.38), true);
+      for (const st of haloStamps) {
+        const r = Math.max(6, st.width * 1.95);
         const halo = getSoftBrushStamp('#23162d', r, 0.92);
         ctx.globalAlpha = opacity * 0.32;
-        ctx.drawImage(halo, sampled[i].x - r, sampled[i].y - r, r * 2, r * 2);
+        ctx.drawImage(halo, st.x - r, st.y - r, r * 2, r * 2);
       }
 
-      // Helper to build unified crisp curling anime flame silhouette
+      const tongueStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(16, strokeWidth * 1.35), false);
       const traceFlameEnvelope = () => {
         ctx.beginPath();
-        // Smooth ribbon core
         for (let i = 0; i < n; i++) {
           const { nx, ny } = getNormalAt(i);
           const w = getWidthAt(i);
-          const wave = Math.sin(i * 0.65) * 0.28 + 0.85;
+          const wave = Math.sin(cumDist[i] * 0.085) * 0.24 + 0.86;
           const px = sampled[i].x + nx * w * wave;
           const py = sampled[i].y + ny * w * wave;
           if (i === 0) ctx.moveTo(px, py);
@@ -2790,37 +2870,35 @@ export function drawSmoothStroke(
         for (let i = n - 1; i >= 0; i--) {
           const { nx, ny } = getNormalAt(i);
           const w = getWidthAt(i);
-          const wave = Math.cos(i * 0.65) * 0.28 + 0.85;
+          const wave = Math.cos(cumDist[i] * 0.085) * 0.24 + 0.86;
           ctx.lineTo(sampled[i].x - nx * w * wave, sampled[i].y - ny * w * wave);
         }
         ctx.closePath();
 
-        // Add curling stylized flame tongues along both edges
-        const step = Math.max(2, Math.floor(n / 10));
-        for (let i = 1; i < n - 1; i += step) {
-          const { nx, ny } = getNormalAt(i);
-          const tx = -ny;
-          const ty = nx;
-          const w = Math.max(4, getWidthAt(i));
-          const side = ((i / step) | 0) % 2 === 0 ? 1 : -1;
-          const reach = w * (1.25 + deterministicRand(i * 23) * 1.15) * side;
-          const curl = w * (0.55 + deterministicRand(i * 37) * 0.75);
+        for (const st of tongueStamps) {
+          if (st.dist < 4) continue;
+          const tx = -st.ny;
+          const ty = st.nx;
+          const w = Math.max(4, st.width);
+          const side = st.stampIndex % 2 === 0 ? 1 : -1;
+          const reach = w * (1.25 + deterministicRand(st.stampIndex * 23) * 1.15) * side;
+          const curl = w * (0.55 + deterministicRand(st.stampIndex * 37) * 0.75);
           const baseHalf = w * 0.65;
 
-          const bx1 = sampled[i].x - tx * baseHalf;
-          const by1 = sampled[i].y - ty * baseHalf;
-          const bx2 = sampled[i].x + tx * baseHalf;
-          const by2 = sampled[i].y + ty * baseHalf;
-          const tipX = sampled[i].x + nx * reach + tx * curl;
-          const tipY = sampled[i].y + ny * reach + ty * curl;
-          const midCtrlX = sampled[i].x + nx * (reach * 0.68) - tx * curl * 0.25;
-          const midCtrlY = sampled[i].y + ny * (reach * 0.68) - ty * curl * 0.25;
+          const bx1 = st.x - tx * baseHalf;
+          const by1 = st.y - ty * baseHalf;
+          const bx2 = st.x + tx * baseHalf;
+          const by2 = st.y + ty * baseHalf;
+          const tipX = st.x + st.nx * reach + tx * curl;
+          const tipY = st.y + st.ny * reach + ty * curl;
+          const midCtrlX = st.x + st.nx * (reach * 0.68) - tx * curl * 0.25;
+          const midCtrlY = st.y + st.ny * (reach * 0.68) - ty * curl * 0.25;
 
           ctx.moveTo(bx1, by1);
           ctx.quadraticCurveTo(midCtrlX, midCtrlY, tipX, tipY);
           ctx.quadraticCurveTo(
-            sampled[i].x + nx * (reach * 0.42) + tx * curl * 0.85,
-            sampled[i].y + ny * (reach * 0.42) + ty * curl * 0.85,
+            st.x + st.nx * (reach * 0.42) + tx * curl * 0.85,
+            st.y + st.ny * (reach * 0.42) + ty * curl * 0.85,
             bx2,
             by2
           );
@@ -2828,13 +2906,11 @@ export function drawSmoothStroke(
         }
       };
 
-      // Pass 2: Main vibrant pink/magenta body
       traceFlameEnvelope();
       ctx.fillStyle = strokeColor;
       ctx.globalAlpha = opacity * 0.92;
       ctx.fill();
 
-      // Pass 3: Marbled internal dark-magenta & pale-lavender ribbons clipped inside
       ctx.save();
       traceFlameEnvelope();
       ctx.clip();
@@ -2846,7 +2922,7 @@ export function drawSmoothStroke(
         for (let i = 0; i < n; i++) {
           const { nx, ny } = getNormalAt(i);
           const w = getWidthAt(i);
-          const wobble = Math.sin(i * 0.9 + offset * 7) * w * 0.18;
+          const wobble = Math.sin(cumDist[i] * 0.11 + offset * 7) * w * 0.18;
           const px = sampled[i].x + nx * (w * offset + wobble);
           const py = sampled[i].y + ny * (w * offset + wobble);
           if (i === 0) ctx.moveTo(px, py);
@@ -2862,7 +2938,7 @@ export function drawSmoothStroke(
         for (let i = 0; i < n; i++) {
           const { nx, ny } = getNormalAt(i);
           const w = getWidthAt(i);
-          const wobble = Math.cos(i * 0.8 + offset * 5) * w * 0.14;
+          const wobble = Math.cos(cumDist[i] * 0.1 + offset * 5) * w * 0.14;
           const px = sampled[i].x + nx * (w * offset + wobble);
           const py = sampled[i].y + ny * (w * offset + wobble);
           if (i === 0) ctx.moveTo(px, py);
@@ -2873,15 +2949,14 @@ export function drawSmoothStroke(
       }
       ctx.restore();
 
-      // Pass 4: Detached outlined floating flame droplets
-      const dropStep = Math.max(3, Math.floor(n / 6));
-      for (let i = 2; i < n - 1; i += dropStep) {
-        const { nx, ny } = getNormalAt(i);
-        const w = Math.max(4, getWidthAt(i));
-        const side = i % 2 === 0 ? 1 : -1;
-        const dist = w * (1.45 + deterministicRand(i * 53) * 0.75) * side;
-        const dx = sampled[i].x + nx * dist;
-        const dy = sampled[i].y + ny * dist;
+      const dropStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(24, strokeWidth * 2.1), false);
+      for (const st of dropStamps) {
+        if (st.dist < 8) continue;
+        const w = Math.max(4, st.width);
+        const side = st.stampIndex % 2 === 0 ? 1 : -1;
+        const dist = w * (1.45 + deterministicRand(st.stampIndex * 53) * 0.75) * side;
+        const dx = st.x + st.nx * dist;
+        const dy = st.y + st.ny * dist;
         const dr = Math.max(1.4, w * 0.18);
         ctx.beginPath();
         ctx.arc(dx, dy, dr + 0.8, 0, Math.PI * 2);
@@ -2899,91 +2974,75 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'aura-ultra-instinct') {
-    // Astral Plasma: Multi-hue cosmic nebula + additive S-curved cyan-blue flame tongues + blinding silver-white core + forked shadow crackles + cosmic stardust & 4-point glints
     const n = sampled.length;
     if (n >= 2) {
       const energyColor =
         strokeColor === '#0f172a' || strokeColor === '#000000' ? '#38bdf8' : strokeColor;
-      const spacing = Math.max(2.6, strokeWidth * 0.26);
-      let acc = spacing;
+      const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(2.6, strokeWidth * 0.26), true);
 
-      // Pass 1: Deep outer space nebula haze (royal violet, cosmic magenta, deep sapphire)
-      for (let i = 0; i < n; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== n - 1) continue;
-        acc = 0;
-        const w = Math.max(4, getWidthAt(i));
-
+      for (const st of stamps) {
+        const w = Math.max(4, st.width);
         const outerR = Math.max(8, w * 2.5);
         const outerStamp = getSoftBrushStamp('#6d28d9', outerR, 0.96);
         ctx.globalAlpha = opacity * 0.34;
-        ctx.drawImage(outerStamp, sampled[i].x - outerR, sampled[i].y - outerR, outerR * 2, outerR * 2);
+        ctx.drawImage(outerStamp, st.x - outerR, st.y - outerR, outerR * 2, outerR * 2);
 
-        const nebColor = i % 2 === 0 ? '#c026d3' : '#2563eb';
+        const nebColor = st.stampIndex % 2 === 0 ? '#c026d3' : '#2563eb';
         const nebR = Math.max(6, w * 1.85);
         const nebStamp = getSoftBrushStamp(nebColor, nebR, 0.92);
-        const shift = (deterministicRand(i * 19) - 0.5) * w * 0.6;
+        const shift = (deterministicRand(st.stampIndex * 19) - 0.5) * w * 0.6;
         ctx.globalAlpha = opacity * 0.28;
         ctx.drawImage(
           nebStamp,
-          sampled[i].x + shift - nebR,
-          sampled[i].y - w * 0.25 - nebR,
+          st.x + shift - nebR,
+          st.y - w * 0.25 - nebR,
           nebR * 2,
           nebR * 2
         );
       }
 
-      // Pass 2: Additive ('lighter') electric cyan plasma halo + S-curved cosmic flame wisps
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      acc = spacing;
-      for (let i = 0; i < n; i++) {
-        const d = i > 0 ? cumDist[i] - cumDist[i - 1] : spacing;
-        acc += d;
-        if (acc < spacing && i !== n - 1) continue;
-        acc = 0;
-        const w = Math.max(3.5, getWidthAt(i));
+      for (const st of stamps) {
+        const w = Math.max(3.5, st.width);
         const cR = Math.max(5, w * 1.42);
         const cStamp = getSoftBrushStamp(energyColor, cR, 0.88);
         ctx.globalAlpha = opacity * 0.44;
-        ctx.drawImage(cStamp, sampled[i].x - cR, sampled[i].y - cR, cR * 2, cR * 2);
+        ctx.drawImage(cStamp, st.x - cR, st.y - cR, cR * 2, cR * 2);
       }
 
-      // Curved tapering plasma flame wisps shooting outward/upward
-      const wispStep = Math.max(2, Math.floor(n / 16));
-      for (let i = 1; i < n - 1; i += wispStep) {
-        const { nx, ny } = getNormalAt(i);
-        const tx = -ny;
-        const ty = nx;
-        const w = Math.max(4, getWidthAt(i));
-        const side = ((i / wispStep) | 0) % 2 === 0 ? 1 : -1;
-        const reach = w * (1.35 + deterministicRand(i * 37) * 1.35) * side;
-        const curl = w * (0.45 + deterministicRand(i * 53) * 0.65);
+      const wispStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(14, strokeWidth * 1.15), false);
+      for (const st of wispStamps) {
+        if (st.dist < 4) continue;
+        const tx = -st.ny;
+        const ty = st.nx;
+        const w = Math.max(4, st.width);
+        const side = st.stampIndex % 2 === 0 ? 1 : -1;
+        const reach = w * (1.35 + deterministicRand(st.stampIndex * 37) * 1.35) * side;
+        const curl = w * (0.45 + deterministicRand(st.stampIndex * 53) * 0.65);
         const baseHalf = w * 0.42;
 
-        ctx.fillStyle = i % 3 === 0 ? '#7dd3fc' : energyColor;
+        ctx.fillStyle = st.stampIndex % 3 === 0 ? '#7dd3fc' : energyColor;
         ctx.globalAlpha = opacity * 0.56;
         ctx.beginPath();
-        ctx.moveTo(sampled[i].x - tx * baseHalf, sampled[i].y - ty * baseHalf);
+        ctx.moveTo(st.x - tx * baseHalf, st.y - ty * baseHalf);
         ctx.quadraticCurveTo(
-          sampled[i].x + nx * (reach * 0.55) - tx * curl * 0.35,
-          sampled[i].y + ny * (reach * 0.55) - ty * curl * 0.35 - w * 0.25,
-          sampled[i].x + nx * reach + tx * curl * 0.6,
-          sampled[i].y + ny * reach + ty * curl * 0.6 - w * 0.55
+          st.x + st.nx * (reach * 0.55) - tx * curl * 0.35,
+          st.y + st.ny * (reach * 0.55) - ty * curl * 0.35 - w * 0.25,
+          st.x + st.nx * reach + tx * curl * 0.6,
+          st.y + st.ny * reach + ty * curl * 0.6 - w * 0.55
         );
         ctx.quadraticCurveTo(
-          sampled[i].x + nx * (reach * 0.38) + tx * curl * 0.65,
-          sampled[i].y + ny * (reach * 0.38) + ty * curl * 0.65,
-          sampled[i].x + tx * baseHalf,
-          sampled[i].y + ty * baseHalf
+          st.x + st.nx * (reach * 0.38) + tx * curl * 0.65,
+          st.y + st.ny * (reach * 0.38) + ty * curl * 0.65,
+          st.x + tx * baseHalf,
+          st.y + ty * baseHalf
         );
         ctx.closePath();
         ctx.fill();
       }
 
-      // Blinding white-silver inner plasma spine
       ctx.strokeStyle = '#e0f2fe';
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -2995,47 +3054,43 @@ export function drawSmoothStroke(
       strokeVariableWidth(ctx, sampled, (i) => Math.max(1.2, getWidthAt(i) * 0.42));
       ctx.restore();
 
-      // Pass 3: Forked dark void anti-aura lightning arcs near outer edges
       ctx.strokeStyle = '#09090b';
       ctx.lineCap = 'round';
       ctx.lineJoin = 'miter';
       ctx.lineWidth = Math.max(0.85, strokeWidth * 0.13);
       ctx.globalAlpha = opacity * 0.8;
       ctx.beginPath();
-      const darkStep = Math.max(4, Math.floor(n / 4));
-      for (let i = 2; i < n - 2; i += darkStep) {
-        const { nx, ny } = getNormalAt(i);
-        const tx = -ny;
-        const ty = nx;
-        const w = Math.max(4, getWidthAt(i));
-        const side = i % 2 === 0 ? 1 : -1;
-        const sx = sampled[i].x + nx * w * 0.75 * side;
-        const sy = sampled[i].y + ny * w * 0.75 * side;
-        const midX = sx + nx * w * 0.48 * side + tx * w * 0.28;
-        const midY = sy + ny * w * 0.48 * side + ty * w * 0.28;
-        const endX = midX + nx * w * 0.55 * side - tx * w * 0.24;
-        const endY = midY + ny * w * 0.55 * side - ty * w * 0.24;
+      const darkStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(28, strokeWidth * 2.6), false);
+      for (const st of darkStamps) {
+        if (st.dist < 6) continue;
+        const tx = -st.ny;
+        const ty = st.nx;
+        const w = Math.max(4, st.width);
+        const side = st.stampIndex % 2 === 0 ? 1 : -1;
+        const sx = st.x + st.nx * w * 0.75 * side;
+        const sy = st.y + st.ny * w * 0.75 * side;
+        const midX = sx + st.nx * w * 0.48 * side + tx * w * 0.28;
+        const midY = sy + st.ny * w * 0.48 * side + ty * w * 0.28;
+        const endX = midX + st.nx * w * 0.55 * side - tx * w * 0.24;
+        const endY = midY + st.ny * w * 0.55 * side - ty * w * 0.24;
         ctx.moveTo(sx, sy);
         ctx.lineTo(midX, midY);
         ctx.lineTo(endX, endY);
-        // Tiny side fork
         ctx.moveTo(midX, midY);
-        ctx.lineTo(midX + nx * w * 0.34 * side + tx * w * 0.34, midY + ny * w * 0.34 * side + ty * w * 0.34);
+        ctx.lineTo(midX + st.nx * w * 0.34 * side + tx * w * 0.34, midY + st.ny * w * 0.34 * side + ty * w * 0.34);
       }
       ctx.stroke();
 
-      // Pass 4: Multi-tier cosmic stardust (bokeh orbs, white specks, hollow rings & 4-point cross glints)
-      const moteStep = Math.max(1, Math.floor(n / 18));
-      for (let i = 0; i < n; i += moteStep) {
-        const w = Math.max(4, getWidthAt(i));
+      const moteStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(12, strokeWidth * 1.05), true);
+      for (const st of moteStamps) {
+        const w = Math.max(4, st.width);
         for (let k = 0; k < 2; k++) {
-          const h = i * 61 + k * 29;
-          const px = sampled[i].x + (deterministicRand(h) - 0.5) * w * 3.4;
-          const py = sampled[i].y + (deterministicRand(h + 5) - 0.5) * w * 3.4;
+          const h = st.stampIndex * 61 + k * 29;
+          const px = st.x + (deterministicRand(h) - 0.5) * w * 3.4;
+          const py = st.y + (deterministicRand(h + 5) - 0.5) * w * 3.4;
           const kind = deterministicRand(h + 11);
 
           if (kind > 0.86) {
-            // Crisp 4-point cross flare along energy edge
             const arm = Math.max(2.4, w * 0.52);
             const thin = Math.max(0.65, arm * 0.16);
             ctx.fillStyle = '#ffffff';
@@ -3049,7 +3104,6 @@ export function drawSmoothStroke(
             ctx.closePath();
             ctx.fill();
           } else if (kind > 0.72) {
-            // Tiny hollow cosmic ring bubble
             const rr = Math.max(1.2, w * 0.14);
             ctx.strokeStyle = '#bae6fd';
             ctx.lineWidth = Math.max(0.7, rr * 0.38);
@@ -3058,7 +3112,6 @@ export function drawSmoothStroke(
             ctx.arc(px, py, rr, 0, Math.PI * 2);
             ctx.stroke();
           } else {
-            // Crisp glowing stardust mote
             const pr = Math.max(0.65, Math.min(2.3, w * (0.05 + deterministicRand(h + 17) * 0.1)));
             ctx.fillStyle = kind > 0.45 ? '#ffffff' : k % 2 === 0 ? '#f0abfc' : '#7dd3fc';
             ctx.globalAlpha = opacity * 0.9;
@@ -3074,26 +3127,22 @@ export function drawSmoothStroke(
   }
 
   if (brushStyle === 'aura-cosmic-particles') {
-    // Bonus particle brush: Glowing cosmic aura orbs, tiny white specks & 4-point star sparkles
-    const n = sampled.length;
-    const step = Math.max(1, Math.floor(n / 24));
-    for (let i = 0; i < n; i += step) {
-      const w = Math.max(4, getWidthAt(i));
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(10, strokeWidth * 0.9), true);
+    for (const st of stamps) {
+      const w = Math.max(4, st.width);
       for (let k = 0; k < 2; k++) {
-        const h = i * 67 + k * 29;
-        const px = sampled[i].x + (deterministicRand(h) - 0.5) * w * 2.8;
-        const py = sampled[i].y + (deterministicRand(h + 5) - 0.5) * w * 2.8;
+        const h = st.stampIndex * 67 + k * 29;
+        const px = st.x + (deterministicRand(h) - 0.5) * w * 2.8;
+        const py = st.y + (deterministicRand(h + 5) - 0.5) * w * 2.8;
         const mode = deterministicRand(h + 11);
         const sz = Math.max(1.2, w * (0.12 + deterministicRand(h + 17) * 0.34));
 
-        // Soft colored outer glow orb
         const orbR = Math.max(3, sz * 2.2);
         const orb = getSoftBrushStamp(strokeColor, orbR, 0.9);
         ctx.globalAlpha = opacity * (0.28 + deterministicRand(h + 23) * 0.35);
         ctx.drawImage(orb, px - orbR, py - orbR, orbR * 2, orbR * 2);
 
         if (mode > 0.72) {
-          // Sharp 4-point star flare
           const arm = sz * 1.4;
           const thin = Math.max(0.7, arm * 0.16);
           ctx.fillStyle = '#ffffff';
@@ -3107,7 +3156,6 @@ export function drawSmoothStroke(
           ctx.closePath();
           ctx.fill();
         } else {
-          // Bright crisp dust mote center
           ctx.fillStyle = '#ffffff';
           ctx.globalAlpha = opacity * 0.9;
           ctx.beginPath();
@@ -3123,11 +3171,7 @@ export function drawSmoothStroke(
   if (brushStyle === 'dbz-ink') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'miter';
-    strokeVariableWidth(ctx, sampled, (i) => {
-      const t = cumDist[i] / Math.max(1, totalLen);
-      const shonenDyn = 0.68 + 0.52 * Math.sin(t * Math.PI);
-      return Math.max(0.9, getWidthAt(i) * shonenDyn);
-    });
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(0.9, getWidthAt(i)));
     ctx.restore();
     return;
   }
@@ -3135,28 +3179,28 @@ export function drawSmoothStroke(
   if (brushStyle === 'dbz-ki-aura') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Fast outer glowing Ki aura without shadowBlur in loop
     ctx.globalAlpha = opacity * 0.2;
-    strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * (2.2 + 0.5 * Math.sin(i * 0.85)));
+    strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * (2.1 + 0.4 * Math.sin(cumDist[i] * 0.14)));
     ctx.globalAlpha = opacity * 0.42;
-    strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * (1.45 + 0.35 * Math.sin(i * 0.85)));
+    strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * (1.4 + 0.28 * Math.sin(cumDist[i] * 0.14)));
 
-    // Batched jagged Ki flame tongues
+    const flameStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(8, strokeWidth * 0.72), false);
     ctx.globalAlpha = opacity * 0.72;
     ctx.beginPath();
-    for (let i = 2; i < sampled.length; i += 3) {
-      const { nx, ny } = getNormalAt(i);
-      const w = getWidthAt(i);
-      const side = i % 2 === 0 ? 1 : -1;
-      const spike = w * (0.9 + deterministicRand(i * 19) * 1.15);
-      ctx.moveTo(sampled[i - 2].x, sampled[i - 2].y);
-      ctx.lineTo(sampled[i - 1].x + nx * spike * side, sampled[i - 1].y + ny * spike * side);
-      ctx.lineTo(sampled[i].x, sampled[i].y);
+    for (let k = 1; k < flameStamps.length; k++) {
+      const prev = flameStamps[k - 1];
+      const cur = flameStamps[k];
+      const side = k % 2 === 0 ? 1 : -1;
+      const spike = cur.width * (0.9 + deterministicRand(cur.stampIndex * 19) * 1.15);
+      const midX = (prev.x + cur.x) * 0.5 + cur.nx * spike * side;
+      const midY = (prev.y + cur.y) * 0.5 + cur.ny * spike * side;
+      ctx.moveTo(prev.x, prev.y);
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(cur.x, cur.y);
       ctx.closePath();
     }
     ctx.fill();
 
-    // White-hot inner energy core
     ctx.strokeStyle = '#ffffff';
     ctx.globalAlpha = opacity * 0.92;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(1.2, getWidthAt(i) * 0.44));
@@ -3167,16 +3211,15 @@ export function drawSmoothStroke(
   if (brushStyle === 'dbz-spark-lightning') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'miter';
+    const boltStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(5, strokeWidth * 0.55), true);
     const boltPts: Point[] = [sampled[0]];
-    for (let i = 2; i < sampled.length; i += 2) {
-      const { nx, ny } = getNormalAt(i);
-      const w = getWidthAt(i);
-      const jag = (deterministicRand(i * 41) - 0.5) * w * 1.85;
-      boltPts.push({ x: sampled[i].x + nx * jag, y: sampled[i].y + ny * jag });
+    for (let k = 1; k < boltStamps.length - 1; k++) {
+      const st = boltStamps[k];
+      const jag = (deterministicRand(st.stampIndex * 41) - 0.5) * st.width * 1.85;
+      boltPts.push({ x: st.x + st.nx * jag, y: st.y + st.ny * jag });
     }
     boltPts.push(sampled[sampled.length - 1]);
 
-    // Outer glow pass + main bolt + white core (3 batched strokes total)
     ctx.globalAlpha = opacity * 0.28;
     ctx.lineWidth = Math.max(2.4, strokeWidth * 0.95);
     ctx.beginPath();
@@ -3198,21 +3241,16 @@ export function drawSmoothStroke(
 
   if (brushStyle === 'dbz-impact-cross') {
     ctx.lineCap = 'round';
-    const spacing = Math.max(3.5, strokeWidth * 0.42);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3.5, strokeWidth * 0.42), true);
     ctx.globalAlpha = opacity * 0.85;
     ctx.lineWidth = Math.max(0.8, strokeWidth * 0.16);
     ctx.beginPath();
-    for (let i = 1; i < sampled.length; i++) {
-      acc += cumDist[i] - cumDist[i - 1];
-      if (acc < spacing) continue;
-      acc = 0;
-      const { nx, ny, ang } = getNormalAt(i);
-      const w = getWidthAt(i);
-      const half = w * (0.6 + deterministicRand(i * 23) * 0.65);
-      const slant = Math.cos(ang + 0.4) * w * 0.25;
-      ctx.moveTo(sampled[i].x - nx * half - slant, sampled[i].y - ny * half);
-      ctx.lineTo(sampled[i].x + nx * half + slant, sampled[i].y + ny * half);
+    for (const st of stamps) {
+      const w = st.width;
+      const half = w * (0.6 + deterministicRand(st.stampIndex * 23) * 0.65);
+      const slant = Math.cos(st.ang + 0.4) * w * 0.25;
+      ctx.moveTo(st.x - st.nx * half - slant, st.y - st.ny * half);
+      ctx.lineTo(st.x + st.nx * half + slant, st.y + st.ny * half);
     }
     ctx.stroke();
     ctx.restore();
@@ -3235,7 +3273,7 @@ export function drawSmoothStroke(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     strokeVariableWidth(ctx, sampled, (i) => {
-      const wobble = 0.88 + 0.22 * Math.sin(cumDist[i] * 0.18 + deterministicRand(i) * 0.7);
+      const wobble = 0.9 + 0.18 * Math.sin(cumDist[i] * 0.16);
       return Math.max(1, getWidthAt(i) * wobble);
     });
     ctx.restore();
@@ -3246,33 +3284,21 @@ export function drawSmoothStroke(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     strokeVariableWidth(ctx, sampled, (i) => {
-      const t = cumDist[i] / Math.max(1, totalLen);
-      const swell = 0.72 + 0.58 * Math.pow(Math.sin(t * Math.PI), 0.7);
-      return Math.max(1, getWidthAt(i) * swell);
+      const iPrev = Math.max(0, i - 1);
+      const iNext = Math.min(sampled.length - 1, i + 1);
+      const dx = sampled[iNext].x - sampled[iPrev].x;
+      const dy = sampled[iNext].y - sampled[iPrev].y;
+      const curveBias = Math.abs(dx) / (Math.hypot(dx, dy) || 1);
+      return Math.max(1, getWidthAt(i) * (0.86 + 0.24 * curveBias));
     });
     ctx.restore();
     return;
   }
 
   if (brushStyle === 'totaldrama-vector') {
-    ctx.lineCap = 'butt';
-    ctx.lineJoin = 'miter';
-    ctx.miterLimit = 6;
-    ctx.beginPath();
-    for (let i = 1; i < sampled.length; i++) {
-      const p0 = sampled[i - 1];
-      const p1 = sampled[i];
-      const n0 = getNormalAt(i - 1);
-      const n1 = getNormalAt(i);
-      const w0 = getWidthAt(i - 1) * 0.56;
-      const w1 = getWidthAt(i) * 0.56;
-      ctx.moveTo(p0.x - n0.nx * w0, p0.y - n0.ny * w0);
-      ctx.lineTo(p0.x + n0.nx * w0, p0.y + n0.ny * w0);
-      ctx.lineTo(p1.x + n1.nx * w1, p1.y + n1.ny * w1);
-      ctx.lineTo(p1.x - n1.nx * w1, p1.y - n1.ny * w1);
-      ctx.closePath();
-    }
-    ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    strokeVariableWidth(ctx, sampled, (i) => Math.max(1, getWidthAt(i) * 1.12));
     ctx.restore();
     return;
   }
@@ -3302,7 +3328,6 @@ export function drawSmoothStroke(
   if (brushStyle === 'rim-light-edge') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Fast layered glow without shadowBlur in loop
     ctx.globalAlpha = opacity * 0.24;
     strokeVariableWidth(ctx, sampled, (i) => getWidthAt(i) * 1.85);
     ctx.globalAlpha = opacity * 0.55;
@@ -3353,19 +3378,20 @@ export function drawSmoothStroke(
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'felt-grain', 175, 0.95);
     strokeVariableWidth(ctx, sampled, (i) => Math.max(1, getWidthAt(i) * 0.86));
 
-    // Dry bamboo bristle hairs splitting along edges & tail
-    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 45, 1.4);
+    ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 42, 1.48);
     ctx.lineWidth = Math.max(0.75, strokeWidth * 0.14);
     const hairOffsets = [-0.46, -0.32, 0.32, 0.46];
     hairOffsets.forEach((off, hIdx) => {
       ctx.globalAlpha = opacity * (0.42 - (hIdx % 2) * 0.12);
       ctx.beginPath();
-      for (let i = 1; i < sampled.length; i++) {
-        if (deterministicRand(i * 23 + hIdx * 17) < 0.34) continue;
+      for (let i = 0; i < sampled.length; i++) {
         const w = getWidthAt(i);
         const { nx, ny } = getNormalAt(i);
-        ctx.moveTo(sampled[i - 1].x + nx * w * off, sampled[i - 1].y + ny * w * off);
-        ctx.lineTo(sampled[i].x + nx * w * off, sampled[i].y + ny * w * off);
+        const jitter = Math.sin(cumDist[i] * 0.12 + hIdx * 1.7) * 0.06;
+        const px = sampled[i].x + nx * w * (off + jitter);
+        const py = sampled[i].y + ny * w * (off + jitter);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
       }
       ctx.stroke();
     });
@@ -3376,24 +3402,22 @@ export function drawSmoothStroke(
   if (brushStyle === 'roughink') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Ink core textured with paper grain
     ctx.globalAlpha = opacity * 0.94;
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'felt-grain', 155, 1.1);
     strokeVariableWidth(ctx, sampled, (i) =>
-      Math.max(1, getWidthAt(i) * (0.82 + deterministicRand(i * 13) * 0.34))
+      Math.max(1, getWidthAt(i) * (0.9 + 0.16 * Math.sin(cumDist[i] * 0.22)))
     );
-    // Feathered ink bleed tooth edges
     ctx.globalAlpha = opacity * 0.34;
     ctx.fillStyle = getGrainPattern(ctx, strokeColor, 'cold-press', 24, 1.5);
     ctx.beginPath();
-    for (let i = 1; i < sampled.length; i += 2) {
-      const w = getWidthAt(i);
-      const { nx, ny } = getNormalAt(i);
-      const side = i % 2 === 0 ? 1 : -1;
-      const dist = w * (0.42 + deterministicRand(i * 19) * 0.24) * side;
+    const bleedStamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, Math.max(3, strokeWidth * 0.28), true);
+    for (const st of bleedStamps) {
+      const w = st.width;
+      const side = st.stampIndex % 2 === 0 ? 1 : -1;
+      const dist = w * (0.42 + deterministicRand(st.stampIndex * 19) * 0.24) * side;
       const gr = Math.max(0.7, w * 0.16);
-      const bx = sampled[i].x + nx * dist;
-      const by = sampled[i].y + ny * dist;
+      const bx = st.x + st.nx * dist;
+      const by = st.y + st.ny * dist;
       ctx.moveTo(bx + gr, by);
       ctx.arc(bx, by, gr, 0, Math.PI * 2);
     }
@@ -3452,22 +3476,17 @@ export function drawSmoothStroke(
       Math.round(cg + (255 - cg) * 0.55)
     )},${Math.min(255, Math.round(cb + (255 - cb) * 0.55))})`;
 
-    const spacing = Math.max(6, strokeWidth * 0.58);
-    let acc = spacing;
-    const puffs: { x: number; y: number; r: number }[] = [];
-    for (let i = 0; i < sampled.length; i++) {
-      if (i > 0) acc += cumDist[i] - cumDist[i - 1];
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = Math.max(4, getWidthAt(i));
-      const { nx, ny } = getNormalAt(i);
-      const jit = (deterministicRand(i * 29) - 0.5) * w * 0.5;
-      puffs.push({
-        x: sampled[i].x + nx * jit,
-        y: sampled[i].y + ny * jit,
-        r: w * (0.65 + deterministicRand(i * 41) * 0.48),
-      });
-    }
+    const spacing = Math.max(5.5, strokeWidth * 0.56);
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
+    const puffs = stamps.map((st) => {
+      const w = Math.max(4, st.width);
+      const jit = (deterministicRand(st.stampIndex * 29) - 0.5) * w * 0.5;
+      return {
+        x: st.x + st.nx * jit,
+        y: st.y + st.ny * jit,
+        r: w * (0.65 + deterministicRand(st.stampIndex * 41) * 0.48),
+      };
+    });
 
     // Pass 1: Cool cel underside shadow puffs
     ctx.fillStyle = shadowCol;
@@ -3508,14 +3527,12 @@ export function drawSmoothStroke(
   if (brushStyle === 'neon-laser-double') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Wide outer aura glow
     ctx.strokeStyle = strokeColor;
     ctx.globalAlpha = opacity * 0.18;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(4, getWidthAt(i) * 2.25));
     ctx.globalAlpha = opacity * 0.38;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(3, getWidthAt(i) * 1.45));
 
-    // Dual parallel plasma rails
     const drawRail = (side: number) => {
       ctx.beginPath();
       for (let i = 0; i < sampled.length; i++) {
@@ -3534,7 +3551,6 @@ export function drawSmoothStroke(
     drawRail(-1);
     drawRail(1);
 
-    // Hot white-core rails + center filament
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = Math.max(0.8, strokeWidth * 0.1);
     ctx.globalAlpha = opacity * 0.96;
@@ -3550,7 +3566,6 @@ export function drawSmoothStroke(
   if (brushStyle === 'stipple-engraving') {
     ctx.lineCap = 'round';
     ctx.strokeStyle = strokeColor;
-    // Crisp burin spine
     ctx.globalAlpha = opacity * 0.92;
     ctx.lineWidth = Math.max(0.8, strokeWidth * 0.16);
     ctx.beginPath();
@@ -3558,23 +3573,17 @@ export function drawSmoothStroke(
     for (let i = 1; i < sampled.length; i++) ctx.lineTo(sampled[i].x, sampled[i].y);
     ctx.stroke();
 
-    // Copperplate parallel & cross-hatch engraving cuts
     const spacing = Math.max(3.2, strokeWidth * 0.28);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
     ctx.globalAlpha = opacity * 0.82;
     ctx.lineWidth = Math.max(0.75, strokeWidth * 0.1);
     ctx.beginPath();
-    for (let i = 1; i < sampled.length; i++) {
-      acc += cumDist[i] - cumDist[i - 1];
-      if (acc < spacing) continue;
-      acc = 0;
-      const { nx, ny, ang } = getNormalAt(i);
-      const w = getWidthAt(i);
-      const tx = Math.cos(ang + 0.35);
-      const ty = Math.sin(ang + 0.35);
-      const half = w * (0.48 + deterministicRand(i * 17) * 0.28);
-      ctx.moveTo(sampled[i].x - nx * half - tx * w * 0.12, sampled[i].y - ny * half - ty * w * 0.12);
-      ctx.lineTo(sampled[i].x + nx * half + tx * w * 0.12, sampled[i].y + ny * half + ty * w * 0.12);
+    for (const st of stamps) {
+      const tx = Math.cos(st.ang + 0.35);
+      const ty = Math.sin(st.ang + 0.35);
+      const half = st.width * (0.48 + deterministicRand(st.stampIndex * 17) * 0.28);
+      ctx.moveTo(st.x - st.nx * half - tx * st.width * 0.12, st.y - st.ny * half - ty * st.width * 0.12);
+      ctx.lineTo(st.x + st.nx * half + tx * st.width * 0.12, st.y + st.ny * half + ty * st.width * 0.12);
     }
     ctx.stroke();
     ctx.restore();
@@ -3584,28 +3593,30 @@ export function drawSmoothStroke(
   if (brushStyle === 'wet-ink-bleed') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Soft capillary bleed wash halo
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'watercolor-tooth', 24, 1.35);
     ctx.globalAlpha = opacity * 0.26;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(2, getWidthAt(i) * 1.55));
 
-    // Dense wet black ink core
     ctx.strokeStyle = strokeColor;
     ctx.globalAlpha = opacity * 0.96;
     strokeVariableWidth(ctx, sampled, (i) =>
       Math.max(1.2, getWidthAt(i) * (0.85 + 0.22 * Math.sin(cumDist[i] * 0.14)))
     );
 
-    // Organic fiber ink bleeds + micro droplets
-    const step = Math.max(2, Math.floor(sampled.length / 28));
+    const bleedStamps = sampleArcLengthStamps(
+      sampled,
+      cumDist,
+      getWidthAt,
+      Math.max(9, strokeWidth * 0.78),
+      false
+    );
     ctx.globalAlpha = opacity * 0.55;
-    for (let i = 1; i < sampled.length; i += step) {
-      const w = getWidthAt(i);
-      const { nx, ny } = getNormalAt(i);
-      const side = deterministicRand(i * 31) > 0.5 ? 1 : -1;
-      const reach = w * (0.55 + deterministicRand(i * 47) * 0.55);
-      const bx = sampled[i].x + nx * reach * side;
-      const by = sampled[i].y + ny * reach * side;
+    for (const st of bleedStamps) {
+      const w = st.width;
+      const side = deterministicRand(st.stampIndex * 31) > 0.5 ? 1 : -1;
+      const reach = w * (0.55 + deterministicRand(st.stampIndex * 47) * 0.55);
+      const bx = st.x + st.nx * reach * side;
+      const by = st.y + st.ny * reach * side;
       const splat = getTexturedBrushStamp('ink-splat', strokeColor, Math.max(3, w * 0.38));
       const sz = Math.max(6, w * 0.76);
       ctx.drawImage(splat, bx - sz / 2, by - sz / 2, sz, sz);
@@ -3623,12 +3634,10 @@ export function drawSmoothStroke(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Thick buttery canvas-textured pastel base
     ctx.strokeStyle = getGrainPattern(ctx, strokeColor, 'charcoal-tooth', 148, 1.35);
     ctx.globalAlpha = opacity * 0.92;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(1.8, getWidthAt(i) * 1.06));
 
-    // Impasto pastel highlight streak along upper ridge
     ctx.strokeStyle = getGrainPattern(ctx, richLight, 'cold-press', 85, 1.5);
     ctx.globalAlpha = opacity * 0.5;
     ctx.lineWidth = Math.max(1.2, strokeWidth * 0.34);
@@ -3643,16 +3652,20 @@ export function drawSmoothStroke(
     }
     ctx.stroke();
 
-    // Textured oil pastel crumbs along edges
-    const step = Math.max(1, Math.floor(sampled.length / 40));
+    const crumbStamps = sampleArcLengthStamps(
+      sampled,
+      cumDist,
+      getWidthAt,
+      Math.max(7, strokeWidth * 0.62),
+      true
+    );
     ctx.globalAlpha = opacity * 0.42;
-    for (let i = 0; i < sampled.length; i += step) {
-      const w = Math.max(4, getWidthAt(i));
-      const { nx, ny } = getNormalAt(i);
-      const off = (deterministicRand(i * 53) - 0.5) * w * 1.05;
+    for (const st of crumbStamps) {
+      const w = Math.max(4, st.width);
+      const off = (deterministicRand(st.stampIndex * 53) - 0.5) * w * 1.05;
       const crR = Math.max(3, w * 0.26);
       const dab = getTexturedBrushStamp('chalk-crumb', strokeColor, crR);
-      ctx.drawImage(dab, sampled[i].x + nx * off - crR, sampled[i].y + ny * off - crR, crR * 2, crR * 2);
+      ctx.drawImage(dab, st.x + st.nx * off - crR, st.y + st.ny * off - crR, crR * 2, crR * 2);
     }
     ctx.restore();
     return;
@@ -3669,16 +3682,25 @@ export function drawSmoothStroke(
       Math.round(cg + (255 - cg) * 0.45)
     )},${Math.min(255, Math.round(cb + (255 - cb) * 0.45))})`;
 
-    const twistPeriod = Math.max(36, strokeWidth * 5.2);
+    const getSmoothNormal = (idx: number) => {
+      const pA = sampled[Math.max(0, idx - 2)];
+      const pB = sampled[Math.min(sampled.length - 1, idx + 2)];
+      const dx = pB.x - pA.x;
+      const dy = pB.y - pA.y;
+      const len = Math.hypot(dx, dy) || 1;
+      return { nx: -dy / len, ny: dx / len };
+    };
+
+    const twistPeriod = Math.max(42, strokeWidth * 5.2);
     for (let i = 1; i < sampled.length; i++) {
       const p0 = sampled[i - 1];
       const p1 = sampled[i];
-      const n0 = getNormalAt(i - 1);
-      const n1 = getNormalAt(i);
+      const n0 = getSmoothNormal(i - 1);
+      const n1 = getSmoothNormal(i);
       const twist0 = Math.cos((cumDist[i - 1] / twistPeriod) * Math.PI * 2);
       const twist1 = Math.cos((cumDist[i] / twistPeriod) * Math.PI * 2);
-      const hw0 = Math.max(1.5, getWidthAt(i - 1) * 0.68 * twist0);
-      const hw1 = Math.max(1.5, getWidthAt(i) * 0.68 * twist1);
+      const hw0 = Math.max(1.5, getWidthAt(i - 1) * 0.68 * Math.abs(twist0));
+      const hw1 = Math.max(1.5, getWidthAt(i) * 0.68 * Math.abs(twist1));
       const frontSide = twist0 + twist1 >= 0;
 
       ctx.fillStyle = frontSide ? strokeColor : backCol;
@@ -3691,7 +3713,6 @@ export function drawSmoothStroke(
       ctx.closePath();
       ctx.fill();
 
-      // Satin highlight rim edges
       ctx.strokeStyle = frontSide ? edgeCol : strokeColor;
       ctx.lineWidth = Math.max(0.8, strokeWidth * 0.1);
       ctx.beginPath();
@@ -3712,13 +3733,11 @@ export function drawSmoothStroke(
         : '#f8fafc';
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Outer ink shell
     ctx.strokeStyle = strokeColor;
     ctx.fillStyle = strokeColor;
     ctx.globalAlpha = opacity;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(2.2, getWidthAt(i)));
 
-    // Inner filled color tube
     const borderRatio = Math.max(0.56, Math.min(0.76, 1 - 3.2 / Math.max(8, strokeWidth)));
     ctx.strokeStyle = innerCol;
     ctx.fillStyle = innerCol;
@@ -3771,24 +3790,19 @@ export function drawSmoothStroke(
     )},${Math.min(255, Math.round(cb + (255 - cb) * 0.28))})`;
 
     const spacing = Math.max(5.5, strokeWidth * 0.45);
-    let acc = spacing;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
     const leaves: { x: number; y: number; rx: number; ry: number; rot: number; tone: number }[] = [];
-    for (let i = 0; i < sampled.length; i++) {
-      if (i > 0) acc += cumDist[i] - cumDist[i - 1];
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = Math.max(4, getWidthAt(i));
-      const { nx, ny, ang } = getNormalAt(i);
+    for (const st of stamps) {
+      const w = Math.max(4, st.width);
       for (let k = 0; k < 3; k++) {
-        const h = i * 53 + k * 37;
+        const h = st.stampIndex * 53 + k * 37;
         const spread = (deterministicRand(h) - 0.5) * w * 1.45;
         const fwd = (deterministicRand(h + 5) - 0.5) * w * 0.55;
-        const lx = sampled[i].x + nx * spread + Math.cos(ang) * fwd;
-        const ly = sampled[i].y + ny * spread + Math.sin(ang) * fwd;
+        const lx = st.x + st.nx * spread + Math.cos(st.ang) * fwd;
+        const ly = st.y + st.ny * spread + Math.sin(st.ang) * fwd;
         const lr = Math.max(2.2, w * (0.28 + deterministicRand(h + 9) * 0.24));
-        const rot = ang + (deterministicRand(h + 13) - 0.5) * 2.1;
-        // Upper leaves get sunlit tone, lower leaves get shadow tone
-        const tone = ny * spread < -w * 0.15 ? 2 : ny * spread > w * 0.15 ? 0 : 1;
+        const rot = st.ang + (deterministicRand(h + 13) - 0.5) * 2.1;
+        const tone = st.ny * spread < -w * 0.15 ? 2 : st.ny * spread > w * 0.15 ? 0 : 1;
         leaves.push({ x: lx, y: ly, rx: lr * 1.28, ry: lr * 0.72, rot, tone });
       }
     }
@@ -3819,12 +3833,11 @@ export function drawSmoothStroke(
   if (brushStyle === 'fractal-crack-bolt') {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Jagged main spine
     const jagged: Point[] = [];
     for (let i = 0; i < sampled.length; i++) {
       const w = getWidthAt(i);
       const { nx, ny } = getNormalAt(i);
-      const edgeFade = Math.min(1, i / 4, (sampled.length - 1 - i) / 4);
+      const edgeFade = Math.min(1, cumDist[i] / 8, Math.max(0, totalLen - cumDist[i]) / 8);
       const j = (deterministicRand(i * 71) - 0.5) * w * 0.75 * edgeFade;
       jagged.push({ x: sampled[i].x + nx * j, y: sampled[i].y + ny * j });
     }
@@ -3834,20 +3847,24 @@ export function drawSmoothStroke(
     ctx.globalAlpha = opacity * 0.96;
     strokeVariableWidth(ctx, jagged, (i) => Math.max(1.1, getWidthAt(i) * 0.42));
 
-    // Recursive fractal side forks
-    const forkEvery = Math.max(4, Math.floor(sampled.length / 12));
-    for (let i = forkEvery; i < sampled.length - 2; i += forkEvery) {
-      const w = getWidthAt(i);
-      const { ang } = getNormalAt(i);
-      const side = deterministicRand(i * 29) > 0.5 ? 1 : -1;
-      const forkAng = ang + side * (0.55 + deterministicRand(i * 37) * 0.65);
-      const len = Math.max(10, w * (1.8 + deterministicRand(i * 43) * 1.9));
-      const p0 = jagged[i];
+    const forkStamps = sampleArcLengthStamps(
+      sampled,
+      cumDist,
+      getWidthAt,
+      Math.max(22, strokeWidth * 2.0),
+      false
+    );
+    for (const st of forkStamps) {
+      const w = st.width;
+      const side = deterministicRand(st.stampIndex * 29) > 0.5 ? 1 : -1;
+      const forkAng = st.ang + side * (0.55 + deterministicRand(st.stampIndex * 37) * 0.65);
+      const len = Math.max(10, w * (1.8 + deterministicRand(st.stampIndex * 43) * 1.9));
+      const p0 = { x: st.x, y: st.y };
       const p1 = {
         x: p0.x + Math.cos(forkAng) * len * 0.48,
         y: p0.y + Math.sin(forkAng) * len * 0.48,
       };
-      const ang2 = forkAng + (deterministicRand(i * 59) - 0.5) * 0.65;
+      const ang2 = forkAng + (deterministicRand(st.stampIndex * 59) - 0.5) * 0.65;
       const p2 = {
         x: p1.x + Math.cos(ang2) * len * 0.52,
         y: p1.y + Math.sin(ang2) * len * 0.52,
@@ -3861,7 +3878,6 @@ export function drawSmoothStroke(
       ctx.lineTo(p2.x, p2.y);
       ctx.stroke();
 
-      // Tertiary sub-twig
       const subAng = ang2 - side * 0.55;
       ctx.lineWidth = Math.max(0.6, w * 0.12);
       ctx.globalAlpha = opacity * 0.62;
@@ -3882,29 +3898,30 @@ export function drawSmoothStroke(
     )},${Math.max(0, Math.round(cb * 0.35))})`;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Outer glow aura
     ctx.strokeStyle = strokeColor;
     ctx.globalAlpha = opacity * 0.28;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(3, getWidthAt(i) * 1.7));
-    // Deep metallic chrome rim
     ctx.strokeStyle = darkRim;
     ctx.globalAlpha = opacity * 0.92;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(2, getWidthAt(i) * 0.95));
-    // Colored chrome body
     ctx.strokeStyle = strokeColor;
     ctx.globalAlpha = opacity * 0.96;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(1.4, getWidthAt(i) * 0.66));
-    // Specular white-hot core highlight
     ctx.strokeStyle = '#ffffff';
     ctx.globalAlpha = opacity * 0.98;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(0.9, getWidthAt(i) * 0.28));
 
-    // Specular star glints along path
-    const glintStep = Math.max(6, Math.floor(sampled.length / 4));
-    for (let i = Math.floor(glintStep / 2); i < sampled.length - 2; i += glintStep) {
-      const gx = sampled[i].x;
-      const gy = sampled[i].y;
-      const gs = Math.max(5, getWidthAt(i) * 0.9);
+    const glintStamps = sampleArcLengthStamps(
+      sampled,
+      cumDist,
+      getWidthAt,
+      Math.max(40, strokeWidth * 3.8),
+      false
+    );
+    for (const st of glintStamps) {
+      const gx = st.x;
+      const gy = st.y;
+      const gs = Math.max(5, st.width * 0.9);
       ctx.fillStyle = '#ffffff';
       ctx.globalAlpha = opacity * 0.92;
       ctx.beginPath();
@@ -3931,7 +3948,6 @@ export function drawSmoothStroke(
     ctx.strokeStyle = strokeColor;
     ctx.globalAlpha = opacity * 0.52;
     strokeVariableWidth(ctx, sampled, (i) => Math.max(2.5, getWidthAt(i) * 1.18));
-    // Blended secondary pigment ribbons (simulating wet canvas pickup in preview)
     const offsetPts = sampled.map((p, i) => {
       const { nx, ny } = getNormalAt(i);
       const w = getWidthAt(i);
@@ -3954,21 +3970,17 @@ export function drawSmoothStroke(
       Math.round(cg + (255 - cg) * 0.68)
     )},${Math.min(255, Math.round(cb + (255 - cb) * 0.68))})`;
     const spacing = Math.max(10, strokeWidth * 0.95);
-    let acc = spacing;
-    for (let i = 0; i < sampled.length; i++) {
-      if (i > 0) acc += cumDist[i] - cumDist[i - 1];
-      if (acc < spacing && i !== sampled.length - 1) continue;
-      acc = 0;
-      const w = Math.max(5, getWidthAt(i));
-      const { nx, ny, ang } = getNormalAt(i);
-      const count = deterministicRand(i * 17) > 0.45 ? 2 : 1;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, spacing, true);
+    for (const st of stamps) {
+      const w = Math.max(5, st.width);
+      const count = deterministicRand(st.stampIndex * 17) > 0.45 ? 2 : 1;
       for (let k = 0; k < count; k++) {
-        const h = i * 43 + k * 23;
+        const h = st.stampIndex * 43 + k * 23;
         const spread = (deterministicRand(h) - 0.5) * w * 1.9;
-        const px = sampled[i].x + nx * spread;
-        const py = sampled[i].y + ny * spread;
+        const px = st.x + st.nx * spread;
+        const py = st.y + st.ny * spread;
         const ps = Math.max(3.5, w * (0.34 + deterministicRand(h + 3) * 0.34));
-        const rot = ang + (deterministicRand(h + 7) - 0.5) * 2.4;
+        const rot = st.ang + (deterministicRand(h + 7) - 0.5) * 2.4;
         ctx.save();
         ctx.translate(px, py);
         ctx.rotate(rot);
@@ -4008,26 +4020,21 @@ export function drawSmoothStroke(
 
     const linkLen = Math.max(10, strokeWidth * 1.15);
     const step = linkLen * 0.74;
-    let acc = step;
-    let idx = 0;
+    const stamps = sampleArcLengthStamps(sampled, cumDist, getWidthAt, step, true);
 
-    for (let i = 0; i < sampled.length; i++) {
-      if (i > 0) acc += cumDist[i] - cumDist[i - 1];
-      if (acc < step && i !== sampled.length - 1) continue;
-      acc = 0;
-      const { ang } = getNormalAt(i);
-      const w = Math.max(6, getWidthAt(i));
+    for (const st of stamps) {
+      const idx = st.stampIndex;
+      const w = Math.max(6, st.width);
       const rx = w * 0.56;
       const ry = idx % 2 === 0 ? w * 0.32 : w * 0.13;
 
       ctx.save();
-      ctx.translate(sampled[i].x, sampled[i].y);
-      ctx.rotate(ang);
+      ctx.translate(st.x, st.y);
+      ctx.rotate(st.ang);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
       if (idx % 2 === 0) {
-        // Oval flat link
         ctx.strokeStyle = darkMetal;
         ctx.lineWidth = Math.max(2.4, w * 0.26);
         ctx.globalAlpha = opacity * 0.95;
@@ -4045,7 +4052,6 @@ export function drawSmoothStroke(
         ctx.ellipse(0, -ry * 0.12, rx * 0.78, Math.max(0.6, ry * 0.65), 0, Math.PI, Math.PI * 1.9);
         ctx.stroke();
       } else {
-        // Edge-on interlocking link bar
         ctx.strokeStyle = darkMetal;
         ctx.lineWidth = Math.max(2.6, w * 0.28);
         ctx.beginPath();
@@ -4058,7 +4064,6 @@ export function drawSmoothStroke(
         ctx.stroke();
       }
       ctx.restore();
-      idx++;
     }
     ctx.restore();
     return;
@@ -4071,13 +4076,19 @@ export function drawSmoothStroke(
       Math.round(cg + (255 - cg) * 0.55)
     )},${Math.min(255, Math.round(cb + (255 - cb) * 0.55))})`;
 
-    const step = Math.max(1, Math.floor(sampled.length / 26));
-    for (let i = 0; i < sampled.length; i += step) {
-      const w = Math.max(4, getWidthAt(i));
+    const stamps = sampleArcLengthStamps(
+      sampled,
+      cumDist,
+      getWidthAt,
+      Math.max(9, strokeWidth * 0.85),
+      true
+    );
+    for (const st of stamps) {
+      const w = Math.max(4, st.width);
       for (let k = 0; k < 2; k++) {
-        const h = i * 59 + k * 31;
-        const px = sampled[i].x + (deterministicRand(h) - 0.5) * w * 2.4;
-        const py = sampled[i].y + (deterministicRand(h + 5) - 0.5) * w * 2.4;
+        const h = st.stampIndex * 59 + k * 31;
+        const px = st.x + (deterministicRand(h) - 0.5) * w * 2.4;
+        const py = st.y + (deterministicRand(h + 5) - 0.5) * w * 2.4;
         const mode = deterministicRand(h + 13);
         const sz = Math.max(1.8, w * (0.16 + deterministicRand(h + 19) * 0.36));
 
@@ -4100,7 +4111,6 @@ export function drawSmoothStroke(
           ctx.closePath();
           ctx.fill();
         } else {
-          // Prismatic diamond facet
           ctx.fillStyle = k === 0 ? '#ffffff' : pastelAlt;
           ctx.globalAlpha = opacity * 0.88;
           ctx.beginPath();
@@ -4137,29 +4147,26 @@ export function drawSmoothStroke(
   } else {
     strokeVariableWidth(ctx, sampled, (i) => {
       let w = getWidthAt(i);
-      const t = cumDist[i] / Math.max(1, totalLen);
       const iPrev = Math.max(0, i - 1);
       const iNext = Math.min(sampled.length - 1, i + 1);
       const dx = sampled[iNext].x - sampled[iPrev].x;
       const dy = sampled[iNext].y - sampled[iPrev].y;
       const segLen = Math.hypot(dx, dy) || 1;
+      const downBias = Math.abs(dy) / segLen;
       if (brushStyle === 'mechanical') {
         w = Math.max(0.85, w * 0.65);
       } else if (brushStyle === 'technicalpen') {
         w = Math.max(0.85, strokeWidth * 0.48 * (hasCustomWidths ? w / Math.max(1, strokeWidth) : 1));
       } else if (brushStyle === 'marupen') {
-        w = Math.max(0.65, w * (0.4 + 0.14 * Math.sin(t * Math.PI)));
+        w = Math.max(0.65, w * 0.48);
       } else if (brushStyle === 'kaburapen') {
-        w = Math.max(0.9, w * (0.76 + 0.2 * Math.sin(t * Math.PI)));
+        w = Math.max(0.9, w * 0.88);
       } else if (brushStyle === 'gpen') {
-        w = Math.max(0.75, w * (0.86 + 0.22 * Math.sin(t * Math.PI)));
+        w = Math.max(0.75, w * (0.94 + 0.1 * downBias));
       } else if (brushStyle === 'ink') {
-        const downBias = Math.abs(dy) / segLen;
-        const swell = 0.88 + 0.22 * Math.sin(t * Math.PI) + 0.14 * downBias;
-        w *= swell;
+        w *= 0.94 + 0.16 * downBias;
       } else if (brushStyle === 'fudepen') {
-        const downBias = Math.abs(dy) / segLen;
-        w *= 0.46 + 0.88 * Math.pow(downBias, 0.85) + 0.14 * Math.sin(t * Math.PI);
+        w *= 0.5 + 0.85 * Math.pow(downBias, 0.85);
       }
       return w;
     });
@@ -4172,7 +4179,8 @@ export function drawElement(
   ctx: CanvasRenderingContext2D,
   el: CanvasElement,
   showInvisibleStrokes = false,
-  preserveComposite = false
+  preserveComposite = false,
+  timeSec = 0
 ) {
   if (el.isInvisibleStroke) {
     if (!showInvisibleStrokes) return;
@@ -4202,6 +4210,14 @@ export function drawElement(
   }
 
   if (el.type === 'path' && el.points) {
+    if (!el.isEraser && el.animatedColor && el.points.length > 0) {
+      drawAnimatedColorStroke(ctx, el, timeSec);
+      return;
+    }
+    if (!el.isEraser && el.gradientStops && el.gradientStops.length >= 2 && el.points.length > 0) {
+      drawGradientSmoothStroke(ctx, el);
+      return;
+    }
     drawSmoothStroke(
       ctx,
       el.points,
@@ -4222,7 +4238,29 @@ export function drawElement(
   if (el.type === 'lasso-fill' && el.points && el.points.length > 2) {
     ctx.save();
     ctx.globalAlpha = el.opacity;
-    ctx.fillStyle = el.fill;
+    if (el.animatedColor) {
+      let lx0 = Infinity;
+      let ly0 = Infinity;
+      let lx1 = -Infinity;
+      let ly1 = -Infinity;
+      for (const p of el.points) {
+        if (p.x < lx0) lx0 = p.x;
+        if (p.y < ly0) ly0 = p.y;
+        if (p.x > lx1) lx1 = p.x;
+        if (p.y > ly1) ly1 = p.y;
+      }
+      ctx.fillStyle = createAnimatedBoxGradient(
+        ctx,
+        lx0,
+        ly0,
+        Math.max(4, lx1 - lx0),
+        Math.max(4, ly1 - ly0),
+        el.animatedColor,
+        timeSec
+      );
+    } else {
+      ctx.fillStyle = el.fill;
+    }
     ctx.beginPath();
     ctx.moveTo(el.points[0].x, el.points[0].y);
     for (let i = 1; i < el.points.length; i++) {
@@ -4277,9 +4315,75 @@ export function drawElement(
 
   ctx.save();
   ctx.globalAlpha = el.opacity;
-  ctx.fillStyle = el.fill;
-  ctx.strokeStyle = el.stroke;
-  ctx.lineWidth = el.strokeWidth;
+  const applyShapeGradient = (bx: number, by: number, bw: number, bh: number): string | CanvasGradient | null => {
+    const stops = el.gradientStops;
+    if (!stops || stops.length < 2) return null;
+    const mode = el.gradientMode || 'linear';
+    const wSafe = Math.max(2, bw);
+    const hSafe = Math.max(2, bh);
+    let grad: CanvasGradient;
+    if (mode === 'radial') {
+      grad = ctx.createRadialGradient(
+        bx + wSafe * 0.5,
+        by + hSafe * 0.5,
+        0,
+        bx + wSafe * 0.5,
+        by + hSafe * 0.5,
+        Math.max(wSafe, hSafe) * 0.6
+      );
+    } else {
+      const ang = ((el.gradientAngle ?? 45) * Math.PI) / 180;
+      const cx = bx + wSafe * 0.5;
+      const cy = by + hSafe * 0.5;
+      const half = Math.hypot(wSafe, hSafe) * 0.5;
+      grad = ctx.createLinearGradient(
+        cx - Math.cos(ang) * half,
+        cy - Math.sin(ang) * half,
+        cx + Math.cos(ang) * half,
+        cy + Math.sin(ang) * half
+      );
+    }
+    stops.forEach((col, i) => {
+      grad.addColorStop(i / Math.max(1, stops.length - 1), col);
+    });
+    return grad;
+  };
+  let shapeGrad: string | CanvasGradient | null = null;
+  if (el.animatedColor) {
+    if (el.type === 'line') {
+      const ex = el.endX ?? el.x;
+      const ey = el.endY ?? el.y;
+      const grad = ctx.createLinearGradient(el.x, el.y, Math.abs(ex - el.x) < 1 && Math.abs(ey - el.y) < 1 ? el.x + 2 : ex, ey);
+      const samples = 10;
+      for (let i = 0; i <= samples; i++) {
+        const u = i / samples;
+        grad.addColorStop(u, evaluateAnimatedColorAt(el.animatedColor, u, timeSec));
+      }
+      shapeGrad = grad;
+    } else if (el.type === 'circle' || el.type === 'star') {
+      const r = el.radius || (el.type === 'circle' ? 30 : 40);
+      shapeGrad = createAnimatedBoxGradient(ctx, el.x - r, el.y - r, r * 2, r * 2, el.animatedColor, timeSec);
+    } else if (el.type === 'rect') {
+      shapeGrad = createAnimatedBoxGradient(ctx, el.x, el.y, el.width || 50, el.height || 50, el.animatedColor, timeSec);
+    }
+  } else {
+    if (el.type === 'circle' || el.type === 'star') {
+      const r = el.radius || (el.type === 'circle' ? 30 : 40);
+      shapeGrad = applyShapeGradient(el.x - r, el.y - r, r * 2, r * 2);
+    } else if (el.type === 'rect') {
+      shapeGrad = applyShapeGradient(el.x, el.y, el.width || 50, el.height || 50);
+    } else if (el.type === 'line') {
+      const ex = el.endX ?? el.x;
+      const ey = el.endY ?? el.y;
+      shapeGrad = applyShapeGradient(Math.min(el.x, ex), Math.min(el.y, ey), Math.abs(ex - el.x), Math.abs(ey - el.y));
+    }
+  }
+  ctx.fillStyle = el.fill !== 'transparent' && shapeGrad ? shapeGrad : el.fill;
+  ctx.strokeStyle = shapeGrad || el.stroke;
+  const animWidthScale = el.animatedColor
+    ? computeAnimatedDynamicScale(el.animatedColor, 0.5, timeSec)
+    : 1;
+  ctx.lineWidth = el.strokeWidth * animWidthScale;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -4308,13 +4412,302 @@ export function drawElement(
   ctx.restore();
 }
 
+let gradientStrokeScratchCanvas: HTMLCanvasElement | null = null;
+
+function createAnimatedBoxGradient(
+  ctx: CanvasRenderingContext2D,
+  bx: number,
+  by: number,
+  bw: number,
+  bh: number,
+  animCfg: AnimatedColorConfig,
+  timeSec: number
+): CanvasGradient {
+  const cfg = normalizeAnimatedColorConfig(animCfg);
+  const wSafe = Math.max(4, bw);
+  const hSafe = Math.max(4, bh);
+  const grad = ctx.createLinearGradient(bx, by, bx + wSafe, by + hSafe);
+  const samples = 10;
+  for (let i = 0; i <= samples; i++) {
+    const u = i / samples;
+    grad.addColorStop(u, evaluateAnimatedColorAt(cfg, u, timeSec));
+  }
+  return grad;
+}
+
+function drawAnimatedColorStroke(
+  ctx: CanvasRenderingContext2D,
+  el: CanvasElement,
+  timeSec: number
+) {
+  const pts = el.points;
+  const rawAnim = el.animatedColor;
+  if (!pts || pts.length === 0 || !rawAnim) return;
+  const cfg = normalizeAnimatedColorConfig(rawAnim);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+
+  const cum: number[] = new Array(pts.length);
+  cum[0] = 0;
+  for (let i = 1; i < pts.length; i++) {
+    cum[i] = cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  const total = cum[pts.length - 1];
+
+  const baseWidths =
+    el.pointWidths && el.pointWidths.length === pts.length
+      ? el.pointWidths
+      : pts.map(() => el.strokeWidth);
+
+  const effectiveWidths = cfg.dynamicPulse
+    ? baseWidths.map((w, i) => {
+        const u = total > 0.5 ? cum[i] / total : 0.5;
+        return Math.max(1, w * computeAnimatedDynamicScale(cfg, u, timeSec));
+      })
+    : el.pointWidths;
+
+  const maxPW =
+    effectiveWidths && effectiveWidths.length > 0
+      ? Math.max(...effectiveWidths)
+      : el.strokeWidth * 1.25;
+  const pad = Math.ceil(Math.max(16, maxPW * 2.5));
+  const rx0 = Math.floor(minX - pad);
+  const ry0 = Math.floor(minY - pad);
+  const bw = Math.max(8, Math.min(2600, Math.ceil(maxX + pad) - rx0));
+  const bh = Math.max(8, Math.min(2600, Math.ceil(maxY + pad) - ry0));
+
+  if (!gradientStrokeScratchCanvas) {
+    gradientStrokeScratchCanvas = document.createElement('canvas');
+  }
+  if (gradientStrokeScratchCanvas.width < bw || gradientStrokeScratchCanvas.height < bh) {
+    gradientStrokeScratchCanvas.width = Math.max(gradientStrokeScratchCanvas.width, bw);
+    gradientStrokeScratchCanvas.height = Math.max(gradientStrokeScratchCanvas.height, bh);
+  }
+  const offCtx = gradientStrokeScratchCanvas.getContext('2d');
+  if (!offCtx) return;
+
+  offCtx.save();
+  offCtx.clearRect(0, 0, bw, bh);
+  offCtx.beginPath();
+  offCtx.rect(0, 0, bw, bh);
+  offCtx.clip();
+
+  offCtx.save();
+  offCtx.translate(-rx0, -ry0);
+  drawSmoothStroke(
+    offCtx,
+    pts,
+    '#ffffff',
+    cfg.dynamicPulse
+      ? el.strokeWidth * computeAnimatedDynamicScale(cfg, 0.5, timeSec)
+      : el.strokeWidth,
+    1,
+    el.brushStyle || 'gpen',
+    false,
+    el.taperStart ?? 1,
+    el.taperEnd ?? 1,
+    effectiveWidths,
+    el.fill,
+    true
+  );
+  offCtx.restore();
+
+  offCtx.globalCompositeOperation = 'source-atop';
+  if (total < 1 || pts.length < 2) {
+    offCtx.fillStyle = evaluateAnimatedColorAt(cfg, 0.5, timeSec);
+    offCtx.fillRect(0, 0, bw, bh);
+  } else {
+    offCtx.lineCap = 'round';
+    offCtx.lineJoin = 'round';
+    offCtx.lineWidth = Math.max(14, maxPW * 3.8);
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i - 1];
+      const p1 = pts[i];
+      const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      if (segLen < 0.05) continue;
+      const uStart = cum[i - 1] / total;
+      const uEnd = cum[i] / total;
+      const subSteps = Math.max(1, Math.min(28, Math.ceil(segLen / 12)));
+      for (let s = 0; s < subSteps; s++) {
+        const f0 = s / subSteps;
+        const f1 = (s + 1) / subSteps;
+        const sx0 = p0.x + (p1.x - p0.x) * f0 - rx0;
+        const sy0 = p0.y + (p1.y - p0.y) * f0 - ry0;
+        const sx1 = p0.x + (p1.x - p0.x) * f1 - rx0;
+        const sy1 = p0.y + (p1.y - p0.y) * f1 - ry0;
+        const u0 = uStart + (uEnd - uStart) * f0;
+        const u1 = uStart + (uEnd - uStart) * f1;
+        if (cfg.blend === 'crisp') {
+          offCtx.strokeStyle = evaluateAnimatedColorAt(cfg, (u0 + u1) * 0.5, timeSec);
+        } else {
+          const c0 = evaluateAnimatedColorAt(cfg, u0, timeSec);
+          const c1 = evaluateAnimatedColorAt(cfg, u1, timeSec);
+          const segGrad = offCtx.createLinearGradient(sx0, sy0, sx1, sy1);
+          segGrad.addColorStop(0, c0);
+          segGrad.addColorStop(1, c1);
+          offCtx.strokeStyle = segGrad;
+        }
+        offCtx.beginPath();
+        offCtx.moveTo(sx0, sy0);
+        offCtx.lineTo(sx1, sy1);
+        offCtx.stroke();
+      }
+    }
+  }
+  offCtx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = el.opacity;
+  ctx.drawImage(gradientStrokeScratchCanvas, 0, 0, bw, bh, rx0, ry0, bw, bh);
+  ctx.restore();
+}
+
+function drawGradientSmoothStroke(ctx: CanvasRenderingContext2D, el: CanvasElement) {
+  const pts = el.points;
+  const stops = el.gradientStops;
+  if (!pts || pts.length === 0 || !stops || stops.length < 2) return;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const maxPW = el.pointWidths && el.pointWidths.length > 0 ? Math.max(...el.pointWidths) : el.strokeWidth;
+  const pad = Math.ceil(Math.max(14, maxPW * 2.4));
+  const rx0 = Math.floor(minX - pad);
+  const ry0 = Math.floor(minY - pad);
+  const bw = Math.max(8, Math.min(2600, Math.ceil(maxX + pad) - rx0));
+  const bh = Math.max(8, Math.min(2600, Math.ceil(maxY + pad) - ry0));
+
+  if (!gradientStrokeScratchCanvas) {
+    gradientStrokeScratchCanvas = document.createElement('canvas');
+  }
+  if (gradientStrokeScratchCanvas.width < bw || gradientStrokeScratchCanvas.height < bh) {
+    gradientStrokeScratchCanvas.width = Math.max(gradientStrokeScratchCanvas.width, bw);
+    gradientStrokeScratchCanvas.height = Math.max(gradientStrokeScratchCanvas.height, bh);
+  }
+  const offCtx = gradientStrokeScratchCanvas.getContext('2d');
+  if (!offCtx) return;
+
+  offCtx.save();
+  offCtx.clearRect(0, 0, bw, bh);
+  offCtx.beginPath();
+  offCtx.rect(0, 0, bw, bh);
+  offCtx.clip();
+
+  offCtx.save();
+  offCtx.translate(-rx0, -ry0);
+  drawSmoothStroke(
+    offCtx,
+    pts,
+    '#ffffff',
+    el.strokeWidth,
+    1,
+    el.brushStyle || 'gpen',
+    false,
+    el.taperStart ?? 1,
+    el.taperEnd ?? 1,
+    el.pointWidths,
+    el.fill,
+    true
+  );
+  offCtx.restore();
+
+  const mode = el.gradientMode || 'along-stroke';
+  if (mode === 'along-stroke' && pts.length >= 2) {
+    offCtx.globalCompositeOperation = 'source-atop';
+    const cum: number[] = new Array(pts.length);
+    cum[0] = 0;
+    for (let i = 1; i < pts.length; i++) {
+      cum[i] = cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    }
+    const total = cum[pts.length - 1];
+    if (total < 1) {
+      offCtx.fillStyle = stops[0];
+      offCtx.fillRect(0, 0, bw, bh);
+    } else {
+      offCtx.lineCap = 'round';
+      offCtx.lineJoin = 'round';
+      offCtx.lineWidth = Math.max(12, maxPW * 3.4);
+      for (let i = 1; i < pts.length; i++) {
+        const x0 = pts[i - 1].x - rx0;
+        const y0 = pts[i - 1].y - ry0;
+        const x1 = pts[i].x - rx0;
+        const y1 = pts[i].y - ry0;
+        if (Math.hypot(x1 - x0, y1 - y0) < 0.05) continue;
+        const c0 = interpolateGradientStops(stops, cum[i - 1] / total);
+        const c1 = interpolateGradientStops(stops, cum[i] / total);
+        const segGrad = offCtx.createLinearGradient(x0, y0, x1, y1);
+        segGrad.addColorStop(0, c0);
+        segGrad.addColorStop(1, c1);
+        offCtx.strokeStyle = segGrad;
+        offCtx.beginPath();
+        offCtx.moveTo(x0, y0);
+        offCtx.lineTo(x1, y1);
+        offCtx.stroke();
+      }
+    }
+  } else if (mode === 'radial') {
+    offCtx.globalCompositeOperation = 'source-in';
+    const grad = offCtx.createRadialGradient(
+      bw * 0.5,
+      bh * 0.5,
+      0,
+      bw * 0.5,
+      bh * 0.5,
+      Math.max(bw, bh) * 0.58
+    );
+    stops.forEach((col, i) => grad.addColorStop(i / Math.max(1, stops.length - 1), col));
+    offCtx.fillStyle = grad;
+    offCtx.fillRect(0, 0, bw, bh);
+  } else {
+    offCtx.globalCompositeOperation = 'source-in';
+    const ang = ((el.gradientAngle ?? 45) * Math.PI) / 180;
+    const cx = bw * 0.5;
+    const cy = bh * 0.5;
+    const half = Math.hypot(bw, bh) * 0.5;
+    const grad = offCtx.createLinearGradient(
+      cx - Math.cos(ang) * half,
+      cy - Math.sin(ang) * half,
+      cx + Math.cos(ang) * half,
+      cy + Math.sin(ang) * half
+    );
+    stops.forEach((col, i) => grad.addColorStop(i / Math.max(1, stops.length - 1), col));
+    offCtx.fillStyle = grad;
+    offCtx.fillRect(0, 0, bw, bh);
+  }
+  offCtx.restore();
+
+  ctx.save();
+  ctx.globalAlpha = el.opacity;
+  ctx.drawImage(gradientStrokeScratchCanvas, 0, 0, bw, bh, rx0, ry0, bw, bh);
+  ctx.restore();
+}
+
 export function renderOrderedLayerElements(
   targetCtx: CanvasRenderingContext2D,
   width: number,
   height: number,
   layer: Pick<LayerMeta, 'id' | 'lineArtVisible' | 'colorArtVisible'>,
   layerElements: CanvasElement[],
-  showInvisibleStrokes = false
+  showInvisibleStrokes = false,
+  timeSec = 0
 ) {
   const showLine = layer.lineArtVisible !== false;
   const showColor = layer.colorArtVisible !== false;
@@ -4325,7 +4718,7 @@ export function renderOrderedLayerElements(
 
   if (!needsIsolatedSubLayerCompositing(filtered)) {
     for (let i = 0; i < filtered.length; i++) {
-      drawElement(targetCtx, filtered[i], showInvisibleStrokes, false);
+      drawElement(targetCtx, filtered[i], showInvisibleStrokes, false, timeSec);
     }
     return;
   }
@@ -4342,7 +4735,7 @@ export function renderOrderedLayerElements(
 
   if (!colorCtx || !lineCtx) {
     for (const el of filtered) {
-      drawElement(targetCtx, el, showInvisibleStrokes, false);
+      drawElement(targetCtx, el, showInvisibleStrokes, false, timeSec);
     }
     return;
   }
@@ -4357,15 +4750,15 @@ export function renderOrderedLayerElements(
     const effSub = resolveElementEffectiveSubLayer(el);
     if (effSub === 'all') {
       if (el.isEraser || el.type === 'erase-mask') {
-        if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false);
-        if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false);
+        if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false, timeSec);
+        if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
       } else {
-        if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false);
+        if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
       }
     } else if (effSub === 'color-art') {
-      if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false);
+      if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false, timeSec);
     } else {
-      if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false);
+      if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
     }
   }
 
@@ -4970,7 +5363,8 @@ export function renderSingleFrameLayers(
             height,
             layer,
             layerElsForBounds,
-            showInvisibleStrokes
+            showInvisibleStrokes,
+            liveTimeSec
           );
         }
       } else {
@@ -4999,7 +5393,8 @@ export function renderSingleFrameLayers(
             height,
             layer,
             [...layerEls, ...ephemEls],
-            showInvisibleStrokes
+            showInvisibleStrokes,
+            liveTimeSec
           );
         } else {
           if (shouldRenderFrameRig && frameRigBones) {
@@ -5022,14 +5417,17 @@ export function renderSingleFrameLayers(
                 height,
                 layer,
                 layerEls,
-                showInvisibleStrokes
+                showInvisibleStrokes,
+                liveTimeSec
               );
             }
           } else {
-            const bSig = getLayerBitmapReadinessSig(layerEls);
-            let frameLayerMap = committedLayerCache.get(elements);
+            const hasAnimatedEls = layerEls.some((el) => Boolean(el.animatedColor));
+            const bSig = hasAnimatedEls ? null : getLayerBitmapReadinessSig(layerEls);
+            let frameLayerMap = hasAnimatedEls ? undefined : committedLayerCache.get(elements);
             const cached = frameLayerMap?.get(cacheKey);
             if (
+              !hasAnimatedEls &&
               cached &&
               bSig !== null &&
               cached.bitmapSig === bSig &&
@@ -5044,9 +5442,10 @@ export function renderSingleFrameLayers(
                 height,
                 layer,
                 layerEls,
-                showInvisibleStrokes
+                showInvisibleStrokes,
+                liveTimeSec
               );
-              if (bSig !== null && layerEls.length > 0) {
+              if (!hasAnimatedEls && bSig !== null && layerEls.length > 0) {
                 const cCanvas = document.createElement('canvas');
                 cCanvas.width = width;
                 cCanvas.height = height;
@@ -5072,10 +5471,10 @@ export function renderSingleFrameLayers(
               const { compositeOperation, preserveComposite } = resolveAlphaLockDrawParams(el, true);
               sCtx.save();
               sCtx.globalCompositeOperation = compositeOperation;
-              drawElement(sCtx, el, showInvisibleStrokes, preserveComposite);
+              drawElement(sCtx, el, showInvisibleStrokes, preserveComposite, liveTimeSec);
               sCtx.restore();
             } else {
-              drawElement(sCtx, el, showInvisibleStrokes);
+              drawElement(sCtx, el, showInvisibleStrokes, false, liveTimeSec);
             }
           }
         }
@@ -5174,6 +5573,10 @@ export interface RenderOptions {
     isEraser: boolean;
     layerId: string;
     subLayer?: ArtSubLayer | 'all';
+    gradientStops?: string[];
+    gradientMode?: StrokeGradientMode;
+    gradientAngle?: number;
+    animatedColor?: AnimatedColorConfig | null;
   } | null;
   previewShape?: CanvasElement | null;
   lassoPreviewPoints?: Point[] | null;
@@ -5244,6 +5647,10 @@ export interface RenderOptions {
     isEraser: boolean;
     layerId: string;
     subLayer?: ArtSubLayer | 'all';
+    gradientStops?: string[];
+    gradientMode?: StrokeGradientMode;
+    gradientAngle?: number;
+    animatedColor?: AnimatedColorConfig | null;
   }[];
   symmetryOverlay?: {
     mode: SymmetryMode;
@@ -5589,6 +5996,10 @@ export function renderCompositeCanvas(
         (opts.activeStroke.isEraser ? 'all' : opts.activeSubLayer),
       isInvisibleStroke: opts.isInvisibleStrokeActive,
       swatchId: opts.activeSwatchId,
+      gradientStops: opts.activeStroke.gradientStops,
+      gradientMode: opts.activeStroke.gradientMode,
+      gradientAngle: opts.activeStroke.gradientAngle,
+      animatedColor: opts.activeStroke.animatedColor,
     });
   }
 
@@ -5612,6 +6023,10 @@ export function renderCompositeCanvas(
           taperEnd: st.taperEnd,
           isEraser: st.isEraser,
           subLayer: st.subLayer || (st.isEraser ? 'all' : opts.activeSubLayer),
+          gradientStops: st.gradientStops,
+          gradientMode: st.gradientMode,
+          gradientAngle: st.gradientAngle,
+          animatedColor: st.animatedColor,
         });
       }
     });

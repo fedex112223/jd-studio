@@ -615,6 +615,16 @@ export type BrushStyle =
   | 'airbrush-starlight-dust'
   | 'airbrush-graffiti-cap'
   | 'airbrush-directional-fan'
+  | 'wc-cold-press-wash'
+  | 'wc-pigment-bloom'
+  | 'wc-granulation-mineral'
+  | 'wc-dry-paper-drag'
+  | 'wc-soft-glaze'
+  | 'wc-wet-edge-pool'
+  | 'wc-salt-crystal'
+  | 'wc-rough-cotton'
+  | 'wc-bleed-feather'
+  | 'wc-ink-wash-sumi'
   | (string & {});
 
 export interface CustomBrush {
@@ -678,6 +688,24 @@ export interface BoneNode {
 
 export type ArtSubLayer = 'line-art' | 'color-art';
 
+export type AnimatedColorPattern =
+  | 'flow'
+  | 'pulse-wave'
+  | 'chase-bands'
+  | 'ping-pong'
+  | 'rainbow-cycle'
+  | 'neon-strobe';
+
+export interface AnimatedColorConfig {
+  stops: string[];
+  pattern: AnimatedColorPattern;
+  speed: number;
+  frequency: number;
+  direction: 1 | -1;
+  blend: 'smooth' | 'crisp';
+  dynamicPulse?: boolean;
+}
+
 export interface CanvasElement {
   id: string;
   layerId: string;
@@ -712,6 +740,10 @@ export interface CanvasElement {
   subLayer?: ArtSubLayer | 'all';
   isInvisibleStroke?: boolean;
   swatchId?: string;
+  gradientStops?: string[];
+  gradientMode?: 'along-stroke' | 'linear' | 'radial';
+  gradientAngle?: number;
+  animatedColor?: AnimatedColorConfig | null;
 }
 
 export type LayerObjectMotionMode =

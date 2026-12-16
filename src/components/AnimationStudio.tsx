@@ -30,6 +30,7 @@ import {
   findFrameIndexAtTime,
 } from '../utils/speedTiming';
 import {
+  AnimatedColorConfig,
   AnimationStyleId,
   AnimationStylePreset,
   ArtSubLayer,
@@ -561,6 +562,31 @@ import {
   SpatterSpraySession,
   stepSpatterSpray,
 } from '../utils/novelCanvasTools20';
+import { SmartColorWheelPopover } from './SmartColorWheelPopover';
+import {
+  AnimatedColorPreset,
+  BUILTIN_ANIMATED_COLOR_PRESETS,
+  buildCssGradient,
+  extractPaletteFromImageData,
+  GradientPreset,
+  loadColorMemory,
+  loadCustomAnimatedColors,
+  loadCustomGradients,
+  normalizeHex,
+  pushColorMemory,
+  saveColorMemory,
+  saveCustomAnimatedColors,
+  saveCustomGradients,
+  SmartColorMemoryState,
+  StrokeGradientMode,
+  togglePinnedColor,
+} from '../utils/smartColorEngine';
+import {
+  getFallbackToolForSimpleMode,
+  isAllowedFloatingActionInMode,
+  loadSimpleModePreference,
+  saveSimpleModePreference,
+} from '../utils/studioMode';
 
 interface HistorySnapshot {
   frames: Frame[];
@@ -676,6 +702,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [selectedTool, setSelectedTool] = useState<ToolType>('pencil');
   const [brushStyle, setBrushStyle] = useState<BrushStyle>('gpen');
   const [brushColor, setBrushColor] = useState<string>('#0f172a');
+  const [previousBrushColor, setPreviousBrushColor] = useState<string>('#0f172a');
+  const committedBrushColorRef = useRef<string>('#0f172a');
+  const [colorMemory, setColorMemory] = useState<SmartColorMemoryState>(() => loadColorMemory());
+  const [extractedCanvasPalette, setExtractedCanvasPalette] = useState<string[]>([]);
+  const [gradientBrushEnabled, setGradientBrushEnabled] = useState<boolean>(false);
+  const [brushGradientStops, setBrushGradientStops] = useState<string[]>([
+    '#ec4899',
+    '#8b5cf6',
+    '#22d3ee',
+  ]);
+  const [brushGradientMode, setBrushGradientMode] = useState<StrokeGradientMode>('along-stroke');
+  const [brushGradientAngle, setBrushGradientAngle] = useState<number>(45);
+  const [customGradients, setCustomGradients] = useState<GradientPreset[]>(() =>
+    loadCustomGradients()
+  );
+  const [animatedColorBrushEnabled, setAnimatedColorBrushEnabled] = useState<boolean>(false);
+  const [animatedColorConfig, setAnimatedColorConfig] = useState<AnimatedColorConfig>(() => ({
+    ...BUILTIN_ANIMATED_COLOR_PRESETS[0].config,
+    stops: [...BUILTIN_ANIMATED_COLOR_PRESETS[0].config.stops],
+  }));
+  const [customAnimatedColors, setCustomAnimatedColors] = useState<AnimatedColorPreset[]>(() =>
+    loadCustomAnimatedColors()
+  );
+  const [simpleMode, setSimpleMode] = useState<boolean>(() => loadSimpleModePreference());
   const [tubeInnerColor, setTubeInnerColor] = useState<string>('#38bdf8');
   const [brushSize, setBrushSize] = useState<number>(10);
   const [eraserSize, setEraserSize] = useState<number>(24);
@@ -1614,6 +1664,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     pointWidths?: number[];
     color: string;
     secondaryColor?: string;
+    gradientStops?: string[];
+    gradientMode?: StrokeGradientMode;
+    gradientAngle?: number;
+    animatedColor?: AnimatedColorConfig | null;
     width: number;
     opacity: number;
     brushStyle: BrushStyle;
@@ -1723,11 +1777,38 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       trajectorySession !== null &&
       trajectorySession.exactPath.length >= 2;
     const dynamicBgActive = Boolean(project.dynamicBackground?.enabled);
-    return layerHasLoop || sessionHasLoop || trajectoryPreviewActive || dynamicBgActive;
+    const visibleLayerSet = new Set(
+      project.layers.filter((l) => l.visible).map((l) => l.id)
+    );
+    const currentFrameHasAnimatedColors = Boolean(
+      project.frames[currentFrameIndex]?.elements.some(
+        (el) => Boolean(el.animatedColor) && visibleLayerSet.has(el.layerId)
+      )
+    );
+    const playbackHasAnimatedColors =
+      isPlaying &&
+      project.frames.some((f) =>
+        f.elements.some((el) => Boolean(el.animatedColor) && visibleLayerSet.has(el.layerId))
+      );
+    const activeDrawAnimatedColor = Boolean(
+      activeStroke?.animatedColor || previewShape?.animatedColor
+    );
+    return (
+      layerHasLoop ||
+      sessionHasLoop ||
+      trajectoryPreviewActive ||
+      dynamicBgActive ||
+      currentFrameHasAnimatedColors ||
+      playbackHasAnimatedColors ||
+      activeDrawAnimatedColor
+    );
   }, [
     project.layers,
     project.frames,
     project.dynamicBackground,
+    currentFrameIndex,
+    activeStroke,
+    previewShape,
     selectedTool,
     effectsSession,
     effectsLoopPaused,
@@ -5111,6 +5192,253 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg(`${res.linkedCount} elementos vinculados a "${sw.name}"`);
   };
 
+  const handleRenameDynamicSwatch = (swatchId: string, newName: string) => {
+    const latest = projectRef.current;
+    const nextSwatches = (latest.dynamicSwatches || []).map((s) =>
+      s.id === swatchId ? { ...s, name: newName } : s
+    );
+    const updatedProj: Project = {
+      ...latest,
+      dynamicSwatches: nextSwatches,
+      updatedAt: Date.now(),
+    };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
+  };
+
+  const handleDeleteDynamicSwatch = (swatchId: string) => {
+    const latest = projectRef.current;
+    const nextSwatches = (latest.dynamicSwatches || []).filter((s) => s.id !== swatchId);
+    const nextFrames = latest.frames.map((frame) => ({
+      ...frame,
+      elements: frame.elements.map((el) =>
+        el.swatchId === swatchId ? { ...el, swatchId: undefined } : el
+      ),
+    }));
+    commitProjectChange({
+      ...latest,
+      dynamicSwatches: nextSwatches,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    });
+    if (activeSwatchId === swatchId) {
+      setActiveSwatchId(undefined);
+    }
+    showToastMsg('Muestra dinámica eliminada');
+  };
+
+  const recordUsedColorInMemory = (hex: string) => {
+    const norm = normalizeHex(hex);
+    if (!norm) return;
+    setColorMemory((prev) => {
+      const next = { ...prev, recent: pushColorMemory(prev.recent, norm, 24) };
+      saveColorMemory(next);
+      return next;
+    });
+  };
+
+  const handleSmartColorChange = (hex: string, commitToMemory = false) => {
+    const norm = normalizeHex(hex) || hex;
+    if (commitToMemory && committedBrushColorRef.current !== norm) {
+      setPreviousBrushColor(committedBrushColorRef.current);
+      committedBrushColorRef.current = norm;
+      recordUsedColorInMemory(norm);
+    }
+    setBrushColor(norm);
+    if (
+      selectedTool === 'eraser' ||
+      selectedTool === 'hand' ||
+      selectedTool === 'transform' ||
+      selectedTool === 'mesh-warp' ||
+      selectedTool === 'body-motion' ||
+      selectedTool === 'motion-path' ||
+      selectedTool === 'trajectory-tracer' ||
+      selectedTool === 'smart-light' ||
+      selectedTool === 'effects'
+    ) {
+      handleSelectToolUnified('pencil');
+    }
+  };
+
+  const handleTogglePinColorInMemory = (hex: string) => {
+    const norm = normalizeHex(hex);
+    if (!norm) return;
+    setColorMemory((prev) => {
+      const next = { ...prev, pinned: togglePinnedColor(prev.pinned, norm, 24) };
+      saveColorMemory(next);
+      return next;
+    });
+  };
+
+  const handleClearRecentColors = () => {
+    setColorMemory((prev) => {
+      const next = { ...prev, recent: [] };
+      saveColorMemory(next);
+      return next;
+    });
+    showToastMsg('Memoria de colores recientes limpiada');
+  };
+
+  const handleExtractCanvasPalette = () => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d', { willReadFrequently: true });
+    if (!canvas || !ctx) return;
+    try {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const colors = extractPaletteFromImageData(
+        imgData.data,
+        canvas.width,
+        canvas.height,
+        8,
+        project.paperColor
+      );
+      setExtractedCanvasPalette(colors);
+      if (colors.length === 0) {
+        showToastMsg('Dibuja en el lienzo primero para extraer una paleta');
+      } else {
+        showToastMsg(`${colors.length} colores extraídos del lienzo`);
+      }
+    } catch {
+      showToastMsg('No se pudo leer la paleta del lienzo');
+    }
+  };
+
+  const handleSaveCustomGradient = (rawName: string) => {
+    const name = rawName.trim() || `Degradado ${customGradients.length + 1}`;
+    const preset: GradientPreset = {
+      id: `grad-user-${Date.now()}`,
+      name,
+      stops: [...brushGradientStops],
+      mode: brushGradientMode,
+      angle: brushGradientAngle,
+    };
+    const next = [preset, ...customGradients].slice(0, 24);
+    setCustomGradients(next);
+    saveCustomGradients(next);
+    showToastMsg(`Degradado "${name}" guardado`);
+  };
+
+  const handleDeleteCustomGradient = (id: string) => {
+    const next = customGradients.filter((g) => g.id !== id);
+    setCustomGradients(next);
+    saveCustomGradients(next);
+    showToastMsg('Degradado eliminado');
+  };
+
+  const handleSaveCustomAnimatedColor = (rawName: string) => {
+    const name = rawName.trim() || `Animación ${customAnimatedColors.length + 1}`;
+    const preset: AnimatedColorPreset = {
+      id: `anim-user-${Date.now()}`,
+      name,
+      config: {
+        ...animatedColorConfig,
+        stops: [...animatedColorConfig.stops],
+      },
+    };
+    const next = [preset, ...customAnimatedColors].slice(0, 24);
+    setCustomAnimatedColors(next);
+    saveCustomAnimatedColors(next);
+    showToastMsg(`Color animado "${name}" guardado`);
+  };
+
+  const handleDeleteCustomAnimatedColor = (id: string) => {
+    const next = customAnimatedColors.filter((c) => c.id !== id);
+    setCustomAnimatedColors(next);
+    saveCustomAnimatedColors(next);
+    showToastMsg('Color animado eliminado');
+  };
+
+  const handleApplyAnimatedColorToLayer = () => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const lId = activeLayerIdRef.current;
+    const curFrame = latest.frames[fIdx];
+    if (!curFrame) return;
+    let changed = 0;
+    const clonedConfig: AnimatedColorConfig = {
+      ...animatedColorConfig,
+      stops: [...animatedColorConfig.stops],
+    };
+    const nextFrames = latest.frames.map((f, idx) => {
+      if (idx !== fIdx) return f;
+      return {
+        ...f,
+        elements: f.elements.map((el) => {
+          const eligible =
+            el.layerId === lId &&
+            !el.isEraser &&
+            !el.isInvisibleStroke &&
+            (el.type === 'path' ||
+              el.type === 'lasso-fill' ||
+              el.type === 'rect' ||
+              el.type === 'circle' ||
+              el.type === 'line' ||
+              el.type === 'star');
+          if (!eligible) return el;
+          changed++;
+          return {
+            ...el,
+            animatedColor: {
+              ...clonedConfig,
+              stops: [...clonedConfig.stops],
+            },
+          };
+        }),
+      };
+    });
+    if (changed === 0) {
+      setGradientBrushEnabled(false);
+      setAnimatedColorBrushEnabled(true);
+      showToastMsg('Color animado activado para tus próximos trazos');
+      return;
+    }
+    commitProjectChange({ ...latest, frames: nextFrames, updatedAt: Date.now() });
+    showToastMsg(`Color animado aplicado a ${changed} trazos de la capa`);
+  };
+
+  const handleClearAnimatedColorFromLayer = () => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const lId = activeLayerIdRef.current;
+    const curFrame = latest.frames[fIdx];
+    if (!curFrame) return;
+    let changed = 0;
+    const nextFrames = latest.frames.map((f, idx) => {
+      if (idx !== fIdx) return f;
+      return {
+        ...f,
+        elements: f.elements.map((el) => {
+          if (el.layerId !== lId || !el.animatedColor) return el;
+          changed++;
+          const nextEl = { ...el };
+          delete nextEl.animatedColor;
+          return nextEl;
+        }),
+      };
+    });
+    if (changed === 0) {
+      showToastMsg('La capa actual no tiene colores animados');
+      return;
+    }
+    commitProjectChange({ ...latest, frames: nextFrames, updatedAt: Date.now() });
+    showToastMsg(`Animación quitada de ${changed} trazos`);
+  };
+
+  const handleToggleSimpleMode = (nextSimple: boolean) => {
+    setSimpleMode(nextSimple);
+    saveSimpleModePreference(nextSimple);
+    if (nextSimple) {
+      setGyxAiOpen(false);
+      setNovelMechanicsOpen(false);
+      setRiggingProOpen(false);
+      setSpeedEditorOpen(false);
+      setSelectedTool((curr) => getFallbackToolForSimpleMode(curr));
+      showToastMsg('Modo Sencillo activado: solo herramientas esenciales');
+    } else {
+      showToastMsg('Modo Completo activado: todas las herramientas visibles');
+    }
+  };
+
   const handleAddCompositorPresetNode = (kind: CompositorNodeKind) => {
     const latest = projectRef.current;
     const existing = latest.compositorNodes || [];
@@ -5392,17 +5720,72 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const curFrame = latest.frames[fIdx];
     if (!curFrame) return;
 
-    const taggedElements = newElements.map((el) => ({
-      ...el,
-      subLayer:
-        el.subLayer ||
-        (el.isEraser || el.type === 'erase-mask'
-          ? resolveEraserSubLayer(activeLayerMeta)
-          : activeSubLayer),
-      ...(activeSwatchId && !el.swatchId && !el.isEraser && !el.isInvisibleStroke
-        ? { swatchId: activeSwatchId }
-        : {}),
-    }));
+    const taggedElements = newElements.map((el) => {
+      const isDrawableColor = !el.isEraser && !el.isInvisibleStroke;
+      const supportsRichColor =
+        el.type === 'path' ||
+        el.type === 'lasso-fill' ||
+        el.type === 'rect' ||
+        el.type === 'circle' ||
+        el.type === 'line' ||
+        el.type === 'star';
+      const shouldAttachAnimated =
+        isDrawableColor &&
+        animatedColorBrushEnabled &&
+        animatedColorConfig.stops.length >= 2 &&
+        !el.animatedColor &&
+        supportsRichColor;
+      const shouldAttachGradient =
+        isDrawableColor &&
+        !shouldAttachAnimated &&
+        gradientBrushEnabled &&
+        brushGradientStops.length >= 2 &&
+        !el.gradientStops &&
+        (el.type === 'path' ||
+          el.type === 'rect' ||
+          el.type === 'circle' ||
+          el.type === 'line' ||
+          el.type === 'star');
+      return {
+        ...el,
+        subLayer:
+          el.subLayer ||
+          (el.isEraser || el.type === 'erase-mask'
+            ? resolveEraserSubLayer(activeLayerMeta)
+            : activeSubLayer),
+        ...(activeSwatchId && !el.swatchId && isDrawableColor
+          ? { swatchId: activeSwatchId }
+          : {}),
+        ...(shouldAttachAnimated
+          ? {
+              animatedColor: {
+                ...animatedColorConfig,
+                stops: [...animatedColorConfig.stops],
+              },
+            }
+          : shouldAttachGradient
+          ? {
+              gradientStops: [...brushGradientStops],
+              gradientMode: brushGradientMode,
+              gradientAngle: brushGradientAngle,
+            }
+          : {}),
+      };
+    });
+
+    // Automatically record used artwork colors into persistent memory
+    const firstColored = taggedElements.find((el) => !el.isEraser && !el.isInvisibleStroke);
+    if (firstColored) {
+      if (firstColored.animatedColor && firstColored.animatedColor.stops.length >= 2) {
+        recordUsedColorInMemory(firstColored.animatedColor.stops[0]);
+      } else if (firstColored.gradientStops && firstColored.gradientStops.length >= 2) {
+        recordUsedColorInMemory(firstColored.gradientStops[0]);
+      } else if (firstColored.stroke && firstColored.stroke !== 'transparent') {
+        recordUsedColorInMemory(firstColored.stroke);
+      } else if (firstColored.fill && firstColored.fill !== 'transparent') {
+        recordUsedColorInMemory(firstColored.fill);
+      }
+    }
 
     if (activeLayerMeta?.alphaLock) {
       const existingLayerEls = curFrame.elements.filter((el) => el.layerId === lId);
@@ -10468,6 +10851,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         isEraser: symmetryEraser,
         layerId: activeLayerId,
         subLayer: symSubLayer,
+        ...(!symmetryEraser && animatedColorBrushEnabled
+          ? {
+              animatedColor: {
+                ...animatedColorConfig,
+                stops: [...animatedColorConfig.stops],
+              },
+            }
+          : !symmetryEraser && gradientBrushEnabled
+          ? {
+              gradientStops: brushGradientStops,
+              gradientMode: brushGradientMode,
+              gradientAngle: brushGradientAngle,
+            }
+          : {}),
       });
       return;
     }
@@ -10517,6 +10914,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         taperEnd,
         isEraser: false,
         layerId: activeLayerId,
+        ...(animatedColorBrushEnabled
+          ? {
+              animatedColor: {
+                ...animatedColorConfig,
+                stops: [...animatedColorConfig.stops],
+              },
+            }
+          : gradientBrushEnabled
+          ? {
+              gradientStops: brushGradientStops,
+              gradientMode: brushGradientMode,
+              gradientAngle: brushGradientAngle,
+            }
+          : {}),
       });
       return;
     }
@@ -10988,6 +11399,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         isEraser: isEr,
         layerId: activeLayerId,
         subLayer: strokeSubLayer,
+        ...(!isEr && !isInv && animatedColorBrushEnabled
+          ? {
+              animatedColor: {
+                ...animatedColorConfig,
+                stops: [...animatedColorConfig.stops],
+              },
+            }
+          : !isEr && !isInv && gradientBrushEnabled
+          ? {
+              gradientStops: brushGradientStops,
+              gradientMode: brushGradientMode,
+              gradientAngle: brushGradientAngle,
+            }
+          : {}),
       });
 
       setPointerCircle({
@@ -12276,6 +12701,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const start = shapeStartRef.current;
       const sPt = snapPtIfGrid(pt);
       const id = '__preview_shape__';
+      const richPreviewProps = animatedColorBrushEnabled
+        ? {
+            animatedColor: {
+              ...animatedColorConfig,
+              stops: [...animatedColorConfig.stops],
+            },
+          }
+        : gradientBrushEnabled
+        ? {
+            gradientStops: [...brushGradientStops],
+            gradientMode: brushGradientMode,
+            gradientAngle: brushGradientAngle,
+          }
+        : {};
       if (selectedTool === 'rect') {
         setPreviewShape({
           id,
@@ -12289,6 +12728,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           stroke: brushColor,
           strokeWidth: brushSize,
           opacity: brushOpacity,
+          ...richPreviewProps,
         });
       } else if (selectedTool === 'circle') {
         const radius = Math.hypot(sPt.x - start.x, sPt.y - start.y);
@@ -12303,6 +12743,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           stroke: brushColor,
           strokeWidth: brushSize,
           opacity: brushOpacity,
+          ...richPreviewProps,
         });
       } else if (selectedTool === 'line') {
         setPreviewShape({
@@ -12317,6 +12758,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           stroke: brushColor,
           strokeWidth: brushSize,
           opacity: brushOpacity,
+          ...richPreviewProps,
         });
       } else if (selectedTool === 'star') {
         const radius = Math.max(18, Math.hypot(sPt.x - start.x, sPt.y - start.y));
@@ -12331,6 +12773,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           stroke: brushColor,
           strokeWidth: brushSize,
           opacity: brushOpacity,
+          ...richPreviewProps,
         });
       }
     }
@@ -12377,7 +12820,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const picked = eyedropperLoupe?.hex;
       setEyedropperLoupe(null);
       if (picked) {
-        setBrushColor(picked);
+        handleSmartColorChange(picked, true);
         setSelectedTool('pencil');
         showToastMsg(`Color tomado: ${picked.toUpperCase()}`);
       }
@@ -13707,23 +14150,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     customBrushes.find((c) => c.id === brushStyle)?.name ||
     'Pincel';
   const isFloatingActionAllowed = (id: FloatingActionId) =>
-    !isDrawingOnly ||
-    (id !== 'add-frame' &&
-      id !== 'del-frame' &&
-      id !== 'tool:motion-path' &&
-      id !== 'tool:auto-fill' &&
-      id !== 'tool:camera' &&
-      id !== 'tool:inbetween' &&
-      id !== 'tool:frame-shift' &&
-      id !== 'tool:arc-tracker' &&
-      id !== 'tool:dope-sheet' &&
-      id !== 'tool:keyframe-easing' &&
-      id !== 'tool:frame-onion-custom' &&
-      id !== 'tool:split-wipe-compare' &&
-      id !== 'tool:camera-shake-fx' &&
-      id !== 'tool:frame-pace-timer' &&
-      id !== 'tool:batch-frame-edit' &&
-      id !== 'tool:loop-seam-helper');
+    isAllowedFloatingActionInMode(id, simpleMode, isDrawingOnly);
 
   const handleColorCirclePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
@@ -14315,21 +14742,48 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   <Film className="w-4 h-4 icon-anim-spark" />
                 </button>
 
-                <button
-                  onClick={() => setSpeedEditorOpen(true)}
-                  className={`px-2.5 h-9 rounded-xl text-xs font-mono tabular-nums font-semibold flex items-center gap-1.5 shrink-0 border studio-interactive ${
-                    Math.abs(playbackSpeed - 1) > 0.01 ||
-                    project.frames.some((f) => Math.abs(clampFrameExposure(f.exposure) - 1) > 0.01)
-                      ? 'bg-amber-400/15 border-amber-400/50 text-amber-200 hover:bg-amber-400/25'
-                      : 'bg-neutral-800/80 border-neutral-700/80 text-neutral-300 hover:text-white hover:bg-neutral-700'
-                  }`}
-                  title="Abrir Editor de Velocidad, Curvas y Exposición por Fotograma"
-                >
-                  <Gauge className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                  <span className="hidden sm:inline">
-                    {Math.abs(playbackSpeed - 1) > 0.01 ? `${playbackSpeed.toFixed(1)}×` : `${project.fps}fps`}
-                  </span>
-                </button>
+                {!simpleMode ? (
+                  <button
+                    onClick={() => setSpeedEditorOpen(true)}
+                    className={`px-2.5 h-9 rounded-xl text-xs font-mono tabular-nums font-semibold flex items-center gap-1.5 shrink-0 border studio-interactive ${
+                      Math.abs(playbackSpeed - 1) > 0.01 ||
+                      project.frames.some((f) => Math.abs(clampFrameExposure(f.exposure) - 1) > 0.01)
+                        ? 'bg-amber-400/15 border-amber-400/50 text-amber-200 hover:bg-amber-400/25'
+                        : 'bg-neutral-800/80 border-neutral-700/80 text-neutral-300 hover:text-white hover:bg-neutral-700'
+                    }`}
+                    title="Abrir Editor de Velocidad, Curvas y Exposición por Fotograma"
+                  >
+                    <Gauge className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span className="hidden sm:inline">
+                      {Math.abs(playbackSpeed - 1) > 0.01 ? `${playbackSpeed.toFixed(1)}×` : `${project.fps}fps`}
+                    </span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setOnionSkin((o) => !o)}
+                      data-testid="simple-onion-skin-btn"
+                      className={`px-2 sm:px-2.5 h-9 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 border studio-interactive ${
+                        onionSkin
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-800/70 border-neutral-700/80 text-neutral-400 hover:text-white'
+                      }`}
+                      title="Activar o desactivar Papel Cebolla"
+                    >
+                      <Ghost className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden md:inline">Cebolla</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openGearModal()}
+                      className="hidden sm:flex px-2 h-9 rounded-xl text-[11px] font-mono tabular-nums font-semibold items-center bg-neutral-800/70 hover:bg-neutral-700 border border-neutral-700/70 text-neutral-300 shrink-0 studio-interactive"
+                      title="Cambiar FPS en Animación"
+                    >
+                      {project.fps}fps
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div className="flex items-center gap-1.5 shrink-0">
@@ -14340,13 +14794,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 >
                   <Settings className="w-4 h-4" />
                 </button>
-                <button
-                  onClick={() => setSelectedTool('effects')}
-                  className={`p-2 rounded-xl studio-interactive ${selectedTool === 'effects' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
-                  title="Ajustes y Efectos (Wand)"
-                >
-                  <Wand2 className="w-4 h-4" />
-                </button>
+                {!simpleMode && (
+                  <button
+                    onClick={() => setSelectedTool('effects')}
+                    className={`p-2 rounded-xl studio-interactive ${selectedTool === 'effects' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
+                    title="Ajustes y Efectos (Wand)"
+                  >
+                    <Wand2 className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   onClick={() => handleSelectToolUnified('lasso')}
                   className={`p-2 rounded-xl studio-interactive ${selectedTool === 'lasso' ? 'text-amber-400 bg-neutral-700' : 'text-neutral-300 hover:text-white bg-neutral-800/80'}`}
@@ -14431,39 +14887,62 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               )}
 
               <button
-                onClick={() => handleCenterFramePivot(true)}
-                className="hidden sm:flex px-2 py-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700/60 min-h-[36px] items-center gap-1 text-[11px] font-semibold studio-interactive"
-                title="Centrar todo el cuadro y el pivote en el lienzo (elimina descolocamientos)"
-              >
-                <Crosshair className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="hidden lg:inline">Centrar Pivote</span>
-              </button>
-
-              <button
-                onClick={() => setGyxAiOpen((v) => !v)}
-                className={`px-2 py-1 rounded-xl border min-h-[36px] flex items-center gap-1.5 text-xs font-semibold studio-interactive studio-sheen-btn shrink-0 ${
-                  gyxAiOpen
-                    ? 'bg-neutral-700 border-neutral-400 text-white'
-                    : 'bg-neutral-800/40 hover:bg-neutral-800 border-neutral-600/60 text-neutral-200'
+                type="button"
+                onClick={() => handleToggleSimpleMode(!simpleMode)}
+                data-testid="studio-simple-mode-toggle"
+                className={`px-2 sm:px-2.5 h-9 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 shrink-0 studio-interactive ${
+                  simpleMode
+                    ? 'bg-white text-neutral-950 border-white shadow-sm'
+                    : 'bg-neutral-800/80 hover:bg-neutral-700 border-neutral-700/80 text-neutral-200'
                 }`}
-                title="Gyx Ai — Directora y Productora de Animación"
+                title={
+                  simpleMode
+                    ? 'Modo Sencillo activo (toca para ver todas las funciones)'
+                    : 'Cambiar a Modo Sencillo (solo herramientas esenciales)'
+                }
               >
-                <img
-                  src={GYX_AI_ICON_SRC}
-                  alt="Gyx Ai"
-                  className="w-5 h-5 rounded-md object-cover shrink-0 icon-anim-spark"
-                />
-                <span className="hidden sm:inline">Gyx Ai</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                <span>{simpleMode ? 'Sencillo' : 'Completo'}</span>
               </button>
 
-              <button
-                onClick={() => setStudio3DOpen(true)}
-                className="px-2 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold studio-interactive shrink-0"
-                title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
-              >
-                <Box className="w-3.5 h-3.5 icon-anim-spark" />
-                <span className="hidden sm:inline">3D</span>
-              </button>
+              {!simpleMode && (
+                <>
+                  <button
+                    onClick={() => handleCenterFramePivot(true)}
+                    className="hidden sm:flex px-2 py-1.5 rounded-xl bg-neutral-800/70 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700/60 min-h-[36px] items-center gap-1 text-[11px] font-semibold studio-interactive"
+                    title="Centrar todo el cuadro y el pivote en el lienzo (elimina descolocamientos)"
+                  >
+                    <Crosshair className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="hidden lg:inline">Centrar Pivote</span>
+                  </button>
+
+                  <button
+                    onClick={() => setGyxAiOpen((v) => !v)}
+                    className={`px-2 py-1 rounded-xl border min-h-[36px] flex items-center gap-1.5 text-xs font-semibold studio-interactive studio-sheen-btn shrink-0 ${
+                      gyxAiOpen
+                        ? 'bg-neutral-700 border-neutral-400 text-white'
+                        : 'bg-neutral-800/40 hover:bg-neutral-800 border-neutral-600/60 text-neutral-200'
+                    }`}
+                    title="Gyx Ai — Directora y Productora de Animación"
+                  >
+                    <img
+                      src={GYX_AI_ICON_SRC}
+                      alt="Gyx Ai"
+                      className="w-5 h-5 rounded-md object-cover shrink-0 icon-anim-spark"
+                    />
+                    <span className="hidden sm:inline">Gyx Ai</span>
+                  </button>
+
+                  <button
+                    onClick={() => setStudio3DOpen(true)}
+                    className="px-2 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold studio-interactive shrink-0"
+                    title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
+                  >
+                    <Box className="w-3.5 h-3.5 icon-anim-spark" />
+                    <span className="hidden sm:inline">3D</span>
+                  </button>
+                </>
+              )}
 
               <button
                 onClick={handleToggleFullscreen}
@@ -14851,7 +15330,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         </div>
 
         {/* FLOATING QUICK TOGGLE CHIP FOR "FORMA INTELIGENTE" */}
-        {!isPlaying && !isFullscreen && selectedTool !== 'effects' && (
+        {!simpleMode && !isPlaying && !isFullscreen && selectedTool !== 'effects' && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
@@ -22654,7 +23133,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   />
                 </button>
               )}
-              {selectedTool !== 'effects' && (
+              {!simpleMode && selectedTool !== 'effects' && (
                 <button
                   onClick={() => setNovelMechanicsOpen(true)}
                   tabIndex={rightPanelOpen ? -1 : 0}
@@ -22809,6 +23288,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       {timelineVisible && !isFullscreen && !isDrawingOnly && selectedTool !== 'effects' && (
         <div className="bg-neutral-900/95 border-t border-neutral-800 px-2 sm:px-3 py-1 sm:py-1.5 flex flex-col gap-1 sm:gap-1.5 z-30 shrink-0">
           {/* Compact Audio Sync Strip */}
+          {!simpleMode && (
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 text-[11px]">
             {!project.audio ? (
               <label className="px-2.5 py-1 rounded-lg bg-neutral-800/80 hover:bg-neutral-700 border border-neutral-600/50 text-neutral-200 font-semibold cursor-pointer flex items-center gap-1.5 shrink-0">
@@ -22872,6 +23352,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               </>
             )}
           </div>
+          )}
 
           <div className="flex items-center gap-2">
             <button
@@ -22929,21 +23410,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
-              <button
-                onClick={() => setSpeedEditorOpen(true)}
-                className="px-2.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-amber-400/35 text-amber-200 text-[11px] font-semibold min-h-[40px] flex items-center justify-center gap-1 studio-interactive"
-                title="Editor de Velocidad y Curvas"
-              >
-                <Gauge className="w-3.5 h-3.5 text-amber-300" />
-                <span className="hidden sm:inline">Velocidad</span>
-              </button>
-              <button
-                onClick={() => handleHoldDuplicateFrame(2)}
-                className="px-2 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-mono font-bold min-h-[40px] flex items-center justify-center studio-interactive"
-                title="Exponer en 2s (duplicar fotograma para ritmo clásico)"
-              >
-                2s
-              </button>
+              {!simpleMode && (
+                <>
+                  <button
+                    onClick={() => setSpeedEditorOpen(true)}
+                    className="px-2.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-amber-400/35 text-amber-200 text-[11px] font-semibold min-h-[40px] flex items-center justify-center gap-1 studio-interactive"
+                    title="Editor de Velocidad y Curvas"
+                  >
+                    <Gauge className="w-3.5 h-3.5 text-amber-300" />
+                    <span className="hidden sm:inline">Velocidad</span>
+                  </button>
+                  <button
+                    onClick={() => handleHoldDuplicateFrame(2)}
+                    className="px-2 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 text-[11px] font-mono font-bold min-h-[40px] flex items-center justify-center studio-interactive"
+                    title="Exponer en 2s (duplicar fotograma para ritmo clásico)"
+                  >
+                    2s
+                  </button>
+                </>
+              )}
               <button
                 onClick={handleDuplicateFrame}
                 className="p-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 min-h-[40px] min-w-[40px] flex items-center justify-center studio-interactive"
@@ -22971,9 +23456,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           }}
           className={`fixed ${
             openPopover === 'view' || isFullscreen
-              ? 'top-14 right-3 left-3 sm:left-auto sm:w-80'
-              : 'bottom-[78px] left-3 right-3 sm:left-auto sm:right-6 sm:w-80'
-          } frosted-matte border border-white/15 rounded-2xl shadow-2xl z-40 max-h-[75dvh] flex flex-col overflow-hidden`}
+              ? `top-14 right-3 left-3 sm:left-auto ${
+                  openPopover === 'color' ? 'sm:w-[360px]' : 'sm:w-80'
+                }`
+              : `bottom-[78px] left-3 right-3 sm:left-auto sm:right-6 ${
+                  openPopover === 'color' ? 'sm:w-[360px]' : 'sm:w-80'
+                }`
+          } frosted-matte border border-white/15 rounded-2xl shadow-2xl z-40 max-h-[78dvh] flex flex-col overflow-hidden`}
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
@@ -23307,153 +23796,99 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           )}
 
           {openPopover === 'color' && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-neutral-200">Color y Paletas</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      setSelectedTool('eyedropper');
-                      setOpenPopover('none');
-                      showToastMsg('Toca el lienzo para copiar un color');
-                    }}
-                    className="px-2.5 py-1.5 bg-neutral-800 hover:bg-neutral-700 rounded-lg text-xs text-neutral-200 flex items-center gap-1"
-                  >
-                    <Pipette className="w-3.5 h-3.5" /> Gotero
-                  </button>
-                  <input
-                    type="color"
-                    value={brushColor}
-                    onChange={(e) => setBrushColor(e.target.value)}
-                    className="w-8 h-8 rounded-lg cursor-pointer bg-transparent border border-neutral-600"
-                    title="Selector libre"
-                  />
-                </div>
-              </div>
-
-              {/* Curated Animation Style Palettes */}
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setPalettePresetFilter('default')}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap border ${
-                    palettePresetFilter === 'default'
-                      ? 'bg-neutral-700 border-neutral-400 text-white'
-                      : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                  }`}
-                >
-                  Clásica
-                </button>
-                {ANIMATION_STYLE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setPalettePresetFilter(preset.id)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold whitespace-nowrap border ${
-                      palettePresetFilter === preset.id
-                        ? 'bg-neutral-700 border-neutral-400 text-white'
-                        : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-neutral-200'
-                    }`}
-                  >
-                    {preset.id === 'simpsons'
-                      ? 'TV 90s'
-                      : preset.id === 'total-drama'
-                      ? 'Cut-Out'
-                      : preset.id === 'dragon-ball'
-                      ? 'Acción'
-                      : preset.name.split(' ')[0]}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-6 gap-2">
-                {(
-                  (palettePresetFilter !== 'default' &&
-                    ANIMATION_STYLE_PRESETS.find((p) => p.id === palettePresetFilter)?.palette) ||
-                  COLOR_SWATCHES
-                ).map((hex) => (
-                  <button
-                    key={hex}
-                    onClick={() => {
-                      setBrushColor(hex);
-                      if (
-                        selectedTool === 'eraser' ||
-                        selectedTool === 'hand' ||
-                        selectedTool === 'transform' ||
-                        selectedTool === 'mesh-warp' ||
-                        selectedTool === 'body-motion' ||
-                        selectedTool === 'motion-path' ||
-                        selectedTool === 'trajectory-tracer' ||
-                        selectedTool === 'smart-light' ||
-                        selectedTool === 'effects'
-                      ) {
-                        handleSelectToolUnified('pencil');
-                      }
-                      setOpenPopover('none');
-                    }}
-                    style={{ backgroundColor: hex }}
-                    className={`h-10 rounded-xl border-2 transition-transform active:scale-95 ${
-                      brushColor.toLowerCase() === hex.toLowerCase()
-                        ? 'border-neutral-500 scale-105'
-                        : 'border-neutral-700'
-                    }`}
-                    title={hex}
-                  />
-                ))}
-              </div>
-
-              {/* Fill Settings for ColorDrop & Paint Bucket */}
-              <div className="pt-2.5 border-t border-neutral-800 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-neutral-200 flex items-center gap-1.5">
-                    <PaintBucket className="w-3.5 h-3.5 text-sky-400" />
-                    Ajustes de Relleno (ColorDrop y Cubeta)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setFillTolerance(38);
-                      setFillDilation(1);
-                    }}
-                    className="px-2 py-0.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-[10px] font-semibold text-neutral-300"
-                  >
-                    Restablecer
-                  </button>
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-neutral-400">Tolerancia</span>
-                    <span className="font-mono text-white tabular-nums">{fillTolerance}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={125}
-                    step={1}
-                    value={fillTolerance}
-                    onChange={(e) => setFillTolerance(Number(e.target.value))}
-                    className="w-full studio-slider"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-neutral-400">Dilatación (expansión de borde)</span>
-                    <span className="font-mono text-white tabular-nums">{fillDilation} px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={16}
-                    step={1}
-                    value={fillDilation}
-                    onChange={(e) => setFillDilation(Number(e.target.value))}
-                    className="w-full studio-slider"
-                  />
-                </div>
-              </div>
-            </div>
+            <SmartColorWheelPopover
+              brushColor={brushColor}
+              previousColor={previousBrushColor}
+              paperColor={project.paperColor || '#ffffff'}
+              onChangeColor={handleSmartColorChange}
+              onActivateEyedropper={() => {
+                setSelectedTool('eyedropper');
+                setOpenPopover('none');
+                showToastMsg('Toca el lienzo para copiar un color');
+              }}
+              recentColors={colorMemory.recent}
+              pinnedColors={colorMemory.pinned}
+              onTogglePinColor={handleTogglePinColorInMemory}
+              onClearRecentColors={handleClearRecentColors}
+              extractedPalette={extractedCanvasPalette}
+              onExtractCanvasPalette={handleExtractCanvasPalette}
+              gradientBrushEnabled={gradientBrushEnabled}
+              onToggleGradientBrush={(enabled) => {
+                setGradientBrushEnabled(enabled);
+                if (enabled) {
+                  setAnimatedColorBrushEnabled(false);
+                  setActiveSwatchId(undefined);
+                  setGradientStrokeEndColor(
+                    brushGradientStops[brushGradientStops.length - 1] || '#f43f5e'
+                  );
+                }
+              }}
+              gradientStops={brushGradientStops}
+              gradientMode={brushGradientMode}
+              gradientAngle={brushGradientAngle}
+              onChangeGradientStops={(stops) => {
+                setBrushGradientStops(stops);
+                if (stops.length >= 2) {
+                  setGradientStrokeEndColor(stops[stops.length - 1]);
+                }
+              }}
+              onChangeGradientMode={setBrushGradientMode}
+              onChangeGradientAngle={setBrushGradientAngle}
+              customGradients={customGradients}
+              onSaveCustomGradient={handleSaveCustomGradient}
+              onDeleteCustomGradient={handleDeleteCustomGradient}
+              onOpenLayerGradientTool={() => {
+                handleSelectToolUnified('gradient');
+                setOpenPopover('none');
+              }}
+              animatedColorBrushEnabled={animatedColorBrushEnabled}
+              onToggleAnimatedColorBrush={(enabled) => {
+                setAnimatedColorBrushEnabled(enabled);
+                if (enabled) {
+                  setGradientBrushEnabled(false);
+                  setActiveSwatchId(undefined);
+                }
+              }}
+              animatedColorConfig={animatedColorConfig}
+              onChangeAnimatedColorConfig={setAnimatedColorConfig}
+              customAnimatedColors={customAnimatedColors}
+              onSaveCustomAnimatedColor={handleSaveCustomAnimatedColor}
+              onDeleteCustomAnimatedColor={handleDeleteCustomAnimatedColor}
+              onApplyAnimatedColorToLayer={handleApplyAnimatedColorToLayer}
+              onClearAnimatedColorFromLayer={handleClearAnimatedColorFromLayer}
+              dynamicSwatches={project.dynamicSwatches || []}
+              activeSwatchId={activeSwatchId}
+              onSelectDynamicSwatch={(swId, color) => {
+                setActiveSwatchId(swId);
+                if (swId) {
+                  setGradientBrushEnabled(false);
+                  setAnimatedColorBrushEnabled(false);
+                  if (color) handleSmartColorChange(color, true);
+                }
+              }}
+              onCreateDynamicSwatch={(name, color) => {
+                setGradientBrushEnabled(false);
+                setAnimatedColorBrushEnabled(false);
+                handleCreateDynamicSwatch(name, color);
+              }}
+              onUpdateDynamicSwatchColor={handleUpdateDynamicSwatchColor}
+              onRenameDynamicSwatch={handleRenameDynamicSwatch}
+              onDeleteDynamicSwatch={handleDeleteDynamicSwatch}
+              onLinkLayerColorToSwatch={handleLinkLayerColorToSwatch}
+              harmonyMode={harmonyMode}
+              onChangeHarmonyMode={setHarmonyMode}
+              palettePresetFilter={palettePresetFilter}
+              onChangePalettePresetFilter={setPalettePresetFilter}
+              fillTolerance={fillTolerance}
+              fillDilation={fillDilation}
+              onChangeFillTolerance={setFillTolerance}
+              onChangeFillDilation={setFillDilation}
+              onResetFillSettings={() => {
+                setFillTolerance(38);
+                setFillDilation(1);
+              }}
+              onPickSwatchAndClose={() => setOpenPopover('none')}
+            />
           )}
 
           {openPopover === 'brush' && (
@@ -23770,134 +24205,138 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </button>
               </div>
 
-              <div className="flex items-center justify-between gap-1.5 bg-neutral-950 border border-neutral-800 rounded-xl p-1">
-                <span className="text-[10px] font-semibold text-neutral-400 px-1.5">Subcapa activa:</span>
-                <div className="flex items-center gap-1">
-                  {(['line-art', 'color-art'] as ArtSubLayer[]).map((sl) => (
-                    <button
-                      key={sl}
-                      type="button"
-                      onClick={() => setActiveSubLayer(sl)}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${
-                        activeSubLayer === sl
-                          ? 'bg-neutral-700 text-white'
-                          : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200'
-                      }`}
-                    >
-                      {sl === 'line-art' ? 'Line Art' : 'Color Art'}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {!simpleMode && (
+                <>
+                  <div className="flex items-center justify-between gap-1.5 bg-neutral-950 border border-neutral-800 rounded-xl p-1">
+                    <span className="text-[10px] font-semibold text-neutral-400 px-1.5">Subcapa activa:</span>
+                    <div className="flex items-center gap-1">
+                      {(['line-art', 'color-art'] as ArtSubLayer[]).map((sl) => (
+                        <button
+                          key={sl}
+                          type="button"
+                          onClick={() => setActiveSubLayer(sl)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-semibold ${
+                            activeSubLayer === sl
+                              ? 'bg-neutral-700 text-white'
+                              : 'bg-neutral-900 text-neutral-400 hover:text-neutral-200'
+                          }`}
+                        >
+                          {sl === 'line-art' ? 'Line Art' : 'Color Art'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-              {(() => {
-                const activeIdx = project.layers.findIndex((l) => l.id === activeLayerId);
-                const canMergeUp = activeIdx >= 0 && activeIdx < project.layers.length - 1;
-                const canMergeDown = activeIdx > 0;
-                const canFlatten = project.layers.length >= 2;
-                return (
-                  <div className="grid grid-cols-5 gap-1">
+                  {(() => {
+                    const activeIdx = project.layers.findIndex((l) => l.id === activeLayerId);
+                    const canMergeUp = activeIdx >= 0 && activeIdx < project.layers.length - 1;
+                    const canMergeDown = activeIdx > 0;
+                    const canFlatten = project.layers.length >= 2;
+                    return (
+                      <div className="grid grid-cols-5 gap-1">
+                        <button
+                          type="button"
+                          disabled={!canMergeUp}
+                          onClick={() => handleMergeLayerUp(true)}
+                          className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                          title="Fusionar con capa superior en una sola (2 = 1)"
+                        >
+                          <Merge className="w-3 h-3" /> ↑
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canMergeDown}
+                          onClick={() => handleMergeLayerDown(true)}
+                          className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                          title="Fusionar con capa inferior en una sola (2 = 1)"
+                        >
+                          <Merge className="w-3 h-3 rotate-180" /> ↓
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canFlatten}
+                          onClick={() => handleFlattenLayers(true)}
+                          className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                          title="Aplanar capas visibles en una sola"
+                        >
+                          <Layers className="w-3 h-3" /> Todo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDuplicateLayer(activeLayerId)}
+                          className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                          title="Duplicar capa actual"
+                        >
+                          <CopyPlus className="w-3 h-3" /> Dup
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleClearLayer(activeLayerId, false)}
+                          className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
+                          title="Limpiar capa actual"
+                        >
+                          <Eraser className="w-3 h-3" /> Limp
+                        </button>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="grid grid-cols-3 gap-1">
                     <button
                       type="button"
-                      disabled={!canMergeUp}
-                      onClick={() => handleMergeLayerUp(true)}
-                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
-                      title="Fusionar con capa superior en una sola (2 = 1)"
+                      onClick={handleAddBackgroundLayer}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                      title="Crear capa de fondo atrás"
                     >
-                      <Merge className="w-3 h-3" /> ↑
+                      + Fondo
                     </button>
                     <button
                       type="button"
-                      disabled={!canMergeDown}
-                      onClick={() => handleMergeLayerDown(true)}
-                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
-                      title="Fusionar con capa inferior en una sola (2 = 1)"
+                      onClick={handleAddGlowLayer}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                      title="Crear capa Luz FX (Screen)"
                     >
-                      <Merge className="w-3 h-3 rotate-180" /> ↓
+                      + Luz FX
                     </button>
                     <button
                       type="button"
-                      disabled={!canFlatten}
-                      onClick={() => handleFlattenLayers(true)}
-                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 disabled:opacity-35 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
-                      title="Aplanar capas visibles en una sola"
+                      onClick={handleAddShadowLayer}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                      title="Crear capa Sombra (Multiply)"
                     >
-                      <Layers className="w-3 h-3" /> Todo
+                      + Sombra
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDuplicateLayer(activeLayerId)}
-                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
-                      title="Duplicar capa actual"
+                      onClick={() => handleToggleSoloLayer(activeLayerId)}
+                      className={`py-1.5 px-1 rounded-lg border text-[10px] font-semibold ${
+                        soloRestoreVisibilityRef.current
+                          ? 'bg-neutral-700 border-neutral-400 text-white'
+                          : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
+                      }`}
+                      title="Ver solo capa activa"
                     >
-                      <CopyPlus className="w-3 h-3" /> Dup
+                      Solo
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleClearLayer(activeLayerId, false)}
-                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200 flex items-center justify-center gap-0.5"
-                      title="Limpiar capa actual"
+                      onClick={handleShowAllLayers}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                      title="Mostrar todas las capas"
                     >
-                      <Eraser className="w-3 h-3" /> Limp
+                      Todas ON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLockOtherLayers(activeLayerId)}
+                      className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
+                      title="Bloquear demás capas"
+                    >
+                      Bloq. Otras
                     </button>
                   </div>
-                );
-              })()}
-
-              <div className="grid grid-cols-3 gap-1">
-                <button
-                  type="button"
-                  onClick={handleAddBackgroundLayer}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
-                  title="Crear capa de fondo atrás"
-                >
-                  + Fondo
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAddGlowLayer}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
-                  title="Crear capa Luz FX (Screen)"
-                >
-                  + Luz FX
-                </button>
-                <button
-                  type="button"
-                  onClick={handleAddShadowLayer}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
-                  title="Crear capa Sombra (Multiply)"
-                >
-                  + Sombra
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleSoloLayer(activeLayerId)}
-                  className={`py-1.5 px-1 rounded-lg border text-[10px] font-semibold ${
-                    soloRestoreVisibilityRef.current
-                      ? 'bg-neutral-700 border-neutral-400 text-white'
-                      : 'bg-neutral-900 hover:bg-neutral-800 border-neutral-800 text-neutral-200'
-                  }`}
-                  title="Ver solo capa activa"
-                >
-                  Solo
-                </button>
-                <button
-                  type="button"
-                  onClick={handleShowAllLayers}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
-                  title="Mostrar todas las capas"
-                >
-                  Todas ON
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleLockOtherLayers(activeLayerId)}
-                  className="py-1.5 px-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-[10px] font-semibold text-neutral-200"
-                  title="Bloquear demás capas"
-                >
-                  Bloq. Otras
-                </button>
-              </div>
+                </>
+              )}
 
               <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
                 {[...project.layers].reverse().map((layer, revIdx) => {
@@ -24079,7 +24518,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               className={`w-5 h-5 rounded-full border border-white/40 transition-opacity ${
                 colorBtnBounceKey > 0 ? 'color-btn-bounce' : ''
               } ${colorDropDrag ? 'opacity-25 border-dashed' : 'opacity-100'}`}
-              style={{ backgroundColor: brushColor }}
+              style={{
+                background: animatedColorBrushEnabled
+                  ? buildCssGradient(animatedColorConfig.stops, 'along-stroke', 90)
+                  : gradientBrushEnabled
+                  ? buildCssGradient(brushGradientStops, brushGradientMode, brushGradientAngle)
+                  : brushColor,
+              }}
             />
           </button>
           <button
@@ -24089,19 +24534,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           >
             <SlidersHorizontal className="w-4 h-4 icon-anim-spark" />
           </button>
-          <button
-            onClick={() => setGyxAiOpen((v) => !v)}
-            className={`w-10 h-10 rounded-xl flex items-center justify-center studio-interactive ${
-              gyxAiOpen ? 'bg-neutral-700 ring-1 ring-neutral-400' : 'hover:bg-neutral-800'
-            }`}
-            title="Gyx Ai Directora"
-          >
-            <img
-              src={GYX_AI_ICON_SRC}
-              alt="Gyx Ai"
-              className="w-6 h-6 rounded-md object-cover icon-anim-spark"
-            />
-          </button>
+          {!simpleMode && (
+            <button
+              onClick={() => setGyxAiOpen((v) => !v)}
+              className={`w-10 h-10 rounded-xl flex items-center justify-center studio-interactive ${
+                gyxAiOpen ? 'bg-neutral-700 ring-1 ring-neutral-400' : 'hover:bg-neutral-800'
+              }`}
+              title="Gyx Ai Directora"
+            >
+              <img
+                src={GYX_AI_ICON_SRC}
+                alt="Gyx Ai"
+                className="w-6 h-6 rounded-md object-cover icon-anim-spark"
+              />
+            </button>
+          )}
           <button
             onClick={() => setGearOpen(true)}
             className="w-10 h-10 rounded-xl hover:bg-neutral-800 text-neutral-300 flex items-center justify-center studio-interactive"
@@ -24224,10 +24671,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           >
             <span
               key={colorBtnBounceKey}
-              className={`${screen.isCompactWidth ? 'w-6 h-6' : 'w-7 h-7'} rounded-full border border-white/30 shadow-inner transition-opacity ${
+              data-testid="studio-color-swatch-circle"
+              className={`${screen.isCompactWidth ? 'w-6 h-6' : 'w-7 h-7'} rounded-full border shadow-inner transition-opacity ${
+                animatedColorBrushEnabled ? 'border-white ring-2 ring-white/40 animate-pulse' : 'border-white/30'
+              } ${
                 colorBtnBounceKey > 0 ? 'color-btn-bounce' : ''
               } ${colorDropDrag ? 'opacity-25 border-dashed' : 'opacity-100'}`}
-              style={{ backgroundColor: brushColor }}
+              style={{
+                background: animatedColorBrushEnabled
+                  ? buildCssGradient(animatedColorConfig.stops, 'along-stroke', 90)
+                  : gradientBrushEnabled
+                  ? buildCssGradient(brushGradientStops, brushGradientMode, brushGradientAngle)
+                  : brushColor,
+              }}
             />
           </button>
 
@@ -24515,6 +24971,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onKeybindCaptureChange={(capturing) => {
           isCapturingKeybindRef.current = capturing;
         }}
+        simpleMode={simpleMode}
+        onToggleSimpleMode={handleToggleSimpleMode}
       />
 
       {/* ANIMATION SPEED & CURVE EDITOR MODAL */}

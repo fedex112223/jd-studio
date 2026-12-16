@@ -5,6 +5,7 @@ import {
   OnionSkinConfig,
   Project,
 } from '../types/animation';
+import { WATERCOLOR_TEXTURE_PRESETS } from '../utils/brushEngineHelpers';
 
 export const BRUSH_PRESETS: BrushPresetInfo[] = [
   // Anime y Caricatura (16)
@@ -76,6 +77,7 @@ export const BRUSH_PRESETS: BrushPresetInfo[] = [
   { id: 'blend-smear', name: 'Veladura Suave', category: 'Pintura y Acuarela', defaultTaperStart: 0.5, defaultTaperEnd: 0.5 },
   { id: 'wet-mixer-brush', name: 'Mezclador Húmedo Real', category: 'Pintura y Acuarela', defaultTaperStart: 0.7, defaultTaperEnd: 0.55 },
   { id: 'foliage-cluster', name: 'Follaje Luz / Sombra', category: 'Pintura y Acuarela', defaultTaperStart: 0.8, defaultTaperEnd: 0.75 },
+  ...WATERCOLOR_TEXTURE_PRESETS,
 
   // Marcadores y Caligrafía (11)
   { id: 'marker', name: 'Rotulador', category: 'Marcadores y Caligrafía', defaultTaperStart: 1.0, defaultTaperEnd: 1.0 },

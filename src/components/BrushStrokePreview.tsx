@@ -76,6 +76,16 @@ const PRESET_PREVIEW_COLORS: Record<string, string> = {
   'airbrush-starlight-dust': '#a855f7',
   'airbrush-graffiti-cap': '#ef4444',
   'airbrush-directional-fan': '#059669',
+  'wc-cold-press-wash': '#2563eb',
+  'wc-pigment-bloom': '#db2777',
+  'wc-granulation-mineral': '#0d9488',
+  'wc-dry-paper-drag': '#ea580c',
+  'wc-soft-glaze': '#0284c7',
+  'wc-wet-edge-pool': '#7c3aed',
+  'wc-salt-crystal': '#0891b2',
+  'wc-rough-cotton': '#059669',
+  'wc-bleed-feather': '#e11d48',
+  'wc-ink-wash-sumi': '#1e293b',
 };
 
 const previewUrlCache = new Map<string, string>();
@@ -116,7 +126,7 @@ function renderBrushPreviewDataUrl(
   w: number,
   h: number
 ): string {
-  const key = `v2|${brushStyle}|${taperStart.toFixed(2)}|${taperEnd.toFixed(2)}|${w}x${h}`;
+  const key = `v3|${brushStyle}|${taperStart.toFixed(2)}|${taperEnd.toFixed(2)}|${w}x${h}`;
   const cached = previewUrlCache.get(key);
   if (cached) return cached;
 

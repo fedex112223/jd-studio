@@ -56,6 +56,12 @@ import {
   sliderPosToBrushSize,
 } from './EditableNumericBadge';
 import { apiUrl } from '../utils/apiBase';
+import {
+  GearModalTabId,
+  isAllowedFloatingActionInMode,
+  isEssentialSimpleTool,
+  SIMPLE_MODE_GEAR_TABS,
+} from '../utils/studioMode';
 
 const GyxAiIcon: React.FC<{ className?: string }> = ({ className }) => (
   <img
@@ -261,6 +267,8 @@ interface GearMenuModalProps {
   onUpdateKeybinds?: (next: StudioKeybind[]) => void;
   onResetKeybinds?: () => void;
   onKeybindCaptureChange?: (capturing: boolean) => void;
+  simpleMode?: boolean;
+  onToggleSimpleMode?: (enabled: boolean) => void;
 }
 
 type ModalTab =
@@ -421,8 +429,15 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onUpdateKeybinds,
   onResetKeybinds,
   onKeybindCaptureChange,
+  simpleMode = false,
+  onToggleSimpleMode,
 }) => {
   const [tab, setTab] = useState<ModalTab>('herramientas');
+  useEffect(() => {
+    if (simpleMode && !SIMPLE_MODE_GEAR_TABS.has(tab as GearModalTabId)) {
+      setTab('herramientas');
+    }
+  }, [simpleMode, tab]);
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
@@ -704,31 +719,35 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'gyx-ai', label: 'Gyx Ai (Directora)', icon: GyxAiIcon, highlight: true },
   ];
 
-  const toolItems = isDrawingOnly
-    ? allToolItems.filter(
-        (item) =>
-          item.id !== 'motion-path' &&
-          item.id !== 'auto-fill' &&
-          item.id !== 'camera' &&
-          item.id !== 'inbetween' &&
-          item.id !== 'frame-shift' &&
-          item.id !== 'arc-tracker' &&
-          item.id !== 'dope-sheet' &&
-          item.id !== 'keyframe-easing' &&
-          item.id !== 'frame-onion-custom' &&
-          item.id !== 'split-wipe-compare' &&
-          item.id !== 'camera-shake-fx' &&
-          item.id !== 'frame-pace-timer' &&
-          item.id !== 'batch-frame-edit' &&
-          item.id !== 'loop-seam-helper' &&
-          item.id !== 'advanced-onion' &&
-          item.id !== 'morphing' &&
-          item.id !== 'master-controllers' &&
-          item.id !== 'breakdown-assistant' &&
-          item.id !== 'tool-clone-to-next-frame' &&
-          item.id !== 'tool-propagate-layer-all'
-      )
-    : allToolItems;
+  const toolItems = allToolItems.filter((item) => {
+    if (
+      isDrawingOnly &&
+      (item.id === 'motion-path' ||
+        item.id === 'auto-fill' ||
+        item.id === 'camera' ||
+        item.id === 'inbetween' ||
+        item.id === 'frame-shift' ||
+        item.id === 'arc-tracker' ||
+        item.id === 'dope-sheet' ||
+        item.id === 'keyframe-easing' ||
+        item.id === 'frame-onion-custom' ||
+        item.id === 'split-wipe-compare' ||
+        item.id === 'camera-shake-fx' ||
+        item.id === 'frame-pace-timer' ||
+        item.id === 'batch-frame-edit' ||
+        item.id === 'loop-seam-helper' ||
+        item.id === 'advanced-onion' ||
+        item.id === 'morphing' ||
+        item.id === 'master-controllers' ||
+        item.id === 'breakdown-assistant' ||
+        item.id === 'tool-clone-to-next-frame' ||
+        item.id === 'tool-propagate-layer-all')
+    ) {
+      return false;
+    }
+    if (simpleMode && !isEssentialSimpleTool(item.id)) return false;
+    return true;
+  });
 
   const allQuickFloatingItems: {
     id: FloatingActionId;
@@ -774,9 +793,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     },
   ];
 
-  const quickFloatingItems = isDrawingOnly
-    ? allQuickFloatingItems.filter((item) => item.id !== 'add-frame' && item.id !== 'del-frame')
-    : allQuickFloatingItems;
+  const quickFloatingItems = allQuickFloatingItems.filter((item) =>
+    isAllowedFloatingActionInMode(item.id, simpleMode, isDrawingOnly)
+  );
 
   return (
     <div
@@ -816,6 +835,25 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onToggleSimpleMode && (
+              <button
+                type="button"
+                onClick={() => onToggleSimpleMode(!simpleMode)}
+                data-testid="gear-simple-mode-toggle"
+                className={`px-2.5 h-10 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border studio-interactive ${
+                  simpleMode
+                    ? 'bg-neutral-100 text-neutral-950 border-white'
+                    : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-700 text-neutral-200'
+                }`}
+                title={
+                  simpleMode
+                    ? 'Cambiar a Modo Completo con todas las funciones'
+                    : 'Activar Modo Sencillo (solo herramientas esenciales)'
+                }
+              >
+                <span>{simpleMode ? 'Modo Sencillo' : 'Modo Completo'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleGearDock}
@@ -845,7 +883,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-white/10 px-3 gap-1 touch-scroll-x shrink-0">
+        <div className="flex border-b border-white/10 px-3 gap-1 touch-scroll-x shrink-0" data-testid="gear-modal-tabs">
           {[
             { id: 'herramientas', label: 'Herramientas' },
             { id: 'rigging', label: 'Rigging & IK' },
@@ -862,9 +900,12 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
             { id: 'ia', label: 'Gyx Ai' },
             { id: 'ajustes', label: 'Ajustes' },
             { id: 'exportar', label: 'Exportar' },
-          ].map((item) => (
+          ]
+            .filter((item) => !simpleMode || SIMPLE_MODE_GEAR_TABS.has(item.id as GearModalTabId))
+            .map((item) => (
             <button
               key={item.id}
+              data-testid={`gear-tab-${item.id}`}
               onClick={() => setTab(item.id as ModalTab)}
               className={`px-3 py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 min-h-[44px] studio-interactive ${
                 tab === item.id
@@ -965,7 +1006,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'herramientas' && (
             <div className="space-y-5">
-              {onOpenNovelMechanics && (
+              {!simpleMode && onOpenNovelMechanics && (
                 <button
                   type="button"
                   onClick={() => {
@@ -993,8 +1034,6 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               )}
 
-
-
               {/* Search Tools + Quick Jump to Editable Keybinds */}
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
@@ -1003,7 +1042,11 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     type="text"
                     value={toolQuery}
                     onChange={(e) => setToolQuery(e.target.value)}
-                    placeholder="Buscar herramienta (pincel, goma, lazo, nodos, simetría)..."
+                    placeholder={
+                      simpleMode
+                        ? 'Buscar herramienta esencial...'
+                        : 'Buscar herramienta (pincel, goma, lazo, nodos, simetría)...'
+                    }
                     className="w-full pl-8 pr-8 py-2 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl text-xs text-white placeholder-slate-500 outline-none"
                   />
                   {toolQuery && (
@@ -1016,7 +1059,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     </button>
                   )}
                 </div>
-                {onUpdateKeybinds && (
+                {!simpleMode && onUpdateKeybinds && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1247,7 +1290,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
               </div>
 
               {/* Editable Keybinds & Multi-Action Macros */}
-              {onUpdateKeybinds && onResetKeybinds && (
+              {!simpleMode && onUpdateKeybinds && onResetKeybinds && (
                 <KeybindsSection
                   keybinds={keybinds}
                   toolItems={toolItems.map((t) => ({ id: t.id, label: t.label }))}
@@ -3143,7 +3186,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               </div>
 
-              {onOpenNovelMechanics && (
+              {!simpleMode && onOpenNovelMechanics && (
                 <button
                   type="button"
                   onClick={() => {
@@ -3202,7 +3245,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   >
                     {isLooping ? 'Bucle Activado' : 'Una vez'}
                   </button>
-                  {(onChangePlaybackSpeed || onOpenSpeedEditor) && (
+                  {!simpleMode && (onChangePlaybackSpeed || onOpenSpeedEditor) && (
                     <div className="mt-2.5 space-y-2">
                       {onChangePlaybackSpeed && (
                         <>
@@ -3255,6 +3298,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </div>
               </div>
 
+              {!simpleMode && (
+                <>
               {/* Pro Onion Skin Config (Mesa de Luz Profesional) */}
               <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -3565,6 +3610,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                 )}
               </div>
+                </>
+              )}
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -3719,6 +3766,43 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
 
           {tab === 'ajustes' && (
             <div className="space-y-4">
+              {onToggleSimpleMode && (
+                <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-semibold text-white block">
+                        Modo del Panel de Animación
+                      </span>
+                      <span className="text-[11px] text-neutral-400">
+                        {simpleMode
+                          ? 'Solo herramientas y controles esenciales para animar rápido'
+                          : 'Todas las herramientas pro, rigging, efectos e IA visibles'}
+                      </span>
+                    </div>
+                    <div className="flex bg-neutral-900 border border-neutral-800 rounded-xl p-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onToggleSimpleMode(true)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          simpleMode ? 'bg-white text-neutral-950' : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        Sencillo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleSimpleMode(false)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                          !simpleMode ? 'bg-neutral-700 text-white' : 'text-neutral-400 hover:text-white'
+                        }`}
+                      >
+                        Completo
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Project Name & Canvas Resize */}
               <div className="bg-neutral-950 border border-neutral-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center gap-2 text-xs font-semibold text-white">

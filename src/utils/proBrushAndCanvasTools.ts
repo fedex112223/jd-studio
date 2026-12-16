@@ -130,7 +130,7 @@ export function stepWetMixerStroke(
   const r = Math.max(3.5, session.radius);
   const dist = Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y);
   const stepDist = Math.max(1.8, r * 0.28);
-  const steps = Math.max(1, Math.min(48, Math.ceil(dist / stepDist)));
+  const steps = Math.max(1, Math.min(512, Math.ceil(dist / stepDist)));
 
   for (let s = 1; s <= steps; s++) {
     const t = dist < 0.01 ? 1 : s / steps;
