@@ -10,9 +10,12 @@ import { createStarterProjects } from './data/presets';
 import { Project, ProjectFolder, ProjectMode, UnlockedPrivateSession } from './types/animation';
 import { HomeView } from './components/HomeView';
 import { AnimationStudio } from './components/AnimationStudio';
+import { AccessOnboardingGate } from './components/AccessOnboardingGate';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalThemeOverlay } from './components/SeasonalThemeOverlay';
 import { CreatorThemePanels } from './components/CreatorThemePanels';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import { useFirebaseAuthState } from './utils/firebaseClient';
 import { useUiGlassMode } from './utils/uiGlassTheme';
 import { updatePrivateVaultContent } from './utils/privateVaultApi';
 import {
@@ -25,6 +28,24 @@ import {
 
 const LEGACY_STORAGE_KEY = 'animatestudio_projects_v1';
 const LEGACY_FOLDERS_KEY = 'jdstudio_project_folders_v1';
+const INSTALL_STEP_ACK_PREFIX = 'jdstudio_install_step_done_v1:';
+
+function readInstallStepAcknowledged(uid: string | null | undefined): boolean {
+  if (!uid) return false;
+  try {
+    return localStorage.getItem(`${INSTALL_STEP_ACK_PREFIX}${uid}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeInstallStepAcknowledged(uid: string): void {
+  try {
+    localStorage.setItem(`${INSTALL_STEP_ACK_PREFIX}${uid}`, '1');
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
 
 function loadInitialProjectsFast(): Project[] {
   try {
@@ -58,6 +79,20 @@ function loadInitialFoldersFast(): ProjectFolder[] {
 
 export default function App() {
   const [glassMode] = useUiGlassMode();
+  const { user, authReady, emailVerified } = useFirebaseAuthState();
+  const {
+    isInstalled,
+    isInstallable,
+    isIOS,
+    isInIframe,
+    install,
+    recheckInstalled,
+  } = usePWAInstall();
+  const [installAckUid, setInstallAckUid] = useState<string | null>(() =>
+    readInstallStepAcknowledged(user?.uid) ? (user?.uid ?? null) : null
+  );
+  const [sawInstallStepUid, setSawInstallStepUid] = useState<string | null>(null);
+  const [enteredFromGateUid, setEnteredFromGateUid] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>(loadInitialProjectsFast);
   const [folders, setFolders] = useState<ProjectFolder[]>(loadInitialFoldersFast);
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
@@ -138,6 +173,52 @@ export default function App() {
       }
     };
   }, []);
+
+  // Sync per-user install acknowledgment & clear active workspace on sign-out
+  useEffect(() => {
+    if (!user) {
+      setInstallAckUid(null);
+      setSawInstallStepUid(null);
+      setEnteredFromGateUid(null);
+      if (authReady) {
+        if (privateSaveTimerRef.current) {
+          window.clearTimeout(privateSaveTimerRef.current);
+          privateSaveTimerRef.current = null;
+        }
+        privateSessionRef.current = null;
+        setUnlockedPrivateSession(null);
+        setActiveProjectId(null);
+        setPrivateSaving(false);
+        setPrivateClosing(false);
+        closingPrivateRef.current = false;
+      }
+      return;
+    }
+
+    const acked = readInstallStepAcknowledged(user.uid);
+    setInstallAckUid(acked ? user.uid : null);
+    if (emailVerified && !isInstalled && !acked) {
+      setSawInstallStepUid(user.uid);
+    }
+  }, [user, authReady, emailVerified, isInstalled]);
+
+  const installAcknowledged = Boolean(
+    user && (installAckUid === user.uid || readInstallStepAcknowledged(user.uid))
+  );
+
+  const needsAccessGate =
+    !authReady ||
+    !user ||
+    !emailVerified ||
+    (!isInstalled && !installAcknowledged) ||
+    (sawInstallStepUid === user.uid && enteredFromGateUid !== user.uid);
+
+  const handleCompleteOnboarding = () => {
+    if (!user) return;
+    writeInstallStepAcknowledged(user.uid);
+    setInstallAckUid(user.uid);
+    setEnteredFromGateUid(user.uid);
+  };
 
   const activeProject = projects.find((p) => p.id === activeProjectId) || null;
 
@@ -377,6 +458,23 @@ export default function App() {
     setProjects((prev) => prev.map((p) => (p.id === projectId ? updated : p)));
     void saveProjectToDevice(updated);
   };
+
+  if (needsAccessGate) {
+    return (
+      <AccessOnboardingGate
+        user={user}
+        authReady={authReady}
+        emailVerified={emailVerified}
+        isInstalled={isInstalled}
+        isInstallable={isInstallable}
+        isIOS={isIOS}
+        isInIframe={isInIframe}
+        onInstallApp={install}
+        onRecheckInstalled={recheckInstalled}
+        onComplete={handleCompleteOnboarding}
+      />
+    );
+  }
 
   if (unlockedPrivateSession) {
     return (

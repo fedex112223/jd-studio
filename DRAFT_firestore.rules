@@ -778,7 +778,7 @@ service cloud.firestore {
     }
 
     match /claimable_codes/{codeKey} {
-      allow get: if isValidTokenCode(codeKey);
+      allow get: if isVerifiedUser() && isValidTokenCode(codeKey);
       allow list: if false;
 
       allow create: if isCreator()
@@ -907,15 +907,21 @@ service cloud.firestore {
     }
 
     match /private_vaults/{vaultId} {
-      allow get: if isValidId(vaultId)
+      allow get: if isVerifiedUser()
+        && isValidId(vaultId)
         && (
           resource == null
           || existing().isSearchable == true
-          || (isSignedIn() && (existing().ownerUid == request.auth.uid || isCreator()))
+          || existing().ownerUid == request.auth.uid
+          || isCreator()
         );
 
-      allow list: if existing().isSearchable == true
-        || (isSignedIn() && (existing().ownerUid == request.auth.uid || isCreator()));
+      allow list: if isVerifiedUser()
+        && (
+          existing().isSearchable == true
+          || existing().ownerUid == request.auth.uid
+          || isCreator()
+        );
 
       allow create: if isVerifiedUser()
         && isValidId(vaultId)
@@ -966,20 +972,26 @@ service cloud.firestore {
         );
 
       match /chunks/{chunkId} {
-        allow get: if isValidId(vaultId)
+        allow get: if isVerifiedUser()
+          && isValidId(vaultId)
           && isValidChunkId(chunkId)
           && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
           && (
             get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
-            || (isSignedIn() && (get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid || isCreator()))
+            || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            || isCreator()
           );
 
-        allow list: if (isVerifiedUser() && isCreator())
-          || (
-            existing().vaultId == vaultId
-            && (
-              get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
-              || (isSignedIn() && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid)
+        allow list: if isVerifiedUser()
+          && (
+            isCreator()
+            || (
+              existing().vaultId == vaultId
+              && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+              && (
+                get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+                || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+              )
             )
           );
 
@@ -1017,9 +1029,9 @@ service cloud.firestore {
       }
 
       match /creator_access/{accessId} {
-        allow get: if isValidId(vaultId)
+        allow get: if isVerifiedUser()
+          && isValidId(vaultId)
           && accessId == 'key'
-          && isVerifiedUser()
           && (
             isCreator()
             || (
@@ -1056,10 +1068,12 @@ service cloud.firestore {
     }
 
     match /community_invites/{inviteId} {
-      allow get: if isValidId(inviteId)
+      allow get: if isVerifiedUser()
+        && isValidId(inviteId)
         && (resource == null || existing().published == true || isCreator());
 
-      allow list: if existing().published == true || isCreator();
+      allow list: if isVerifiedUser()
+        && (existing().published == true || isCreator());
 
       allow create: if isCreator()
         && isValidId(inviteId)
@@ -1106,15 +1120,21 @@ service cloud.firestore {
     }
 
     match /community_posts/{postId} {
-      allow get: if isValidId(postId)
+      allow get: if isVerifiedUser()
+        && isValidId(postId)
         && (
           resource == null
           || existing().published == true
-          || (isVerifiedUser() && (existing().creatorUid == request.auth.uid || isCreator()))
+          || existing().creatorUid == request.auth.uid
+          || isCreator()
         );
 
-      allow list: if existing().published == true
-        || (isVerifiedUser() && (existing().creatorUid == request.auth.uid || isCreator()));
+      allow list: if isVerifiedUser()
+        && (
+          existing().published == true
+          || existing().creatorUid == request.auth.uid
+          || isCreator()
+        );
 
       allow create: if isVerifiedUser()
         && isValidId(postId)
@@ -1191,21 +1211,26 @@ service cloud.firestore {
         );
 
       match /chunks/{chunkId} {
-        allow get: if isValidId(postId)
+        allow get: if isVerifiedUser()
+          && isValidId(postId)
           && isValidChunkId(chunkId)
           && exists(/databases/$(database)/documents/community_posts/$(postId))
           && (
             get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
-            || (isVerifiedUser() && (get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid || isCreator()))
+            || get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid
+            || isCreator()
           );
 
-        allow list: if (isVerifiedUser() && isCreator())
-          || (
-            existing().postId == postId
-            && exists(/databases/$(database)/documents/community_posts/$(postId))
-            && (
-              get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
-              || (isVerifiedUser() && get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid)
+        allow list: if isVerifiedUser()
+          && (
+            isCreator()
+            || (
+              existing().postId == postId
+              && exists(/databases/$(database)/documents/community_posts/$(postId))
+              && (
+                get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
+                || get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid
+              )
             )
           );
 
@@ -1274,10 +1299,11 @@ service cloud.firestore {
     }
 
     match /public_profiles/{userId} {
-      allow get: if isValidUid(userId)
+      allow get: if isVerifiedUser()
+        && isValidUid(userId)
         && (resource == null || existing().isPublic == true);
 
-      allow list: if existing().isPublic == true;
+      allow list: if isVerifiedUser() && existing().isPublic == true;
 
       allow create: if isVerifiedUser()
         && request.auth.uid == userId
@@ -1351,11 +1377,12 @@ service cloud.firestore {
       allow delete: if isCreator() && isValidUid(userId);
 
       match /followers/{followerUid} {
-        allow get: if isValidUid(userId)
+        allow get: if isVerifiedUser()
+          && isValidUid(userId)
           && isValidUid(followerUid)
           && (resource == null || existing().targetUid == userId);
 
-        allow list: if existing().targetUid == userId;
+        allow list: if isVerifiedUser() && existing().targetUid == userId;
 
         allow create: if isVerifiedUser()
           && request.auth.uid == followerUid
@@ -1384,11 +1411,12 @@ service cloud.firestore {
       }
 
       match /following/{targetUid} {
-        allow get: if isValidUid(userId)
+        allow get: if isVerifiedUser()
+          && isValidUid(userId)
           && isValidUid(targetUid)
           && (resource == null || existing().followerUid == userId);
 
-        allow list: if existing().followerUid == userId;
+        allow list: if isVerifiedUser() && existing().followerUid == userId;
 
         allow create: if isVerifiedUser()
           && request.auth.uid == userId
@@ -1419,7 +1447,7 @@ service cloud.firestore {
     }
 
     match /usernames/{username} {
-      allow get: if isValidUsername(username);
+      allow get: if isVerifiedUser() && isValidUsername(username);
       allow list: if false;
 
       allow create: if isVerifiedUser()

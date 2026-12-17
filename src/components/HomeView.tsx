@@ -327,6 +327,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     try {
       if (firebaseUser) {
         await signOutFirebase();
+        return;
       } else {
         await signInWithGoogle();
       }

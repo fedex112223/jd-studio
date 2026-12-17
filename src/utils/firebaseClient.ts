@@ -1,11 +1,18 @@
 import { useEffect, useState } from 'react';
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  onIdTokenChanged,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import {
@@ -18,9 +25,22 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+auth.languageCode = 'es';
 
 const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+const authRevisionListeners = new Set<() => void>();
+
+function notifyAuthListeners(): void {
+  authRevisionListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -88,17 +108,19 @@ void testConnection();
 export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 export const FIREBASE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+export const FIREBASE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
 
 export interface FormattedFirebaseAuthError {
   code: string;
   message: string;
   unauthorizedDomain: string | null;
+  providerDisabled: boolean;
   cancelled: boolean;
 }
 
 export function formatFirebaseAuthError(err: unknown): FormattedFirebaseAuthError {
-  const code = String((err as any)?.code || '');
-  const rawMessage = String((err as any)?.message || err || '');
+  const code = String((err as { code?: unknown } | null)?.code || '');
+  const rawMessage = String((err as { message?: unknown } | null)?.message || err || '');
 
   if (
     code.includes('popup-closed-by-user') ||
@@ -106,8 +128,9 @@ export function formatFirebaseAuthError(err: unknown): FormattedFirebaseAuthErro
   ) {
     return {
       code,
-      message: 'Se cerró la ventana de inicio de sesión de Google.',
+      message: 'Se cerró la ventana de inicio de sesión.',
       unauthorizedDomain: null,
+      providerDisabled: false,
       cancelled: true,
     };
   }
@@ -122,8 +145,98 @@ export function formatFirebaseAuthError(err: unknown): FormattedFirebaseAuthErro
         : 'este dominio';
     return {
       code: 'auth/unauthorized-domain',
-      message: `El dominio "${hostname}" aún no está autorizado en Firebase Authentication. Agrégalo en Firebase Console → Authentication → Settings → Authorized domains para conectar tu cuenta Google aquí.`,
+      message: `El dominio "${hostname}" aún no está autorizado en Firebase Authentication. Agrégalo en Firebase Console → Authentication → Settings → Authorized domains para iniciar sesión aquí.`,
       unauthorizedDomain: hostname,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (
+    code.includes('operation-not-allowed') ||
+    code.includes('admin-restricted-operation')
+  ) {
+    return {
+      code,
+      message:
+        'El inicio de sesión con correo y contraseña aún no está activado en Firebase Authentication. Actívalo en Firebase Console → Authentication → Sign-in method.',
+      unauthorizedDomain: null,
+      providerDisabled: true,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('email-already-in-use')) {
+    return {
+      code,
+      message: 'Ya existe una cuenta registrada con este correo. Prueba iniciar sesión.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('invalid-email')) {
+    return {
+      code,
+      message: 'Ingresa una dirección de correo electrónico válida.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('weak-password')) {
+    return {
+      code,
+      message: 'La contraseña es demasiado corta. Usa al menos 6 caracteres.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('missing-password')) {
+    return {
+      code,
+      message: 'Ingresa tu contraseña para continuar.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (
+    code.includes('invalid-credential') ||
+    code.includes('wrong-password') ||
+    code.includes('user-not-found') ||
+    code.includes('invalid-login-credentials')
+  ) {
+    return {
+      code,
+      message: 'Correo o contraseña incorrectos. Verifica tus datos e inténtalo de nuevo.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('user-disabled')) {
+    return {
+      code,
+      message: 'Esta cuenta está deshabilitada temporalmente.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('too-many-requests')) {
+    return {
+      code,
+      message: 'Demasiados intentos en poco tiempo. Espera unos minutos antes de volver a intentarlo.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
       cancelled: false,
     };
   }
@@ -134,6 +247,7 @@ export function formatFirebaseAuthError(err: unknown): FormattedFirebaseAuthErro
       message:
         'El navegador bloqueó la ventana emergente de Google. Permite las ventanas emergentes para este sitio e inténtalo de nuevo.',
       unauthorizedDomain: null,
+      providerDisabled: false,
       cancelled: false,
     };
   }
@@ -141,43 +255,175 @@ export function formatFirebaseAuthError(err: unknown): FormattedFirebaseAuthErro
   if (code.includes('network-request-failed')) {
     return {
       code,
-      message: 'Error de red al conectar con Google. Verifica tu conexión a internet.',
+      message: 'Error de red al conectar con el servidor. Verifica tu conexión a internet.',
       unauthorizedDomain: null,
+      providerDisabled: false,
+      cancelled: false,
+    };
+  }
+
+  if (code.includes('requires-recent-login')) {
+    return {
+      code,
+      message: 'Por seguridad, vuelve a iniciar sesión para completar esta acción.',
+      unauthorizedDomain: null,
+      providerDisabled: false,
       cancelled: false,
     };
   }
 
   return {
     code,
-    message: rawMessage || 'No se pudo conectar la cuenta de Google.',
+    message: rawMessage || 'No se pudo completar la autenticación. Inténtalo de nuevo.',
     unauthorizedDomain: null,
+    providerDisabled: false,
     cancelled: false,
   };
 }
 
 export async function signInWithGoogle(): Promise<User> {
   const cred = await signInWithPopup(auth, googleProvider);
+  notifyAuthListeners();
   return cred.user;
+}
+
+export interface EmailSignUpResult {
+  user: User;
+  verificationEmailSent: boolean;
+  verificationError?: string;
+}
+
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  displayName?: string
+): Promise<EmailSignUpResult> {
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const trimmedName = (displayName || '').trim().slice(0, 40);
+  if (trimmedName) {
+    try {
+      await updateProfile(cred.user, { displayName: trimmedName });
+    } catch {
+      // Account was created; do not fail sign-up if profile displayName update hits a transient error
+    }
+  }
+
+  let verificationEmailSent = false;
+  let verificationError: string | undefined;
+  try {
+    await sendEmailVerification(cred.user);
+    verificationEmailSent = true;
+  } catch (err) {
+    verificationError = formatFirebaseAuthError(err).message;
+  }
+
+  notifyAuthListeners();
+  return { user: cred.user, verificationEmailSent, verificationError };
+}
+
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  notifyAuthListeners();
+  return cred.user;
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new Error('No hay una sesión activa para reenviar el correo.');
+  }
+  if (current.emailVerified) {
+    notifyAuthListeners();
+    return;
+  }
+  await sendEmailVerification(current);
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function refreshCurrentUser(): Promise<User | null> {
+  const current = auth.currentUser;
+  if (!current) {
+    notifyAuthListeners();
+    return null;
+  }
+  await reload(current);
+  try {
+    await current.getIdToken(true);
+  } catch {
+    // Keep reloaded user state even if token refresh hits a transient network issue
+  }
+  notifyAuthListeners();
+  return auth.currentUser;
 }
 
 export async function signOutFirebase(): Promise<void> {
   await signOut(auth);
+  notifyAuthListeners();
 }
 
 export function useFirebaseAuthState(): {
   user: User | null;
   authReady: boolean;
+  emailVerified: boolean;
 } {
-  const [user, setUser] = useState<User | null>(() => auth.currentUser);
-  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [state, setState] = useState<{
+    user: User | null;
+    authReady: boolean;
+    emailVerified: boolean;
+    displayName: string | null;
+    revision: number;
+  }>(() => ({
+    user: auth.currentUser,
+    authReady: false,
+    emailVerified: Boolean(auth.currentUser?.emailVerified),
+    displayName: auth.currentUser?.displayName ?? null,
+    revision: 0,
+  }));
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-    });
-    return unsub;
+    const sync = (nextUser: User | null, markReady: boolean, force = false) => {
+      const nextVerified = Boolean(nextUser?.emailVerified);
+      const nextUid = nextUser?.uid ?? null;
+      const nextName = nextUser?.displayName ?? null;
+      setState((prev) => {
+        const nextReady = markReady ? true : prev.authReady;
+        if (
+          !force &&
+          prev.authReady === nextReady &&
+          (prev.user?.uid ?? null) === nextUid &&
+          prev.emailVerified === nextVerified &&
+          prev.displayName === nextName
+        ) {
+          return prev;
+        }
+        return {
+          user: nextUser,
+          authReady: nextReady,
+          emailVerified: nextVerified,
+          displayName: nextName,
+          revision: prev.revision + 1,
+        };
+      });
+    };
+
+    const unsubAuth = onAuthStateChanged(auth, (nextUser) => sync(nextUser, true));
+    const unsubToken = onIdTokenChanged(auth, (nextUser) => sync(nextUser, true));
+    const onRevision = () => sync(auth.currentUser, false, true);
+    authRevisionListeners.add(onRevision);
+
+    return () => {
+      unsubAuth();
+      unsubToken();
+      authRevisionListeners.delete(onRevision);
+    };
   }, []);
 
-  return { user, authReady };
+  return {
+    user: state.user,
+    authReady: state.authReady,
+    emailVerified: state.emailVerified,
+  };
 }

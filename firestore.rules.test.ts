@@ -40,4 +40,8 @@ export const DIRTY_DOZEN_PAYLOAD_TESTS = [
   { id: 38, name: 'Cross-User Follow/Unfollow Impersonation', expected: 'PERMISSION_DENIED' },
   { id: 39, name: 'Non-Atomic or Duplicate viewsCount Increment on /community_posts', expected: 'PERMISSION_DENIED' },
   { id: 40, name: 'Unscoped List on /public_profiles or List on /community_posts/{id}/views', expected: 'PERMISSION_DENIED' },
+  { id: 41, name: 'Unauthenticated Read/List on /community_posts, /community_invites, or /private_vaults', expected: 'PERMISSION_DENIED' },
+  { id: 42, name: 'Unverified Email Read/List on /community_posts, /public_profiles, /followers, /following, or /usernames', expected: 'PERMISSION_DENIED' },
+  { id: 43, name: 'Unverified Email Read/List on Own /private_vaults or /private_vaults/{id}/chunks', expected: 'PERMISSION_DENIED' },
+  { id: 44, name: 'Unauthenticated or Unverified Email Get on /claimable_codes/{codeKey}', expected: 'PERMISSION_DENIED' },
 ] as const;
