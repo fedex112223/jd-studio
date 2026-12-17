@@ -304,6 +304,18 @@ export default function App() {
     setActiveProjectId(newId);
   };
 
+  const handleSaveProjectCopy = (imported: Project) => {
+    const newId = `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const normalized: Project = {
+      ...imported,
+      id: newId,
+      folderId: null,
+      updatedAt: Date.now(),
+    };
+    setProjects((prev) => [normalized, ...prev]);
+    void saveProjectToDevice(normalized);
+  };
+
   const handleCreateFolder = (name: string, color: string): ProjectFolder => {
     const now = Date.now();
     const newFolder: ProjectFolder = {
@@ -374,6 +386,8 @@ export default function App() {
           project={unlockedPrivateSession.project}
           onUpdateProject={handleUpdatePrivateProject}
           onGoHome={handleClosePrivateSession}
+          savedProjects={projects}
+          onSaveProjectCopy={handleSaveProjectCopy}
           privateVaultInfo={{
             publicName: unlockedPrivateSession.publicName,
             isSaving: privateSaving,
@@ -395,6 +409,8 @@ export default function App() {
           project={activeProject}
           onUpdateProject={handleUpdateProject}
           onGoHome={() => setActiveProjectId(null)}
+          savedProjects={projects}
+          onSaveProjectCopy={handleSaveProjectCopy}
         />
         <CreatorThemePanels />
         <OfflineIndicator />
@@ -415,6 +431,7 @@ export default function App() {
         onDeleteProject={handleDeleteProject}
         onDuplicateProject={handleDuplicateProject}
         onImportProject={handleImportProject}
+        onSaveProjectCopy={handleSaveProjectCopy}
         onCreateFolder={handleCreateFolder}
         onUpdateFolder={handleUpdateFolder}
         onDeleteFolder={handleDeleteFolder}

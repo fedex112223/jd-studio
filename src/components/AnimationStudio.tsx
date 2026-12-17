@@ -480,6 +480,7 @@ import { GyxDirectorPanel } from './GyxDirectorPanel';
 import { MaterialsModal } from './MaterialsModal';
 import { RiggingProModal } from './RiggingProModal';
 import { AnimationSpeedEditorModal } from './AnimationSpeedEditorModal';
+import { TikTokFeedModal } from './TikTokFeedModal';
 
 import {
   detectLayerMaterial,
@@ -681,6 +682,8 @@ interface AnimationStudioProps {
   project: Project;
   onUpdateProject: (updated: Project) => void;
   onGoHome: () => void;
+  savedProjects?: Project[];
+  onSaveProjectCopy?: (project: Project) => void;
   privateVaultInfo?: {
     publicName: string;
     isSaving?: boolean;
@@ -693,6 +696,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   project,
   onUpdateProject,
   onGoHome,
+  savedProjects = [],
+  onSaveProjectCopy,
   privateVaultInfo,
 }) => {
   const screen = useScreenAdapter();
@@ -850,6 +855,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
+  const [tiktokFeedOpen, setTikTokFeedOpen] = useState(false);
   const [toolDockOffset, setToolDockOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [toolDockHidden, setToolDockHidden] = useState<boolean>(false);
   const [popoverOffset, setPopoverOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -15082,6 +15088,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <span className="hidden lg:inline text-sm font-semibold text-white truncate max-w-[180px]">
               {project.name}
             </span>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                setTikTokFeedOpen(true);
+              }}
+              className="h-9 px-2.5 sm:px-3 bg-neutral-900 hover:bg-neutral-800 border border-[#93c5fd]/40 hover:border-[#f0489e]/65 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5 shrink-0 whitespace-nowrap transition studio-interactive"
+              title="Feed de la comunidad"
+              aria-label="Abrir Feed de la comunidad"
+            >
+              <Play className="w-3.5 h-3.5 text-[#f0489e] fill-[#f0489e] shrink-0" />
+              <span className="hidden sm:inline">Feed</span>
+            </button>
             {glassMode === 'newyear2027' && (
               <span
                 className="px-1.5 py-0.5 rounded-md text-[10px] font-black tracking-wider bg-amber-400/20 border border-amber-300/60 text-amber-200 shadow-[0_0_10px_rgba(251,191,36,0.4)] shrink-0"
@@ -26415,6 +26434,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           )}
         </div>
       )}
+
+      <TikTokFeedModal
+        isOpen={tiktokFeedOpen}
+        onClose={() => setTikTokFeedOpen(false)}
+        currentProject={project}
+        savedProjects={savedProjects}
+        onImportProject={onSaveProjectCopy}
+      />
     </div>
   );
 };

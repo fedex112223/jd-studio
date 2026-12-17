@@ -1,6 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
@@ -496,6 +497,147 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidCommunityPost(data, postId) {
+      return data.keys().hasAll([
+          'id',
+          'title',
+          'description',
+          'type',
+          'published',
+          'creatorUid',
+          'creatorName',
+          'creatorPhoto',
+          'width',
+          'height',
+          'fps',
+          'frameCount',
+          'layerCount',
+          'paperColor',
+          'thumbnailUrl',
+          'chunkCount',
+          'encoding',
+          'likesCount',
+          'savesCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'title',
+          'description',
+          'type',
+          'published',
+          'creatorUid',
+          'creatorName',
+          'creatorPhoto',
+          'width',
+          'height',
+          'fps',
+          'frameCount',
+          'layerCount',
+          'paperColor',
+          'thumbnailUrl',
+          'chunkCount',
+          'encoding',
+          'likesCount',
+          'savesCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == postId
+        && isValidId(data.id)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.description is string
+        && data.description.size() <= 300
+        && data.type in ['animation', 'drawing']
+        && data.published is bool
+        && data.creatorUid is string
+        && data.creatorUid.size() >= 1
+        && data.creatorUid.size() <= 128
+        && data.creatorName is string
+        && data.creatorName.size() >= 1
+        && data.creatorName.size() <= 50
+        && data.creatorPhoto is string
+        && data.creatorPhoto.size() <= 500
+        && (data.creatorPhoto.size() == 0 || (data.creatorPhoto.size() > 8 && data.creatorPhoto[0:8] == 'https://'))
+        && data.width is int
+        && data.width >= 64
+        && data.width <= 4096
+        && data.height is int
+        && data.height >= 64
+        && data.height <= 4096
+        && data.fps is number
+        && data.fps >= 1
+        && data.fps <= 60
+        && data.frameCount is int
+        && data.frameCount >= 1
+        && data.frameCount <= 5000
+        && data.layerCount is int
+        && data.layerCount >= 1
+        && data.layerCount <= 200
+        && data.paperColor is string
+        && data.paperColor.size() >= 1
+        && data.paperColor.size() <= 32
+        && data.thumbnailUrl is string
+        && data.thumbnailUrl.size() <= 180000
+        && (
+          data.thumbnailUrl.size() == 0
+          || (data.thumbnailUrl.size() > 23 && data.thumbnailUrl[0:23] == 'data:image/webp;base64,')
+          || (data.thumbnailUrl.size() > 23 && data.thumbnailUrl[0:23] == 'data:image/jpeg;base64,')
+          || (data.thumbnailUrl.size() > 22 && data.thumbnailUrl[0:22] == 'data:image/png;base64,')
+        )
+        && data.chunkCount is int
+        && data.chunkCount >= 1
+        && data.chunkCount <= 25
+        && data.encoding in ['gzip-base64', 'plain']
+        && data.likesCount is int
+        && data.likesCount >= 0
+        && data.savesCount is int
+        && data.savesCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityPostChunk(data, postId, chunkId) {
+      return data.keys().hasAll(['postId', 'chunkIndex', 'creatorUid', 'data', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'chunkIndex', 'creatorUid', 'data', 'createdAt'])
+        && data.postId is string
+        && data.postId == postId
+        && isValidId(data.postId)
+        && data.chunkIndex is int
+        && data.chunkIndex >= 0
+        && data.chunkIndex < 25
+        && string(data.chunkIndex) == chunkId
+        && data.creatorUid is string
+        && data.creatorUid.size() >= 1
+        && data.creatorUid.size() <= 128
+        && data.data is string
+        && data.data.size() >= 1
+        && data.data.size() <= 650000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserLikedPost(data, postId) {
+      return data.keys().hasAll(['postId', 'likedAt'])
+        && data.keys().hasOnly(['postId', 'likedAt'])
+        && data.postId is string
+        && data.postId == postId
+        && isValidId(data.postId)
+        && data.likedAt is timestamp;
+    }
+
+    function isValidUserSavedPost(data, postId) {
+      return data.keys().hasAll(['postId', 'savedAt'])
+        && data.keys().hasOnly(['postId', 'savedAt'])
+        && data.postId is string
+        && data.postId == postId
+        && isValidId(data.postId)
+        && data.savedAt is timestamp;
+    }
+
     match /theme_tokens/{tokenId} {
       allow get: if isCreator() && isValidId(tokenId);
       allow list: if isCreator();
@@ -587,6 +729,72 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/claimable_codes/$(incoming().claimedCode)).data.fontId == fontId;
 
       allow delete: if isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    match /users/{userId}/liked_posts/{postId} {
+      allow get: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(postId);
+
+      allow list: if isVerifiedUser()
+        && request.auth.uid == userId;
+
+      allow create: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(postId)
+        && isValidUserLikedPost(incoming(), postId)
+        && incoming().likedAt == request.time
+        && exists(/databases/$(database)/documents/community_posts/$(postId))
+        && get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
+        && getAfter(/databases/$(database)/documents/community_posts/$(postId)).data.likesCount
+          == get(/databases/$(database)/documents/community_posts/$(postId)).data.likesCount + 1;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(postId)
+        && (
+          !exists(/databases/$(database)/documents/community_posts/$(postId))
+          || (
+            exists(/databases/$(database)/documents/community_posts/$(postId))
+            && getAfter(/databases/$(database)/documents/community_posts/$(postId)).data.likesCount
+              == get(/databases/$(database)/documents/community_posts/$(postId)).data.likesCount - 1
+          )
+        );
+    }
+
+    match /users/{userId}/saved_posts/{postId} {
+      allow get: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(postId);
+
+      allow list: if isVerifiedUser()
+        && request.auth.uid == userId;
+
+      allow create: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(postId)
+        && isValidUserSavedPost(incoming(), postId)
+        && incoming().savedAt == request.time
+        && exists(/databases/$(database)/documents/community_posts/$(postId))
+        && get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
+        && getAfter(/databases/$(database)/documents/community_posts/$(postId)).data.savesCount
+          == get(/databases/$(database)/documents/community_posts/$(postId)).data.savesCount + 1;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(postId)
+        && (
+          !exists(/databases/$(database)/documents/community_posts/$(postId))
+          || (
+            exists(/databases/$(database)/documents/community_posts/$(postId))
+            && getAfter(/databases/$(database)/documents/community_posts/$(postId)).data.savesCount
+              == get(/databases/$(database)/documents/community_posts/$(postId)).data.savesCount - 1
+          )
+        );
     }
 
     match /private_vaults/{vaultId} {
@@ -786,6 +994,130 @@ service cloud.firestore {
         ]);
 
       allow delete: if isCreator() && isValidId(inviteId);
+    }
+
+    match /community_posts/{postId} {
+      allow get: if isValidId(postId)
+        && (
+          resource == null
+          || existing().published == true
+          || (isVerifiedUser() && (existing().creatorUid == request.auth.uid || isCreator()))
+        );
+
+      allow list: if existing().published == true
+        || (isVerifiedUser() && (existing().creatorUid == request.auth.uid || isCreator()));
+
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidCommunityPost(incoming(), postId)
+        && incoming().creatorUid == request.auth.uid
+        && incoming().published == false
+        && incoming().likesCount == 0
+        && incoming().savesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidCommunityPost(incoming(), postId)
+        && incoming().id == existing().id
+        && incoming().creatorUid == existing().creatorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            (existing().creatorUid == request.auth.uid || isCreator())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'published', 'updatedAt'])
+          )
+          || (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/liked_posts/$(postId))
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/liked_posts/$(postId))
+          )
+          || (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && existing().likesCount > 0
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(/databases/$(database)/documents/users/$(request.auth.uid)/liked_posts/$(postId))
+            && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/liked_posts/$(postId))
+          )
+          || (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['savesCount', 'updatedAt'])
+            && incoming().savesCount == existing().savesCount + 1
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/saved_posts/$(postId))
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/saved_posts/$(postId))
+          )
+          || (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['savesCount', 'updatedAt'])
+            && existing().savesCount > 0
+            && incoming().savesCount == existing().savesCount - 1
+            && exists(/databases/$(database)/documents/users/$(request.auth.uid)/saved_posts/$(postId))
+            && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/saved_posts/$(postId))
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(postId)
+        && (
+          isCreator()
+          || (
+            resource != null
+            && 'creatorUid' in existing()
+            && existing().creatorUid == request.auth.uid
+          )
+        );
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(postId)
+          && isValidChunkId(chunkId)
+          && exists(/databases/$(database)/documents/community_posts/$(postId))
+          && (
+            get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
+            || (isVerifiedUser() && (get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid || isCreator()))
+          );
+
+        allow list: if (isVerifiedUser() && isCreator())
+          || (
+            existing().postId == postId
+            && exists(/databases/$(database)/documents/community_posts/$(postId))
+            && (
+              get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
+              || (isVerifiedUser() && get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid)
+            )
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidChunkId(chunkId)
+          && isValidCommunityPostChunk(incoming(), postId, chunkId)
+          && incoming().creatorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/community_posts/$(postId))
+          && get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid
+          && incoming().chunkIndex < get(/databases/$(database)/documents/community_posts/$(postId)).data.chunkCount;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidChunkId(chunkId)
+          && (
+            isCreator()
+            || (
+              exists(/databases/$(database)/documents/community_posts/$(postId))
+              && get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid
+            )
+          );
+      }
+
+      match /comments/{commentId} {
+        allow read, write: if false;
+      }
     }
   }
 }

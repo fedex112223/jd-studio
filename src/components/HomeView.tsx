@@ -40,6 +40,7 @@ import {
   useFirebaseAuthState,
 } from '../utils/firebaseClient';
 import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
+import { TikTokFeedModal } from './TikTokFeedModal';
 import {
   DeviceStorageDiagnostics,
   exportProjectToDeviceDocuments,
@@ -112,6 +113,7 @@ interface HomeViewProps {
   onDeleteProject: (projectId: string) => void;
   onDuplicateProject: (projectId: string) => void;
   onImportProject: (project: Project) => void;
+  onSaveProjectCopy?: (project: Project) => void;
   onCreateFolder: (name: string, color: string) => ProjectFolder;
   onUpdateFolder: (folderId: string, updates: { name: string; color: string }) => void;
   onDeleteFolder: (folderId: string) => void;
@@ -127,6 +129,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onDeleteProject,
   onDuplicateProject,
   onImportProject,
+  onSaveProjectCopy,
   onCreateFolder,
   onUpdateFolder,
   onDeleteFolder,
@@ -142,6 +145,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [glassMode, setGlassMode] = useUiGlassMode();
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
+  const [tiktokFeedOpen, setTikTokFeedOpen] = useState(false);
 
   // Private encrypted project folders & creator/unlocked themes state
   const { user: firebaseUser } = useFirebaseAuthState();
@@ -656,6 +660,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </span>
           </button>
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => setTikTokFeedOpen(true)}
+            className="h-10 sm:h-11 px-3 bg-neutral-900 hover:bg-neutral-800 border border-[#93c5fd]/40 hover:border-[#f0489e]/65 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5 shrink-0 whitespace-nowrap transition studio-interactive"
+            title="Feed de la comunidad"
+            aria-label="Abrir Feed de la comunidad"
+          >
+            <Play className="w-3.5 h-3.5 text-[#f0489e] fill-[#f0489e] shrink-0" />
+            <span className="hidden sm:inline">Feed</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -2917,6 +2931,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <LegalInfoFullscreenModal
         open={legalFullscreenOpen}
         onClose={() => setLegalFullscreenOpen(false)}
+      />
+
+      {/* TIKTOK COMMUNITY FEED MODAL */}
+      <TikTokFeedModal
+        isOpen={tiktokFeedOpen}
+        onClose={() => setTikTokFeedOpen(false)}
+        currentProject={null}
+        savedProjects={projects}
+        onImportProject={onSaveProjectCopy}
       />
     </div>
   );

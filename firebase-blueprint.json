@@ -842,6 +842,229 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Published animation or drawing entry in the TikTok-style community feed. Stores lightweight metadata, compressed thumbnail, and counters; full project payload is stored in the chunks subcollection.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Post document ID matching path variable.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Public title of the shared animation or drawing.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional caption or hashtags for the post.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "type": {
+          "type": "string",
+          "enum": ["animation", "drawing"],
+          "description": "Whether the shared artwork is an animation or a static drawing."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether this post is published and visible in the community feed."
+        },
+        "creatorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified user who published the post.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Public display name of the creator.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "creatorPhoto": {
+          "type": "string",
+          "description": "Optional HTTPS avatar URL of the creator.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "width": {
+          "type": "number",
+          "description": "Canvas width in pixels (64 to 4096)."
+        },
+        "height": {
+          "type": "number",
+          "description": "Canvas height in pixels (64 to 4096)."
+        },
+        "fps": {
+          "type": "number",
+          "description": "Animation frames per second (1 to 60)."
+        },
+        "frameCount": {
+          "type": "number",
+          "description": "Total number of frames (1 to 5000)."
+        },
+        "layerCount": {
+          "type": "number",
+          "description": "Total number of layers (1 to 200)."
+        },
+        "paperColor": {
+          "type": "string",
+          "description": "Canvas paper background color string.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Compressed WebP/JPEG preview data URL for fast feed display.",
+          "minLength": 0,
+          "maxLength": 180000
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Number of project payload chunks stored in the chunks subcollection (1 to 25)."
+        },
+        "encoding": {
+          "type": "string",
+          "enum": ["gzip-base64", "plain"],
+          "description": "Encoding used for the chunked project payload."
+        },
+        "likesCount": {
+          "type": "number",
+          "description": "Total heart reactions count kept synchronized atomically with user liked_posts records."
+        },
+        "savesCount": {
+          "type": "number",
+          "description": "Total bookmark saves count kept synchronized atomically with user saved_posts records."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "type",
+        "published",
+        "creatorUid",
+        "creatorName",
+        "creatorPhoto",
+        "width",
+        "height",
+        "fps",
+        "frameCount",
+        "layerCount",
+        "paperColor",
+        "thumbnailUrl",
+        "chunkCount",
+        "encoding",
+        "likesCount",
+        "savesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityPostChunk": {
+      "title": "CommunityPostChunk",
+      "description": "Single payload slice of a published community post project stored under the 1MB Firestore document limit.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "description": "Parent CommunityPost document ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based index of this payload chunk (0 to 24)."
+        },
+        "creatorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the post creator.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "data": {
+          "type": "string",
+          "description": "Slice of encoded project payload.",
+          "minLength": 1,
+          "maxLength": 650000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        }
+      },
+      "required": [
+        "postId",
+        "chunkIndex",
+        "creatorUid",
+        "data",
+        "createdAt"
+      ]
+    },
+    "UserLikedPost": {
+      "title": "UserLikedPost",
+      "description": "Private per-user record indicating the user reacted with a heart to a CommunityPost. Created/deleted atomically with CommunityPost.likesCount.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "description": "Referenced CommunityPost document ID matching path parameter.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "likedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the heart reaction was added."
+        }
+      },
+      "required": [
+        "postId",
+        "likedAt"
+      ]
+    },
+    "UserSavedPost": {
+      "title": "UserSavedPost",
+      "description": "Private per-user record indicating the user bookmarked a CommunityPost. Created/deleted atomically with CommunityPost.savesCount.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "description": "Referenced CommunityPost document ID matching path parameter.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the post was saved."
+        }
+      },
+      "required": [
+        "postId",
+        "savedAt"
+      ]
     }
   },
   "firestore": {
@@ -887,11 +1110,35 @@
       },
       "description": "Cloud-synced text fonts unlocked by a signed-in user via active creator tokens."
     },
+    "/users/{userId}/liked_posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/UserLikedPost"
+      },
+      "description": "Private per-user heart reaction records for community feed posts."
+    },
+    "/users/{userId}/saved_posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/UserSavedPost"
+      },
+      "description": "Private per-user bookmarked community feed posts."
+    },
     "/community_invites/{inviteId}": {
       "schema": {
         "$ref": "#/entities/CommunityInvite"
       },
       "description": "Creator-managed community invitation cards displayed across the entire server."
+    },
+    "/community_posts/{postId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityPost"
+      },
+      "description": "Published animations and drawings shared by registered users in the TikTok-style community feed."
+    },
+    "/community_posts/{postId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityPostChunk"
+      },
+      "description": "Encoded project payload chunks loaded on demand for playback or importing a community feed post."
     }
   }
 }
