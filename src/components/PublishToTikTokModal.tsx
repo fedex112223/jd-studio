@@ -15,6 +15,7 @@ import {
   signInWithGoogle,
   useFirebaseAuthState,
 } from '../utils/firebaseClient';
+import { PublicProfile } from '../utils/userProfileApi';
 import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
 
 interface PublishToTikTokModalProps {
@@ -22,6 +23,7 @@ interface PublishToTikTokModalProps {
   onClose: () => void;
   currentProject: Project | null;
   savedProjects: Project[];
+  userProfile?: PublicProfile | null;
   onSuccess: (post: CommunityPost) => void;
 }
 
@@ -30,6 +32,7 @@ export const PublishToTikTokModal: React.FC<PublishToTikTokModalProps> = ({
   onClose,
   currentProject,
   savedProjects,
+  userProfile,
   onSuccess,
 }) => {
   const { user: firebaseUser } = useFirebaseAuthState();
@@ -157,11 +160,16 @@ export const PublishToTikTokModal: React.FC<PublishToTikTokModalProps> = ({
       setPublishing(true);
       setErrorMsg('');
       setRulesUrl(undefined);
+      const safePhotoUrl =
+        userProfile?.avatarUrl && userProfile.avatarUrl.startsWith('https://')
+          ? userProfile.avatarUrl
+          : firebaseUser.photoURL;
       const created = await publishCommunityPost(
         {
           uid: firebaseUser.uid,
-          displayName: firebaseUser.displayName,
-          photoURL: firebaseUser.photoURL,
+          displayName: userProfile?.displayName || firebaseUser.displayName,
+          username: userProfile?.username || '',
+          photoURL: safePhotoUrl,
           emailVerified: firebaseUser.emailVerified,
         },
         targetProject,

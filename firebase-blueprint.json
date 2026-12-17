@@ -888,6 +888,13 @@
           "minLength": 1,
           "maxLength": 50
         },
+        "creatorUsername": {
+          "type": "string",
+          "description": "Optional lowercase @username handle of the creator (without @).",
+          "minLength": 0,
+          "maxLength": 24,
+          "pattern": "^(|[a-z0-9][a-z0-9._]{1,22}[a-z0-9])$"
+        },
         "creatorPhoto": {
           "type": "string",
           "description": "Optional HTTPS avatar URL of the creator.",
@@ -942,6 +949,10 @@
         "savesCount": {
           "type": "number",
           "description": "Total bookmark saves count kept synchronized atomically with user saved_posts records."
+        },
+        "viewsCount": {
+          "type": "number",
+          "description": "Total unique verified-user views count kept synchronized atomically with community_posts/{postId}/views records."
         },
         "createdAt": {
           "type": "string",
@@ -1065,6 +1076,209 @@
         "postId",
         "savedAt"
       ]
+    },
+    "CommunityPostView": {
+      "title": "CommunityPostView",
+      "description": "Per-viewer unique view marker for a CommunityPost. Created atomically with CommunityPost.viewsCount + 1.",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "description": "Parent CommunityPost document ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "viewerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified viewer matching path parameter.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "viewedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the view was recorded."
+        }
+      },
+      "required": [
+        "postId",
+        "viewerUid",
+        "viewedAt"
+      ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public, PII-free creator profile for JD Feed with display name, unique @username handle, short bio, circular avatar image, and atomic follower/following counters.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching path variable.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown on the profile wall and feed.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique lowercase handle (without leading @).",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$"
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional short profile bio.",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Empty string, HTTPS avatar URL (<=500 chars), or compressed WebP/JPEG/PNG data URL (<=90000 chars).",
+          "minLength": 0,
+          "maxLength": 90000
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Always true; indicates this profile document is publicly viewable and contains zero PII."
+        },
+        "followersCount": {
+          "type": "number",
+          "description": "Total followers count synchronized atomically with the followers subcollection."
+        },
+        "followingCount": {
+          "type": "number",
+          "description": "Total following count synchronized atomically with the following subcollection."
+        },
+        "lastFollowTargetUid": {
+          "type": "string",
+          "description": "Optional target UID referenced by the most recent atomic follow/unfollow write for rule-side counter synchronization.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "bio",
+        "avatarUrl",
+        "isPublic",
+        "followersCount",
+        "followingCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Exact-match uniqueness registry mapping a lowercase handle to a single Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "username": {
+          "type": "string",
+          "description": "Reserved lowercase handle matching document ID.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID that owns this handle.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Reservation server timestamp."
+        }
+      },
+      "required": [
+        "username",
+        "uid",
+        "createdAt"
+      ]
+    },
+    "ProfileFollower": {
+      "title": "ProfileFollower",
+      "description": "Record indicating followerUid follows targetUid, stored under public_profiles/{targetUid}/followers/{followerUid}.",
+      "type": "object",
+      "properties": {
+        "followerUid": {
+          "type": "string",
+          "description": "UID of the follower matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "UID of the followed creator matching parent profile ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Follow server timestamp."
+        }
+      },
+      "required": [
+        "followerUid",
+        "targetUid",
+        "createdAt"
+      ]
+    },
+    "ProfileFollowing": {
+      "title": "ProfileFollowing",
+      "description": "Record indicating followerUid follows targetUid, stored under public_profiles/{followerUid}/following/{targetUid}.",
+      "type": "object",
+      "properties": {
+        "followerUid": {
+          "type": "string",
+          "description": "UID of the follower matching parent profile ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "targetUid": {
+          "type": "string",
+          "description": "UID of the followed creator matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Follow server timestamp."
+        }
+      },
+      "required": [
+        "followerUid",
+        "targetUid",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1139,6 +1353,36 @@
         "$ref": "#/entities/CommunityPostChunk"
       },
       "description": "Encoded project payload chunks loaded on demand for playback or importing a community feed post."
+    },
+    "/community_posts/{postId}/views/{viewerUid}": {
+      "schema": {
+        "$ref": "#/entities/CommunityPostView"
+      },
+      "description": "Unique verified-user view markers paired atomically with CommunityPost.viewsCount."
+    },
+    "/public_profiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PublicProfile"
+      },
+      "description": "Public, PII-free user profiles for JD Feed (name, @username, bio, circular avatar, follower/following counts)."
+    },
+    "/public_profiles/{userId}/followers/{followerUid}": {
+      "schema": {
+        "$ref": "#/entities/ProfileFollower"
+      },
+      "description": "Followers list for a public profile, synchronized atomically with followersCount and the follower's following subcollection."
+    },
+    "/public_profiles/{userId}/following/{targetUid}": {
+      "schema": {
+        "$ref": "#/entities/ProfileFollowing"
+      },
+      "description": "Following list for a public profile, synchronized atomically with followingCount and the target's followers subcollection."
+    },
+    "/usernames/{username}": {
+      "schema": {
+        "$ref": "#/entities/UsernameReservation"
+      },
+      "description": "Exact-match unique @username reservations (no list allowed)."
     }
   }
 }

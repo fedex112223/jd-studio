@@ -51,6 +51,7 @@ export interface CommunityPost {
   published: boolean;
   creatorUid: string;
   creatorName: string;
+  creatorUsername: string;
   creatorPhoto: string;
   width: number;
   height: number;
@@ -63,6 +64,7 @@ export interface CommunityPost {
   encoding: CommunityPayloadEncoding;
   likesCount: number;
   savesCount: number;
+  viewsCount: number;
   createdAtMs: number;
   updatedAtMs: number;
   legacyProjectDataJson?: string;
@@ -87,11 +89,55 @@ export interface UserReactionsSnapshot {
 
 const POSTS_COLLECTION = 'community_posts';
 const CHUNKS_SUBCOLLECTION = 'chunks';
+const VIEWS_SUBCOLLECTION = 'views';
 const PROJECT_CACHE_MAX = 24;
+const VIEWED_STORAGE_PREFIX = 'jd_feed_viewed_v1_';
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$/;
 
 const projectCache = new Map<string, Project>();
 const projectInFlight = new Map<string, Promise<Project>>();
 const reactionLocks = new Map<string, Promise<ReactionToggleResult>>();
+const viewInFlight = new Set<string>();
+const viewedSessionCache = new Map<string, Set<string>>();
+
+function getViewedSet(uid: string): Set<string> {
+  let set = viewedSessionCache.get(uid);
+  if (set) return set;
+  set = new Set<string>();
+  try {
+    const raw = window.localStorage.getItem(`${VIEWED_STORAGE_PREFIX}${uid}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        for (const item of parsed.slice(-400)) {
+          if (typeof item === 'string') set.add(item);
+        }
+      }
+    }
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+  viewedSessionCache.set(uid, set);
+  return set;
+}
+
+function markViewedLocally(uid: string, postId: string): void {
+  const set = getViewedSet(uid);
+  set.add(postId);
+  try {
+    const list = Array.from(set).slice(-400);
+    window.localStorage.setItem(`${VIEWED_STORAGE_PREFIX}${uid}`, JSON.stringify(list));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function sanitizeCreatorUsername(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.trim().replace(/^@+/, '').toLowerCase();
+  if (!cleaned || cleaned.includes('..') || !USERNAME_PATTERN.test(cleaned)) return '';
+  return cleaned;
+}
 
 function cacheProject(postId: string, project: Project): void {
   if (projectCache.has(postId)) {
@@ -183,6 +229,7 @@ function docToCommunityPost(id: string, d: Record<string, unknown>): CommunityPo
       typeof d.creatorName === 'string' && d.creatorName.trim()
         ? d.creatorName.trim().slice(0, FEED_CREATOR_NAME_MAX_LENGTH)
         : 'Creador JD',
+    creatorUsername: sanitizeCreatorUsername(d.creatorUsername),
     creatorPhoto: sanitizeCreatorPhoto(d.creatorPhoto),
     width: typeof d.width === 'number' && d.width >= 64 ? Math.round(d.width) : 1080,
     height: typeof d.height === 'number' && d.height >= 64 ? Math.round(d.height) : 1920,
@@ -198,6 +245,7 @@ function docToCommunityPost(id: string, d: Record<string, unknown>): CommunityPo
     encoding,
     likesCount: typeof d.likesCount === 'number' && d.likesCount >= 0 ? Math.round(d.likesCount) : 0,
     savesCount: typeof d.savesCount === 'number' && d.savesCount >= 0 ? Math.round(d.savesCount) : 0,
+    viewsCount: typeof d.viewsCount === 'number' && d.viewsCount >= 0 ? Math.round(d.viewsCount) : 0,
     createdAtMs: toMillis(d.createdAt),
     updatedAtMs: toMillis(d.updatedAt),
     ...(legacyJson ? { legacyProjectDataJson: legacyJson } : {}),
@@ -420,7 +468,13 @@ export async function renderCompressedFeedThumbnail(project: Project): Promise<s
 }
 
 export async function publishCommunityPost(
-  user: { uid: string; displayName?: string | null; photoURL?: string | null; emailVerified?: boolean },
+  user: {
+    uid: string;
+    displayName?: string | null;
+    username?: string | null;
+    photoURL?: string | null;
+    emailVerified?: boolean;
+  },
   project: Project,
   rawTitle: string,
   rawDescription: string,
@@ -474,6 +528,7 @@ export async function publishCommunityPost(
   const type: CommunityPostType = cleanProject.mode === 'drawing' ? 'drawing' : 'animation';
   const creatorName =
     (user.displayName || 'Creador JD').trim().slice(0, FEED_CREATOR_NAME_MAX_LENGTH) || 'Creador JD';
+  const creatorUsername = sanitizeCreatorUsername(user.username);
   const creatorPhoto = sanitizeCreatorPhoto(user.photoURL);
 
   const postRef = doc(db, POSTS_COLLECTION, postId);
@@ -490,6 +545,7 @@ export async function publishCommunityPost(
       published: false,
       creatorUid: user.uid,
       creatorName,
+      creatorUsername,
       creatorPhoto,
       width,
       height,
@@ -502,6 +558,7 @@ export async function publishCommunityPost(
       encoding,
       likesCount: 0,
       savesCount: 0,
+      viewsCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -549,6 +606,7 @@ export async function publishCommunityPost(
       published: true,
       creatorUid: user.uid,
       creatorName,
+      creatorUsername,
       creatorPhoto,
       width,
       height,
@@ -561,6 +619,7 @@ export async function publishCommunityPost(
       encoding,
       likesCount: 0,
       savesCount: 0,
+      viewsCount: 0,
       createdAtMs: now,
       updatedAtMs: now,
     };
@@ -830,6 +889,51 @@ export function toggleSaveCommunityPost(
   desiredState?: boolean
 ): Promise<ReactionToggleResult> {
   return runAtomicReaction('save', postId, uid, desiredState);
+}
+
+export async function recordCommunityPostView(
+  postId: string,
+  uid: string | null
+): Promise<number | null> {
+  if (!uid || !FEED_POST_ID_PATTERN.test(postId)) return null;
+  if (getViewedSet(uid).has(postId)) return null;
+  const key = `${uid}:${postId}`;
+  if (viewInFlight.has(key)) return null;
+  viewInFlight.add(key);
+
+  try {
+    const postRef = doc(db, POSTS_COLLECTION, postId);
+    const viewRef = doc(db, POSTS_COLLECTION, postId, VIEWS_SUBCOLLECTION, uid);
+    const nextCount = await runTransaction(db, async (tx) => {
+      const [postSnap, viewSnap] = await Promise.all([tx.get(postRef), tx.get(viewRef)]);
+      if (!postSnap.exists()) return null;
+      const data = postSnap.data() as Record<string, unknown>;
+      if (data.published !== true) return null;
+      const current =
+        typeof data.viewsCount === 'number' && Number.isFinite(data.viewsCount) && data.viewsCount >= 0
+          ? Math.round(data.viewsCount)
+          : 0;
+      if (viewSnap.exists()) return current;
+      const next = current + 1;
+      tx.set(viewRef, {
+        postId,
+        viewerUid: uid,
+        viewedAt: serverTimestamp(),
+      });
+      tx.update(postRef, {
+        viewsCount: next,
+        updatedAt: serverTimestamp(),
+      });
+      return next;
+    });
+    markViewedLocally(uid, postId);
+    return nextCount;
+  } catch {
+    // Non-blocking: view counter silently skips if offline or rules not yet updated
+    return null;
+  } finally {
+    viewInFlight.delete(key);
+  }
 }
 
 export async function deleteCommunityPost(post: CommunityPost): Promise<void> {

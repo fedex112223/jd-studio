@@ -33,6 +33,28 @@ service cloud.firestore {
       return id is string && id.size() >= 4 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidUsername(name) {
+      return name is string
+        && name.size() >= 3
+        && name.size() <= 24
+        && name.matches('^[a-z0-9][a-z0-9._]{1,22}[a-z0-9]$')
+        && !name.matches('.*\\.\\..*');
+    }
+
+    function isValidAvatarUrl(url) {
+      return url is string && (
+        url.size() == 0
+        || (url.size() > 8 && url.size() <= 500 && url[0:8] == 'https://')
+        || (url.size() > 23 && url.size() <= 90000 && url[0:23] == 'data:image/webp;base64,')
+        || (url.size() > 23 && url.size() <= 90000 && url[0:23] == 'data:image/jpeg;base64,')
+        || (url.size() > 22 && url.size() <= 90000 && url[0:22] == 'data:image/png;base64,')
+      );
+    }
+
     function isValidChunkId(id) {
       return id is string && id.size() >= 1 && id.size() <= 8 && id.matches('^[0-9]+$');
     }
@@ -529,6 +551,7 @@ service cloud.firestore {
           'published',
           'creatorUid',
           'creatorName',
+          'creatorUsername',
           'creatorPhoto',
           'width',
           'height',
@@ -541,6 +564,7 @@ service cloud.firestore {
           'encoding',
           'likesCount',
           'savesCount',
+          'viewsCount',
           'createdAt',
           'updatedAt'
         ])
@@ -560,6 +584,7 @@ service cloud.firestore {
         && data.creatorName is string
         && data.creatorName.size() >= 1
         && data.creatorName.size() <= 50
+        && (!('creatorUsername' in data) || (data.creatorUsername is string && data.creatorUsername.size() == 0) || isValidUsername(data.creatorUsername))
         && data.creatorPhoto is string
         && data.creatorPhoto.size() <= 500
         && (data.creatorPhoto.size() == 0 || (data.creatorPhoto.size() > 8 && data.creatorPhoto[0:8] == 'https://'))
@@ -597,6 +622,7 @@ service cloud.firestore {
         && data.likesCount >= 0
         && data.savesCount is int
         && data.savesCount >= 0
+        && (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -636,6 +662,89 @@ service cloud.firestore {
         && data.postId == postId
         && isValidId(data.postId)
         && data.savedAt is timestamp;
+    }
+
+    function isValidCommunityPostView(data, postId, viewerUid) {
+      return data.keys().hasAll(['postId', 'viewerUid', 'viewedAt'])
+        && data.keys().hasOnly(['postId', 'viewerUid', 'viewedAt'])
+        && data.postId is string
+        && data.postId == postId
+        && isValidId(data.postId)
+        && data.viewerUid is string
+        && data.viewerUid == viewerUid
+        && isValidUid(data.viewerUid)
+        && data.viewedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'username',
+          'bio',
+          'avatarUrl',
+          'isPublic',
+          'followersCount',
+          'followingCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'username',
+          'bio',
+          'avatarUrl',
+          'isPublic',
+          'followersCount',
+          'followingCount',
+          'lastFollowTargetUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isValidUid(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && isValidUsername(data.username)
+        && data.bio is string
+        && data.bio.size() <= 160
+        && isValidAvatarUrl(data.avatarUrl)
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.followersCount is int
+        && data.followersCount >= 0
+        && data.followingCount is int
+        && data.followingCount >= 0
+        && (!('lastFollowTargetUid' in data) || (data.lastFollowTargetUid is string && data.lastFollowTargetUid.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameReservation(data, username) {
+      return data.keys().hasAll(['username', 'uid', 'createdAt'])
+        && data.keys().hasOnly(['username', 'uid', 'createdAt'])
+        && data.username is string
+        && data.username == username
+        && isValidUsername(data.username)
+        && data.uid is string
+        && isValidUid(data.uid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProfileFollow(data, followerUid, targetUid) {
+      return data.keys().hasAll(['followerUid', 'targetUid', 'createdAt'])
+        && data.keys().hasOnly(['followerUid', 'targetUid', 'createdAt'])
+        && data.followerUid is string
+        && data.followerUid == followerUid
+        && isValidUid(data.followerUid)
+        && data.targetUid is string
+        && data.targetUid == targetUid
+        && isValidUid(data.targetUid)
+        && data.followerUid != data.targetUid
+        && data.createdAt is timestamp;
     }
 
     match /theme_tokens/{tokenId} {
@@ -1014,6 +1123,7 @@ service cloud.firestore {
         && incoming().published == false
         && incoming().likesCount == 0
         && incoming().savesCount == 0
+        && (!('viewsCount' in incoming()) || incoming().viewsCount == 0)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -1058,6 +1168,14 @@ service cloud.firestore {
             && incoming().savesCount == existing().savesCount - 1
             && exists(/databases/$(database)/documents/users/$(request.auth.uid)/saved_posts/$(postId))
             && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/saved_posts/$(postId))
+          )
+          || (
+            existing().published == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'updatedAt'])
+            && 'viewsCount' in incoming()
+            && incoming().viewsCount == (('viewsCount' in existing() ? existing().viewsCount : 0) + 1)
+            && !exists(/databases/$(database)/documents/community_posts/$(postId)/views/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/community_posts/$(postId)/views/$(request.auth.uid))
           )
         );
 
@@ -1115,9 +1233,217 @@ service cloud.firestore {
           );
       }
 
+      match /views/{viewerUid} {
+        allow get: if isVerifiedUser()
+          && request.auth.uid == viewerUid
+          && isValidId(postId)
+          && isValidUid(viewerUid);
+
+        allow list: if false;
+
+        allow create: if isVerifiedUser()
+          && request.auth.uid == viewerUid
+          && isValidId(postId)
+          && isValidUid(viewerUid)
+          && isValidCommunityPostView(incoming(), postId, viewerUid)
+          && incoming().viewedAt == request.time
+          && exists(/databases/$(database)/documents/community_posts/$(postId))
+          && get(/databases/$(database)/documents/community_posts/$(postId)).data.published == true
+          && getAfter(/databases/$(database)/documents/community_posts/$(postId)).data.viewsCount
+            == (('viewsCount' in get(/databases/$(database)/documents/community_posts/$(postId)).data
+              ? get(/databases/$(database)/documents/community_posts/$(postId)).data.viewsCount
+              : 0) + 1);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(postId)
+          && isValidUid(viewerUid)
+          && (
+            isCreator()
+            || (
+              exists(/databases/$(database)/documents/community_posts/$(postId))
+              && get(/databases/$(database)/documents/community_posts/$(postId)).data.creatorUid == request.auth.uid
+            )
+          );
+      }
+
       match /comments/{commentId} {
         allow read, write: if false;
       }
+    }
+
+    match /public_profiles/{userId} {
+      allow get: if isValidUid(userId)
+        && (resource == null || existing().isPublic == true);
+
+      allow list: if existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidUid(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().followersCount == 0
+        && incoming().followingCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/usernames/$(incoming().username))
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid;
+
+      allow update: if isVerifiedUser()
+        && isValidUid(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'bio', 'avatarUrl', 'updatedAt'])
+            && (
+              incoming().username == existing().username
+              || (
+                existsAfter(/databases/$(database)/documents/usernames/$(incoming().username))
+                && getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid
+                && !existsAfter(/databases/$(database)/documents/usernames/$(existing().username))
+              )
+            )
+          )
+          || (
+            request.auth.uid != userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
+            && incoming().followersCount == existing().followersCount + 1
+            && !exists(/databases/$(database)/documents/public_profiles/$(userId)/followers/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/public_profiles/$(userId)/followers/$(request.auth.uid))
+          )
+          || (
+            request.auth.uid != userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
+            && existing().followersCount > 0
+            && incoming().followersCount == existing().followersCount - 1
+            && exists(/databases/$(database)/documents/public_profiles/$(userId)/followers/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/public_profiles/$(userId)/followers/$(request.auth.uid))
+          )
+          || (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'lastFollowTargetUid', 'updatedAt'])
+            && 'lastFollowTargetUid' in incoming()
+            && isValidUid(incoming().lastFollowTargetUid)
+            && incoming().lastFollowTargetUid != userId
+            && incoming().followingCount == existing().followingCount + 1
+            && !exists(/databases/$(database)/documents/public_profiles/$(userId)/following/$(incoming().lastFollowTargetUid))
+            && existsAfter(/databases/$(database)/documents/public_profiles/$(userId)/following/$(incoming().lastFollowTargetUid))
+          )
+          || (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['followingCount', 'lastFollowTargetUid', 'updatedAt'])
+            && 'lastFollowTargetUid' in incoming()
+            && isValidUid(incoming().lastFollowTargetUid)
+            && incoming().lastFollowTargetUid != userId
+            && existing().followingCount > 0
+            && incoming().followingCount == existing().followingCount - 1
+            && exists(/databases/$(database)/documents/public_profiles/$(userId)/following/$(incoming().lastFollowTargetUid))
+            && !existsAfter(/databases/$(database)/documents/public_profiles/$(userId)/following/$(incoming().lastFollowTargetUid))
+          )
+        );
+
+      allow delete: if isCreator() && isValidUid(userId);
+
+      match /followers/{followerUid} {
+        allow get: if isValidUid(userId)
+          && isValidUid(followerUid)
+          && (resource == null || existing().targetUid == userId);
+
+        allow list: if existing().targetUid == userId;
+
+        allow create: if isVerifiedUser()
+          && request.auth.uid == followerUid
+          && userId != followerUid
+          && isValidUid(userId)
+          && isValidUid(followerUid)
+          && isValidProfileFollow(incoming(), followerUid, userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/public_profiles/$(userId))
+          && existsAfter(/databases/$(database)/documents/public_profiles/$(followerUid)/following/$(userId))
+          && getAfter(/databases/$(database)/documents/public_profiles/$(userId)).data.followersCount
+            == get(/databases/$(database)/documents/public_profiles/$(userId)).data.followersCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && request.auth.uid == followerUid
+          && isValidUid(userId)
+          && isValidUid(followerUid)
+          && !existsAfter(/databases/$(database)/documents/public_profiles/$(followerUid)/following/$(userId))
+          && (
+            !exists(/databases/$(database)/documents/public_profiles/$(userId))
+            || getAfter(/databases/$(database)/documents/public_profiles/$(userId)).data.followersCount
+              == get(/databases/$(database)/documents/public_profiles/$(userId)).data.followersCount - 1
+          );
+      }
+
+      match /following/{targetUid} {
+        allow get: if isValidUid(userId)
+          && isValidUid(targetUid)
+          && (resource == null || existing().followerUid == userId);
+
+        allow list: if existing().followerUid == userId;
+
+        allow create: if isVerifiedUser()
+          && request.auth.uid == userId
+          && userId != targetUid
+          && isValidUid(userId)
+          && isValidUid(targetUid)
+          && isValidProfileFollow(incoming(), userId, targetUid)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/public_profiles/$(userId))
+          && exists(/databases/$(database)/documents/public_profiles/$(targetUid))
+          && existsAfter(/databases/$(database)/documents/public_profiles/$(targetUid)/followers/$(userId))
+          && getAfter(/databases/$(database)/documents/public_profiles/$(userId)).data.followingCount
+            == get(/databases/$(database)/documents/public_profiles/$(userId)).data.followingCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && request.auth.uid == userId
+          && isValidUid(userId)
+          && isValidUid(targetUid)
+          && !existsAfter(/databases/$(database)/documents/public_profiles/$(targetUid)/followers/$(userId))
+          && (
+            !exists(/databases/$(database)/documents/public_profiles/$(userId))
+            || getAfter(/databases/$(database)/documents/public_profiles/$(userId)).data.followingCount
+              == get(/databases/$(database)/documents/public_profiles/$(userId)).data.followingCount - 1
+          );
+      }
+    }
+
+    match /usernames/{username} {
+      allow get: if isValidUsername(username);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidUsername(username)
+        && isValidUsernameReservation(incoming(), username)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/public_profiles/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/public_profiles/$(request.auth.uid)).data.username == username;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidUsername(username)
+        && (
+          isCreator()
+          || (
+            existing().uid == request.auth.uid
+            && (
+              !exists(/databases/$(database)/documents/public_profiles/$(request.auth.uid))
+              || getAfter(/databases/$(database)/documents/public_profiles/$(request.auth.uid)).data.username != username
+            )
+          )
+        );
     }
   }
 }

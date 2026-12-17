@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   CopyPlus,
+  Eye,
   Film,
   Heart,
   Home,
@@ -19,6 +20,7 @@ import {
   Rows3,
   Trash2,
   User,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -35,6 +37,7 @@ import {
   formatCommunityFeedError,
   formatRelativeTimeEs,
   loadCommunityPostProject,
+  recordCommunityPostView,
   toggleLikeCommunityPost,
   toggleSaveCommunityPost,
 } from '../utils/communityFeedApi';
@@ -44,12 +47,26 @@ import {
   signOutFirebase,
   useFirebaseAuthState,
 } from '../utils/firebaseClient';
+import {
+  PublicProfile,
+  ensureUserPublicProfile,
+  fetchFollowingIds,
+  fetchProfileByUsername,
+  fetchPublicProfile,
+  fetchPublicProfilesBatch,
+  resolveAuthorPresentation,
+  toggleFollowUser,
+} from '../utils/userProfileApi';
 import { isCreatorUser } from '../utils/themeTokens';
+import { CreatorAvatar } from './CreatorAvatar';
+import { EditProfileModal } from './EditProfileModal';
 import { FeedArtworkStage } from './FeedArtworkStage';
+import { ProfileFollowsModal } from './ProfileFollowsModal';
 import { PublishToTikTokModal } from './PublishToTikTokModal';
 import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
+import { ProfileFallbackAuthor, UserProfileView } from './UserProfileView';
 
-type FeedTab = 'for-you' | 'animations' | 'drawings' | 'saved' | 'mine';
+type FeedTab = 'for-you' | 'following' | 'animations' | 'drawings' | 'saved' | 'profile';
 
 interface TikTokFeedModalProps {
   isOpen: boolean;
@@ -58,37 +75,6 @@ interface TikTokFeedModalProps {
   savedProjects: Project[];
   onImportProject?: (project: Project) => void;
 }
-
-const CreatorAvatar: React.FC<{
-  name: string;
-  photo: string;
-  sizeClass?: string;
-}> = ({ name, photo, sizeClass = 'w-11 h-11' }) => {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    setFailed(false);
-  }, [photo]);
-
-  const initial = (name.trim()[0] || 'J').toUpperCase();
-
-  return (
-    <div
-      className={`${sizeClass} rounded-2xl overflow-hidden border border-[#93c5fd]/70 bg-[#1e1e26] shrink-0 flex items-center justify-center`}
-    >
-      {photo && !failed ? (
-        <img
-          src={photo}
-          alt={name}
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        <span className="text-sm font-bold tiktok-keep-white">{initial}</span>
-      )}
-    </div>
-  );
-};
 
 function getDesktopStageClass(post: CommunityPost): string {
   const ratio = post.width / Math.max(1, post.height);
@@ -115,8 +101,27 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [myPosts, setMyPosts] = useState<CommunityPost[]>([]);
   const [savedPosts, setSavedPosts] = useState<CommunityPost[]>([]);
+  const [likedPosts, setLikedPosts] = useState<CommunityPost[]>([]);
   const [likedIds, setLikedIds] = useState<Set<string>>(() => new Set());
   const [savedIds, setSavedIds] = useState<string[]>([]);
+
+  const [profilesByUid, setProfilesByUid] = useState<Record<string, PublicProfile>>({});
+  const [myProfile, setMyProfile] = useState<PublicProfile | null>(null);
+  const [followingIds, setFollowingIds] = useState<Set<string>>(() => new Set());
+  const [followBusyUid, setFollowBusyUid] = useState<string | null>(null);
+  const [viewedProfileUid, setViewedProfileUid] = useState<string | null>(null);
+  const [viewedProfilePosts, setViewedProfilePosts] = useState<CommunityPost[]>([]);
+  const [loadingViewedProfile, setLoadingViewedProfile] = useState<boolean>(false);
+  const [profileFallbackAuthor, setProfileFallbackAuthor] = useState<ProfileFallbackAuthor | null>(null);
+  const [customFeedList, setCustomFeedList] = useState<{ posts: CommunityPost[]; label: string } | null>(null);
+  const [editProfileOpen, setEditProfileOpen] = useState<boolean>(false);
+  const [followsModal, setFollowsModal] = useState<{
+    uid: string;
+    label: string;
+    tab: 'followers' | 'following';
+    followersCount: number;
+    followingCount: number;
+  } | null>(null);
 
   const [activeTab, setActiveTab] = useState<FeedTab>('for-you');
   const [viewMode, setViewMode] = useState<'feed' | 'grid'>('feed');
@@ -143,6 +148,15 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
   const slideRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
   const pendingScrollIndexRef = useRef<number | null>(null);
+  const previousTabRef = useRef<FeedTab>('for-you');
+  const profileRequestIdRef = useRef<number>(0);
+  const didCheckDeepLinkRef = useRef<boolean>(false);
+
+  const mergeProfiles = useCallback((incoming: Record<string, PublicProfile>) => {
+    const keys = Object.keys(incoming);
+    if (keys.length === 0) return;
+    setProfilesByUid((prev) => ({ ...prev, ...incoming }));
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -183,25 +197,64 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
       const published = await fetchPublishedCommunityPosts();
       setPosts(published);
 
-      if (uid) {
-        const [reactions, own] = await Promise.all([
+      const uidSet = new Set<string>();
+      for (const p of published) {
+        if (p.creatorUid) uidSet.add(p.creatorUid);
+      }
+
+      if (uid && firebaseUser) {
+        uidSet.add(uid);
+        const [reactions, own, ensuredProfile, fetchedFollowing] = await Promise.all([
           fetchUserReactions(uid),
           fetchUserCommunityPosts(uid),
+          ensureUserPublicProfile({
+            uid,
+            displayName: firebaseUser.displayName,
+            photoURL: firebaseUser.photoURL,
+            emailVerified: firebaseUser.emailVerified,
+          }).catch(() => null),
+          fetchFollowingIds(uid).catch(() => new Set<string>()),
         ]);
+
         setLikedIds(reactions.likedIds);
         setSavedIds(reactions.savedIds);
         setMyPosts(own);
+        setFollowingIds(fetchedFollowing);
+        if (ensuredProfile) {
+          setMyProfile(ensuredProfile);
+          mergeProfiles({ [ensuredProfile.uid]: ensuredProfile });
+        }
 
         const knownMap = new Map<string, CommunityPost>();
         for (const p of published) knownMap.set(p.id, p);
         for (const p of own) knownMap.set(p.id, p);
-        const resolvedSaved = await fetchCommunityPostsByIds(reactions.savedIds, knownMap);
+
+        const [resolvedSaved, resolvedLiked] = await Promise.all([
+          fetchCommunityPostsByIds(reactions.savedIds, knownMap),
+          fetchCommunityPostsByIds(Array.from(reactions.likedIds), knownMap),
+        ]);
         setSavedPosts(resolvedSaved);
+        setLikedPosts(resolvedLiked);
+
+        for (const p of resolvedSaved) {
+          if (p.creatorUid) uidSet.add(p.creatorUid);
+        }
+        for (const p of resolvedLiked) {
+          if (p.creatorUid) uidSet.add(p.creatorUid);
+        }
       } else {
         setLikedIds(new Set());
         setSavedIds([]);
         setMyPosts([]);
         setSavedPosts([]);
+        setLikedPosts([]);
+        setMyProfile(null);
+        setFollowingIds(new Set());
+      }
+
+      if (uidSet.size > 0) {
+        const fetchedProfiles = await fetchPublicProfilesBatch(Array.from(uidSet));
+        mergeProfiles(fetchedProfiles);
       }
     } catch (err) {
       const formatted = formatCommunityFeedError(err);
@@ -212,41 +265,81 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
     } finally {
       setLoadingFeed(false);
     }
-  }, [uid]);
+  }, [uid, firebaseUser, mergeProfiles]);
 
   useEffect(() => {
     if (!isOpen || !authReady) return;
     void loadFeedData();
   }, [isOpen, authReady, loadFeedData]);
 
-  // Keep savedPosts synced with updated counters / newly published posts
+  // Keep synced post lookup across all sources
   const allPostsById = useMemo(() => {
     const map = new Map<string, CommunityPost>();
+    for (const p of likedPosts) map.set(p.id, p);
     for (const p of savedPosts) map.set(p.id, p);
+    for (const p of viewedProfilePosts) map.set(p.id, p);
     for (const p of myPosts) map.set(p.id, p);
     for (const p of posts) map.set(p.id, p);
     return map;
-  }, [posts, myPosts, savedPosts]);
+  }, [posts, myPosts, savedPosts, likedPosts, viewedProfilePosts]);
+
+  const resolvedSavedPosts = useMemo(() => {
+    if (!uid) return [];
+    const list: CommunityPost[] = [];
+    for (const id of savedIds) {
+      const found = allPostsById.get(id);
+      if (found) list.push(found);
+    }
+    return list;
+  }, [uid, savedIds, allPostsById]);
+
+  const resolvedLikedPosts = useMemo(() => {
+    if (!uid) return [];
+    const list: CommunityPost[] = [];
+    likedIds.forEach((id) => {
+      const found = allPostsById.get(id);
+      if (found) list.push(found);
+    });
+    list.sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return list;
+  }, [uid, likedIds, allPostsById]);
+
+  const resolvedProfileUid = viewedProfileUid || uid || null;
+  const isViewingOwnProfile = Boolean(uid && resolvedProfileUid === uid);
 
   const visiblePosts = useMemo(() => {
+    if (customFeedList && viewMode === 'feed') {
+      return customFeedList.posts.map((p) => allPostsById.get(p.id) ?? p);
+    }
+    if (activeTab === 'following') return uid ? posts.filter((p) => followingIds.has(p.creatorUid)) : [];
     if (activeTab === 'animations') return posts.filter((p) => p.type === 'animation');
     if (activeTab === 'drawings') return posts.filter((p) => p.type === 'drawing');
-    if (activeTab === 'mine') return uid ? myPosts : [];
-    if (activeTab === 'saved') {
-      if (!uid) return [];
-      const list: CommunityPost[] = [];
-      for (const id of savedIds) {
-        const found = allPostsById.get(id);
-        if (found) list.push(found);
-      }
-      return list;
+    if (activeTab === 'saved') return resolvedSavedPosts;
+    if (activeTab === 'profile') {
+      return isViewingOwnProfile ? myPosts : viewedProfilePosts;
     }
     return posts;
-  }, [activeTab, posts, myPosts, savedIds, allPostsById, uid]);
+  }, [
+    customFeedList,
+    viewMode,
+    allPostsById,
+    activeTab,
+    uid,
+    posts,
+    followingIds,
+    resolvedSavedPosts,
+    isViewingOwnProfile,
+    myPosts,
+    viewedProfilePosts,
+  ]);
 
   const savedIdSet = useMemo(() => new Set(savedIds), [savedIds]);
   const safeActiveIndex = Math.max(0, Math.min(activeIndex, Math.max(0, visiblePosts.length - 1)));
   const currentPost = visiblePosts[safeActiveIndex] ?? null;
+
+  const isPrivateTabLocked =
+    ((activeTab === 'saved' || activeTab === 'following') && !isVerified) ||
+    (activeTab === 'profile' && !resolvedProfileUid && !isVerified);
 
   // Reset pause when switching posts
   useEffect(() => {
@@ -282,7 +375,7 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
 
     slideRefs.current.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
-  }, [isOpen, viewMode, visiblePosts.length, activeTab]);
+  }, [isOpen, viewMode, visiblePosts.length, activeTab, customFeedList]);
 
   const scrollToIndex = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
     const el = slideRefs.current.get(index);
@@ -311,17 +404,33 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       if (e.key === 'Escape') {
-        if (confirmDeletePost) {
+        if (followsModal) {
+          setFollowsModal(null);
+        } else if (editProfileOpen) {
+          setEditProfileOpen(false);
+        } else if (confirmDeletePost) {
           setConfirmDeletePost(null);
         } else if (authPromptOpen) {
           setAuthPromptOpen(false);
+        } else if (customFeedList && viewMode === 'feed') {
+          setCustomFeedList(null);
+          setViewMode('grid');
         } else if (!publishOpen) {
           onClose();
         }
         return;
       }
 
-      if (publishOpen || confirmDeletePost || authPromptOpen || viewMode !== 'feed') return;
+      if (
+        publishOpen ||
+        confirmDeletePost ||
+        authPromptOpen ||
+        editProfileOpen ||
+        followsModal ||
+        viewMode !== 'feed'
+      ) {
+        return;
+      }
 
       if (e.key === 'ArrowDown' || e.key === 'j') {
         e.preventDefault();
@@ -345,6 +454,9 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
     publishOpen,
     confirmDeletePost,
     authPromptOpen,
+    editProfileOpen,
+    followsModal,
+    customFeedList,
     viewMode,
     safeActiveIndex,
     visiblePosts.length,
@@ -352,31 +464,150 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
     onClose,
   ]);
 
+  const updatePostCountLocally = useCallback(
+    (postId: string, field: 'likesCount' | 'savesCount' | 'viewsCount', next: number) => {
+      const safe = Math.max(0, next);
+      const patch = (list: CommunityPost[]) =>
+        list.map((p) => (p.id === postId ? { ...p, [field]: safe } : p));
+      setPosts(patch);
+      setMyPosts(patch);
+      setSavedPosts(patch);
+      setLikedPosts(patch);
+      setViewedProfilePosts(patch);
+      setCustomFeedList((prev) => (prev ? { ...prev, posts: patch(prev.posts) } : null));
+    },
+    []
+  );
+
+  // Record a unique view once a post remains active for >= 1.2s
+  useEffect(() => {
+    if (!isOpen || viewMode !== 'feed' || isPrivateTabLocked || !currentPost || !uid || !currentPost.published) {
+      return;
+    }
+    const postId = currentPost.id;
+    const baseViews = currentPost.viewsCount;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      recordCommunityPostView(postId, uid).then((next) => {
+        if (!cancelled && typeof next === 'number' && next > baseViews) {
+          updatePostCountLocally(postId, 'viewsCount', next);
+        }
+      });
+    }, 1200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, viewMode, isPrivateTabLocked, currentPost, uid, updatePostCountLocally]);
+
+  const openProfile = useCallback(
+    (targetUid: string | null, fallback?: ProfileFallbackAuthor | null) => {
+      setCustomFeedList(null);
+      if (activeTab !== 'profile') {
+        previousTabRef.current = activeTab;
+      }
+      const nextUid = targetUid || uid || null;
+      setViewedProfileUid(nextUid);
+      setProfileFallbackAuthor(fallback ?? null);
+      setActiveTab('profile');
+      setViewMode('grid');
+
+      if (!nextUid) return;
+
+      const reqId = ++profileRequestIdRef.current;
+      if (nextUid === uid) {
+        setLoadingViewedProfile(true);
+        Promise.all([fetchPublicProfile(nextUid, true), fetchUserCommunityPosts(nextUid).catch(() => null)])
+          .then(([prof, own]) => {
+            if (reqId !== profileRequestIdRef.current) return;
+            if (prof) {
+              setMyProfile(prof);
+              mergeProfiles({ [prof.uid]: prof });
+            }
+            if (own) setMyPosts(own);
+          })
+          .finally(() => {
+            if (reqId === profileRequestIdRef.current) setLoadingViewedProfile(false);
+          });
+        return;
+      }
+
+      setViewedProfilePosts(posts.filter((p) => p.creatorUid === nextUid));
+      setLoadingViewedProfile(true);
+      Promise.all([fetchPublicProfile(nextUid, true), fetchUserCommunityPosts(nextUid).catch(() => [])])
+        .then(([prof, userPosts]) => {
+          if (reqId !== profileRequestIdRef.current) return;
+          if (prof) {
+            mergeProfiles({ [prof.uid]: prof });
+          }
+          setViewedProfilePosts(userPosts);
+        })
+        .finally(() => {
+          if (reqId === profileRequestIdRef.current) setLoadingViewedProfile(false);
+        });
+    },
+    [activeTab, uid, posts, mergeProfiles]
+  );
+
+  // Support shared profile links (?perfil=@username)
+  useEffect(() => {
+    if (!isOpen || !authReady || didCheckDeepLinkRef.current) return;
+    didCheckDeepLinkRef.current = true;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('perfil');
+      if (!raw) return;
+      fetchProfileByUsername(raw).then((prof) => {
+        if (prof) {
+          mergeProfiles({ [prof.uid]: prof });
+          openProfile(prof.uid);
+        }
+      });
+    } catch {
+      // Ignore malformed URL params
+    }
+  }, [isOpen, authReady, mergeProfiles, openProfile]);
+
   const handleSelectTab = (tab: FeedTab) => {
+    setCustomFeedList(null);
+    if (tab === 'profile') {
+      openProfile(uid);
+      return;
+    }
     setActiveTab(tab);
     setActiveIndex(0);
-    setViewMode(tab === 'saved' || tab === 'mine' ? 'grid' : 'feed');
+    setViewMode(tab === 'saved' ? 'grid' : 'feed');
     if (scrollerRef.current) {
       scrollerRef.current.scrollTo({ top: 0, behavior: 'auto' });
     }
+  };
+
+  const handleBackFromProfile = () => {
+    setCustomFeedList(null);
+    const prev = previousTabRef.current === 'profile' ? 'for-you' : previousTabRef.current;
+    setActiveTab(prev);
+    setViewMode(prev === 'saved' ? 'grid' : 'feed');
   };
 
   const handleHasAudioChange = useCallback((postId: string, hasAudio: boolean) => {
     setAudioByPostId((prev) => (prev[postId] === hasAudio ? prev : { ...prev, [postId]: hasAudio }));
   }, []);
 
-  const updatePostCountLocally = (postId: string, field: 'likesCount' | 'savesCount', next: number) => {
-    const patch = (list: CommunityPost[]) =>
-      list.map((p) => (p.id === postId ? { ...p, [field]: Math.max(0, next) } : p));
-    setPosts(patch);
-    setMyPosts(patch);
-    setSavedPosts(patch);
-  };
-
   const removePostLocally = (postId: string) => {
     setPosts((prev) => prev.filter((p) => p.id !== postId));
     setMyPosts((prev) => prev.filter((p) => p.id !== postId));
     setSavedPosts((prev) => prev.filter((p) => p.id !== postId));
+    setLikedPosts((prev) => prev.filter((p) => p.id !== postId));
+    setViewedProfilePosts((prev) => prev.filter((p) => p.id !== postId));
+    setCustomFeedList((prev) => {
+      if (!prev) return null;
+      const next = prev.posts.filter((p) => p.id !== postId);
+      if (next.length === 0) {
+        setViewMode('grid');
+        return null;
+      }
+      return { ...prev, posts: next };
+    });
     setSavedIds((prev) => prev.filter((id) => id !== postId));
     setLikedIds((prev) => {
       if (!prev.has(postId)) return prev;
@@ -392,6 +623,82 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
     setUnauthorizedDomain(null);
     setAuthPromptOpen(true);
     return false;
+  };
+
+  const handleToggleFollow = async (targetUid: string) => {
+    if (!requireVerifiedUser() || !uid || !firebaseUser) return;
+    if (!targetUid || targetUid === uid || followBusyUid) return;
+
+    setFollowBusyUid(targetUid);
+    try {
+      const result = await toggleFollowUser(
+        {
+          uid,
+          displayName: myProfile?.displayName || firebaseUser.displayName,
+          photoURL: myProfile?.avatarUrl || firebaseUser.photoURL,
+          emailVerified: firebaseUser.emailVerified,
+        },
+        targetUid
+      );
+      if (result.targetProfileMissing) {
+        showToast('Este creador aún no activó su perfil público.');
+        return;
+      }
+
+      setFollowingIds((prev) => {
+        const next = new Set(prev);
+        if (result.following) next.add(targetUid);
+        else next.delete(targetUid);
+        return next;
+      });
+      setProfilesByUid((prev) => {
+        const next = { ...prev };
+        if (next[targetUid]) {
+          next[targetUid] = { ...next[targetUid], followersCount: result.targetFollowersCount };
+        }
+        if (next[uid]) {
+          next[uid] = { ...next[uid], followingCount: result.myFollowingCount };
+        }
+        return next;
+      });
+      setMyProfile((prev) => (prev ? { ...prev, followingCount: result.myFollowingCount } : prev));
+      setFollowsModal((prev) => {
+        if (!prev) return null;
+        if (prev.uid === targetUid) return { ...prev, followersCount: result.targetFollowersCount };
+        if (prev.uid === uid) return { ...prev, followingCount: result.myFollowingCount };
+        return prev;
+      });
+
+      const targetProfile = profilesByUid[targetUid];
+      const handle = targetProfile?.username ? `@${targetProfile.username}` : targetProfile?.displayName || 'este creador';
+      showToast(result.following ? `Siguiendo a ${handle}` : `Dejaste de seguir a ${handle}`);
+    } catch (err) {
+      showToast(formatCommunityFeedError(err).message);
+    } finally {
+      setFollowBusyUid(null);
+    }
+  };
+
+  const handleShareProfile = async (username: string) => {
+    const shareText = username
+      ? `${window.location.origin}${window.location.pathname}?perfil=@${username}`
+      : window.location.origin;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(shareText);
+        showToast('Enlace de perfil copiado');
+      } else {
+        showToast(username ? `Usuario: @${username}` : 'Enlace listo');
+      }
+    } catch {
+      showToast(username ? `Usuario: @${username}` : 'No se pudo copiar el enlace');
+    }
+  };
+
+  const handleProfileSaved = (saved: PublicProfile) => {
+    setMyProfile(saved);
+    mergeProfiles({ [saved.uid]: saved });
+    showToast('Perfil actualizado');
   };
 
   const handleToggleLike = async (post: CommunityPost, forceLike = false) => {
@@ -410,6 +717,13 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
       else next.delete(post.id);
       return next;
     });
+    if (nextLiked) {
+      setLikedPosts((prev) =>
+        prev.some((p) => p.id === post.id)
+          ? prev.map((p) => (p.id === post.id ? { ...p, likesCount: optimisticCount } : p))
+          : [{ ...post, likesCount: optimisticCount }, ...prev]
+      );
+    }
     updatePostCountLocally(post.id, 'likesCount', optimisticCount);
 
     try {
@@ -541,6 +855,7 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
   const handlePublishSuccess = (created: CommunityPost) => {
     setPosts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
     setMyPosts((prev) => [created, ...prev.filter((p) => p.id !== created.id)]);
+    setCustomFeedList(null);
     setActiveTab('for-you');
     setViewMode('feed');
     setActiveIndex(0);
@@ -550,21 +865,51 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isPrivateTabLocked = (activeTab === 'saved' || activeTab === 'mine') && !isVerified;
-  const showGridToggle = (activeTab === 'saved' || activeTab === 'mine') && isVerified && visiblePosts.length > 0;
+  const isProfileWallVisible = activeTab === 'profile' && viewMode === 'grid' && !isPrivateTabLocked;
+  const showRightPanel = !isProfileWallVisible;
+  const showGridToggle = activeTab === 'saved' && isVerified && visiblePosts.length > 0 && !customFeedList;
+
+  const activeProfileData: PublicProfile | null = resolvedProfileUid
+    ? (isViewingOwnProfile ? myProfile ?? profilesByUid[resolvedProfileUid] : profilesByUid[resolvedProfileUid]) ?? null
+    : null;
+
+  const activeProfileFallback: ProfileFallbackAuthor | null = isViewingOwnProfile && firebaseUser
+    ? {
+        uid: firebaseUser.uid,
+        displayName: firebaseUser.displayName || 'Creador JD',
+        username: '',
+        avatarUrl: firebaseUser.photoURL || '',
+      }
+    : profileFallbackAuthor;
 
   const navItems: Array<{ id: FeedTab; label: string; icon: React.ReactNode }> = [
     { id: 'for-you', label: 'Para ti', icon: <Home className="w-5 h-5" /> },
+    { id: 'following', label: 'Siguiendo', icon: <Users className="w-5 h-5" /> },
     { id: 'animations', label: 'Animaciones', icon: <Film className="w-5 h-5" /> },
     { id: 'drawings', label: 'Dibujos', icon: <Palette className="w-5 h-5" /> },
     { id: 'saved', label: 'Guardados', icon: <Bookmark className="w-5 h-5" /> },
-    { id: 'mine', label: 'Mis obras', icon: <User className="w-5 h-5" /> },
+    { id: 'profile', label: 'Perfil', icon: <User className="w-5 h-5" /> },
   ];
 
+  const openPostAuthorProfile = (post: CommunityPost) => {
+    if (!post.creatorUid) return;
+    const author = resolveAuthorPresentation(post, profilesByUid);
+    openProfile(post.creatorUid, {
+      uid: post.creatorUid,
+      displayName: author.displayName,
+      username: author.username,
+      avatarUrl: author.avatarUrl,
+    });
+  };
+
   const renderActionRail = (post: CommunityPost, mode: 'overlay' | 'beside') => {
+    const author = resolveAuthorPresentation(post, profilesByUid);
     const isLiked = likedIds.has(post.id);
     const isSaved = savedIdSet.has(post.id);
     const hasAudio = Boolean(audioByPostId[post.id]);
+    const showQuickFollow = Boolean(
+      post.creatorUid && post.creatorUid !== uid && !followingIds.has(post.creatorUid)
+    );
     const canDelete = Boolean(
       isVerified && firebaseUser && (post.creatorUid === firebaseUser.uid || isCreatorUser(firebaseUser))
     );
@@ -591,7 +936,28 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
         }
         onClick={(e) => e.stopPropagation()}
       >
-        <CreatorAvatar name={post.creatorName} photo={post.creatorPhoto} sizeClass="w-12 h-12" />
+        <div className={`relative ${showQuickFollow ? 'mb-1.5' : ''}`}>
+          <button
+            type="button"
+            onClick={() => openPostAuthorProfile(post)}
+            aria-label={`Ver perfil de ${author.displayName}`}
+            className="block rounded-full active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#93c5fd]"
+          >
+            <CreatorAvatar name={author.displayName} photo={author.avatarUrl} sizeClass="w-12 h-12" />
+          </button>
+          {showQuickFollow && (
+            <button
+              type="button"
+              disabled={followBusyUid === post.creatorUid}
+              onClick={() => void handleToggleFollow(post.creatorUid)}
+              aria-label={`Seguir a ${author.displayName}`}
+              title={`Seguir a ${author.displayName}`}
+              className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-5 h-5 rounded-lg bg-[#c92a7e] hover:bg-[#dc398f] border-2 border-[#93c5fd] flex items-center justify-center tiktok-keep-white active:scale-90 transition disabled:opacity-60"
+            >
+              <Plus className="w-3 h-3 stroke-[3]" />
+            </button>
+          )}
+        </div>
 
         {/* Heart */}
         <button
@@ -780,18 +1146,26 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
         {/* Account footer */}
         <div className="pt-4 border-t border-white/10 space-y-2.5">
           {isVerified && firebaseUser ? (
-            <div className="flex items-center gap-2.5">
-              <CreatorAvatar
-                name={firebaseUser.displayName || 'U'}
-                photo={firebaseUser.photoURL || ''}
-                sizeClass="w-9 h-9"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold tiktok-keep-white truncate">
-                  {firebaseUser.displayName || 'Usuario'}
-                </p>
-                <p className="text-[11px] tiktok-keep-muted truncate">Cuenta verificada</p>
-              </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openProfile(firebaseUser.uid)}
+                className="flex items-center gap-2.5 flex-1 min-w-0 p-1 -m-1 rounded-xl hover:bg-white/6 transition-colors text-left"
+              >
+                <CreatorAvatar
+                  name={myProfile?.displayName || firebaseUser.displayName || 'U'}
+                  photo={myProfile?.avatarUrl || firebaseUser.photoURL || ''}
+                  sizeClass="w-9 h-9"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold tiktok-keep-white truncate">
+                    {myProfile?.displayName || firebaseUser.displayName || 'Usuario'}
+                  </p>
+                  <p className="text-[11px] tiktok-keep-muted truncate">
+                    {myProfile?.username ? `@${myProfile.username}` : 'Cuenta verificada'}
+                  </p>
+                </div>
+              </button>
               <button
                 type="button"
                 onClick={() => void signOutFirebase()}
@@ -816,50 +1190,85 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
         </div>
       </aside>
 
-      {/* MOBILE FLOATING TOP BAR (48px, transparent scrim) */}
-      <header className="lg:hidden fixed top-0 inset-x-0 z-30 h-12 px-2 flex items-center justify-between pointer-events-none">
+      {/* MOBILE FLOATING TOP BAR (48px) */}
+      <header
+        className={`lg:hidden fixed top-0 inset-x-0 z-30 h-12 px-2 flex items-center justify-between ${
+          isProfileWallVisible
+            ? 'bg-[#09090c]/90 backdrop-blur-md border-b border-white/8 pointer-events-auto'
+            : 'pointer-events-none'
+        }`}
+      >
         <button
           type="button"
-          onClick={onClose}
+          onClick={() => {
+            if (customFeedList && viewMode === 'feed') {
+              setCustomFeedList(null);
+              setViewMode('grid');
+            } else if (isProfileWallVisible && !isViewingOwnProfile) {
+              handleBackFromProfile();
+            } else {
+              onClose();
+            }
+          }}
           aria-label="Volver"
-          className="pointer-events-auto w-11 h-11 rounded-full flex items-center justify-center tiktok-keep-white active:scale-90 transition-transform"
+          className="pointer-events-auto w-10 h-10 rounded-full flex items-center justify-center tiktok-keep-white active:scale-90 transition-transform shrink-0"
         >
           <ArrowLeft className="w-5 h-5 drop-shadow" />
         </button>
 
-        <div className="pointer-events-auto flex items-center gap-4">
-          {(
-            [
-              { id: 'for-you', label: 'Para ti' },
-              { id: 'animations', label: 'Animaciones' },
-              { id: 'drawings', label: 'Dibujos' },
-            ] as const
-          ).map((t) => {
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => handleSelectTab(t.id)}
-                className={`relative py-1 text-sm font-semibold whitespace-nowrap drop-shadow transition-opacity ${
-                  active ? 'tiktok-keep-white opacity-100' : 'tiktok-keep-white opacity-65'
-                }`}
-              >
-                {t.label}
-                {active && (
-                  <span className="absolute left-1/2 -translate-x-1/2 -bottom-0.5 w-7 h-[2.5px] rounded-full bg-gradient-to-r from-[#93c5fd] to-[#f0489e]" />
-                )}
-              </button>
-            );
-          })}
-        </div>
+        {isProfileWallVisible ? (
+          <span className="text-sm font-bold tiktok-keep-white truncate px-2">
+            {activeProfileData?.username
+              ? `@${activeProfileData.username}`
+              : activeProfileData?.displayName || 'Perfil'}
+          </span>
+        ) : customFeedList && viewMode === 'feed' ? (
+          <button
+            type="button"
+            onClick={() => {
+              setCustomFeedList(null);
+              setViewMode('grid');
+            }}
+            className="pointer-events-auto px-3 h-8 rounded-xl bg-black/55 border border-white/15 backdrop-blur-md text-xs font-semibold tiktok-keep-white truncate max-w-[60vw]"
+          >
+            Volver a {customFeedList.label}
+          </button>
+        ) : (
+          <div className="pointer-events-auto flex items-center gap-3 overflow-x-auto tiktok-snap-scroller px-1 max-w-[calc(100%-88px)]">
+            {(
+              [
+                { id: 'for-you', label: 'Para ti' },
+                { id: 'following', label: 'Siguiendo' },
+                { id: 'animations', label: 'Animaciones' },
+                { id: 'drawings', label: 'Dibujos' },
+              ] as const
+            ).map((t) => {
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => handleSelectTab(t.id)}
+                  className={`relative py-1 text-[13px] font-semibold whitespace-nowrap drop-shadow transition-opacity shrink-0 ${
+                    active ? 'tiktok-keep-white opacity-100' : 'tiktok-keep-white opacity-65'
+                  }`}
+                >
+                  {t.label}
+                  {active && (
+                    <span className="absolute left-1/2 -translate-x-1/2 -bottom-0.5 w-6 h-[2.5px] rounded-full bg-gradient-to-r from-[#93c5fd] to-[#f0489e]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <button
           type="button"
           disabled={loadingFeed}
           onClick={() => void loadFeedData()}
           aria-label="Actualizar feed"
-          className="pointer-events-auto w-11 h-11 rounded-full flex items-center justify-center tiktok-keep-white active:scale-90 transition-transform disabled:opacity-50"
+          className="pointer-events-auto w-10 h-10 rounded-full flex items-center justify-center tiktok-keep-white active:scale-90 transition-transform disabled:opacity-50 shrink-0"
         >
           <RefreshCw className={`w-4 h-4 drop-shadow ${loadingFeed ? 'animate-spin' : ''}`} />
         </button>
@@ -867,6 +1276,23 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
 
       {/* CENTER STAGE */}
       <main className="relative flex-1 min-w-0 h-full bg-black overflow-hidden">
+        {/* Desktop back-to-profile button when viewing a post opened from a profile wall */}
+        {customFeedList && viewMode === 'feed' && (
+          <div className="hidden lg:flex absolute top-4 left-5 z-20">
+            <button
+              type="button"
+              onClick={() => {
+                setCustomFeedList(null);
+                setViewMode('grid');
+              }}
+              className="h-9 px-3.5 rounded-xl bg-[#14141a]/90 hover:bg-[#1e1e26] border border-white/12 hover:border-[#93c5fd]/45 backdrop-blur-md tiktok-keep-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 jd-keep-sky" />
+              Volver a {customFeedList.label}
+            </button>
+          </div>
+        )}
+
         {/* Desktop subtle top-right controls */}
         <div className="hidden lg:flex absolute top-4 right-5 z-20 items-center gap-2">
           {showGridToggle && (
@@ -935,20 +1361,74 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
             <span className="w-8 h-8 rounded-full border-2 border-[#93c5fd]/25 border-t-[#f0489e] animate-spin" />
             <p className="text-sm tiktok-keep-muted">Cargando feed...</p>
           </div>
+        ) : isProfileWallVisible ? (
+          <UserProfileView
+            key={resolvedProfileUid || 'self'}
+            profile={activeProfileData}
+            fallbackAuthor={activeProfileFallback}
+            loadingProfile={loadingViewedProfile || (loadingFeed && !activeProfileData)}
+            isOwnProfile={isViewingOwnProfile}
+            canGoBack={!isViewingOwnProfile}
+            onBack={handleBackFromProfile}
+            posts={isViewingOwnProfile ? myPosts : viewedProfilePosts}
+            savedPosts={resolvedSavedPosts}
+            likedPosts={resolvedLikedPosts}
+            isFollowing={Boolean(resolvedProfileUid && followingIds.has(resolvedProfileUid))}
+            followBusy={Boolean(resolvedProfileUid && followBusyUid === resolvedProfileUid)}
+            onToggleFollow={() => {
+              if (resolvedProfileUid) void handleToggleFollow(resolvedProfileUid);
+            }}
+            onEditProfile={() => setEditProfileOpen(true)}
+            onShareProfile={() => void handleShareProfile(activeProfileData?.username || activeProfileFallback?.username || '')}
+            onPublish={() => setPublishOpen(true)}
+            onSignOut={isViewingOwnProfile ? () => void signOutFirebase() : undefined}
+            onOpenFollows={(tab) => {
+              if (!resolvedProfileUid) return;
+              const label = activeProfileData?.username
+                ? `@${activeProfileData.username}`
+                : activeProfileData?.displayName || activeProfileFallback?.displayName || 'Perfil';
+              setFollowsModal({
+                uid: resolvedProfileUid,
+                label,
+                tab,
+                followersCount: activeProfileData?.followersCount ?? 0,
+                followingCount: activeProfileData?.followingCount ?? 0,
+              });
+            }}
+            onOpenPostInFeed={(list, index, label) => {
+              slideRefs.current.clear();
+              setCustomFeedList({ posts: list, label });
+              pendingScrollIndexRef.current = index;
+              setActiveIndex(index);
+              setViewMode('feed');
+            }}
+          />
         ) : isPrivateTabLocked ? (
           <div className="w-full h-full flex items-center justify-center px-6">
             <div className="max-w-sm w-full text-center space-y-4">
               <div className="w-14 h-14 rounded-2xl bg-[#93c5fd]/10 border border-[#93c5fd]/25 flex items-center justify-center mx-auto jd-keep-sky">
-                {activeTab === 'saved' ? <Bookmark className="w-6 h-6" /> : <User className="w-6 h-6" />}
+                {activeTab === 'saved' ? (
+                  <Bookmark className="w-6 h-6" />
+                ) : activeTab === 'following' ? (
+                  <Users className="w-6 h-6" />
+                ) : (
+                  <User className="w-6 h-6" />
+                )}
               </div>
               <div className="space-y-1.5">
                 <h2 className="text-lg font-bold tiktok-keep-white">
-                  {activeTab === 'saved' ? 'Tus obras guardadas' : 'Tus publicaciones'}
+                  {activeTab === 'saved'
+                    ? 'Tus obras guardadas'
+                    : activeTab === 'following'
+                      ? 'Creadores que sigues'
+                      : 'Tu perfil en JD Feed'}
                 </h2>
                 <p className="text-sm tiktok-keep-muted leading-relaxed">
                   {activeTab === 'saved'
                     ? 'Inicia sesión con Google para guardar animaciones y dibujos y verlos desde cualquier dispositivo.'
-                    : 'Inicia sesión con Google para publicar tus creaciones y administrar tu perfil en JD Feed.'}
+                    : activeTab === 'following'
+                      ? 'Inicia sesión con Google para seguir a otros artistas y ver sus nuevas publicaciones aquí.'
+                      : 'Inicia sesión con Google para personalizar tu foto, elegir tu @usuario y mostrar tus obras.'}
                 </p>
               </div>
               {unauthorizedDomain && (
@@ -1005,6 +1485,8 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
                   <Palette className="w-6 h-6" />
                 ) : activeTab === 'saved' ? (
                   <Bookmark className="w-6 h-6" />
+                ) : activeTab === 'following' ? (
+                  <Users className="w-6 h-6" />
                 ) : (
                   <Film className="w-6 h-6" />
                 )}
@@ -1013,19 +1495,23 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
                 <h2 className="text-lg font-bold tiktok-keep-white">
                   {activeTab === 'saved'
                     ? 'Aún no guardas ninguna obra'
-                    : activeTab === 'mine'
-                      ? 'Aún no has publicado obras'
+                    : activeTab === 'following'
+                      ? followingIds.size === 0
+                        ? 'Aún no sigues a ningún creador'
+                        : 'Sin publicaciones recientes'
                       : 'Todavía no hay publicaciones'}
                 </h2>
                 <p className="text-sm tiktok-keep-muted leading-relaxed">
                   {activeTab === 'saved'
                     ? 'Toca el ícono de marcador en cualquier animación o dibujo para guardarlo aquí.'
-                    : activeTab === 'mine'
-                      ? 'Comparte tu primera animación o dibujo directamente desde JD Studio.'
+                    : activeTab === 'following'
+                      ? followingIds.size === 0
+                        ? 'Explora Para ti y toca el botón + en la foto de un creador para seguirlo.'
+                        : 'Cuando las cuentas que sigues suban una animación o dibujo aparecerá aquí.'
                       : 'Sé la primera persona en compartir una animación o un dibujo con la comunidad.'}
                 </p>
               </div>
-              {activeTab === 'saved' ? (
+              {activeTab === 'saved' || activeTab === 'following' ? (
                 <button
                   type="button"
                   onClick={() => handleSelectTab('for-you')}
@@ -1047,15 +1533,13 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
               )}
             </div>
           </div>
-        ) : viewMode === 'grid' && (activeTab === 'saved' || activeTab === 'mine') ? (
-          /* TIKTOK-STYLE PROFILE / SAVED 3-COLUMN GRID */
+        ) : viewMode === 'grid' && activeTab === 'saved' ? (
+          /* SAVED 3-COLUMN GRID */
           <div className="w-full h-full overflow-y-auto pt-16 pb-20 lg:pt-6 lg:pb-8 px-3 sm:px-6 lg:px-8">
             <div className="max-w-4xl mx-auto space-y-5">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-xl font-bold tiktok-keep-white tracking-tight">
-                    {activeTab === 'saved' ? 'Guardados' : 'Mis obras'}
-                  </h1>
+                  <h1 className="text-xl font-bold tiktok-keep-white tracking-tight">Guardados</h1>
                   <p className="text-xs tiktok-keep-muted tabular-nums mt-0.5">
                     {visiblePosts.length}{' '}
                     {visiblePosts.length === 1 ? 'publicación' : 'publicaciones'}
@@ -1102,14 +1586,18 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
                         )}
                       </div>
                     )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                    {post.type === 'animation' && (
-                      <Play className="absolute top-2 right-2 w-3.5 h-3.5 tiktok-keep-white fill-white opacity-90 drop-shadow" />
-                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/15" />
+                    <span className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-black/45 backdrop-blur-sm border border-white/10 flex items-center justify-center">
+                      {post.type === 'drawing' ? (
+                        <Palette className="w-3.5 h-3.5 jd-keep-sky" />
+                      ) : (
+                        <Film className="w-3.5 h-3.5 jd-keep-sky" />
+                      )}
+                    </span>
                     <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-1">
                       <span className="inline-flex items-center gap-1 text-[11px] font-semibold tiktok-keep-white tabular-nums drop-shadow">
-                        <Heart className="w-3 h-3 fill-white" />
-                        {formatCompactCount(post.likesCount)}
+                        <Eye className="w-3.5 h-3.5 jd-keep-sky" />
+                        {formatCompactCount(post.viewsCount)}
                       </span>
                     </div>
                   </button>
@@ -1160,9 +1648,23 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
                         onClick={(e) => e.stopPropagation()}
                         className="absolute left-4 right-20 lg:right-5 bottom-[72px] lg:bottom-5 z-10 space-y-1 pointer-events-auto"
                       >
-                        <p className="text-sm font-bold tiktok-keep-white drop-shadow truncate">
-                          @{post.creatorName}
-                        </p>
+                        {(() => {
+                          const author = resolveAuthorPresentation(post, profilesByUid);
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => openPostAuthorProfile(post)}
+                              className="inline-flex items-center gap-1.5 max-w-full text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#93c5fd] rounded"
+                            >
+                              <span className="text-sm font-bold tiktok-keep-white drop-shadow truncate">
+                                {author.displayName}
+                              </span>
+                              <span className="text-xs font-medium jd-keep-sky drop-shadow truncate opacity-90">
+                                {author.handleLabel}
+                              </span>
+                            </button>
+                          );
+                        })()}
                         <h2 className="text-base font-semibold tiktok-keep-white drop-shadow leading-snug line-clamp-1">
                           {post.title}
                         </h2>
@@ -1193,117 +1695,165 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
       </main>
 
       {/* DESKTOP RIGHT CONTEXTUAL PANEL (xl+) */}
-      <aside className="hidden xl:flex w-[320px] shrink-0 flex-col bg-[#08080b] border-l border-white/10 overflow-hidden">
-        {currentPost && !isPrivateTabLocked ? (
-          <>
-            <div className="p-5 border-b border-white/10 space-y-3">
-              <div className="flex items-center gap-3">
-                <CreatorAvatar
-                  name={currentPost.creatorName}
-                  photo={currentPost.creatorPhoto}
-                  sizeClass="w-10 h-10"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-bold tiktok-keep-white truncate">
-                    @{currentPost.creatorName}
-                  </p>
-                  <p className="text-xs tiktok-keep-muted">
-                    {formatRelativeTimeEs(currentPost.createdAtMs)}
-                  </p>
+      {showRightPanel && (
+        <aside className="hidden xl:flex w-[320px] shrink-0 flex-col bg-[#08080b] border-l border-white/10 overflow-hidden">
+          {currentPost && !isPrivateTabLocked ? (
+            <>
+              <div className="p-5 border-b border-white/10 space-y-3">
+                {(() => {
+                  const author = resolveAuthorPresentation(currentPost, profilesByUid);
+                  const canFollow = Boolean(currentPost.creatorUid && currentPost.creatorUid !== uid);
+                  const isFollowing = Boolean(
+                    currentPost.creatorUid && followingIds.has(currentPost.creatorUid)
+                  );
+                  const busy = Boolean(
+                    currentPost.creatorUid && followBusyUid === currentPost.creatorUid
+                  );
+                  return (
+                    <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => openPostAuthorProfile(currentPost)}
+                        className="flex items-center gap-3 flex-1 min-w-0 text-left hover:opacity-90 transition-opacity"
+                      >
+                        <CreatorAvatar
+                          name={author.displayName}
+                          photo={author.avatarUrl}
+                          sizeClass="w-10 h-10"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-bold tiktok-keep-white truncate">
+                            {author.displayName}
+                          </p>
+                          <p className="text-xs jd-keep-sky truncate">{author.handleLabel}</p>
+                        </div>
+                      </button>
+                      {canFollow && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleToggleFollow(currentPost.creatorUid)}
+                          className={`group h-8 px-3 rounded-xl text-xs font-semibold whitespace-nowrap transition shrink-0 disabled:opacity-55 ${
+                            isFollowing
+                              ? 'bg-[#1a1a22] hover:bg-[#251822] border border-[#93c5fd]/45 hover:border-[#f0489e]/55 tiktok-keep-white'
+                              : 'bg-[#c92a7e] hover:bg-[#dc398f] border border-[#93c5fd]/55 tiktok-keep-white'
+                          }`}
+                        >
+                          {busy ? (
+                            <span className="inline-block w-3 h-3 rounded-full border-2 border-[#93c5fd]/40 border-t-white animate-spin align-middle" />
+                          ) : isFollowing ? (
+                            <>
+                              <span className="group-hover:hidden">Siguiendo</span>
+                              <span className="hidden group-hover:inline jd-keep-magenta">
+                                Dejar de seguir
+                              </span>
+                            </>
+                          ) : (
+                            'Seguir'
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+                <div className="space-y-1">
+                  <h2 className="text-base font-semibold tiktok-keep-white leading-snug">
+                    {currentPost.title}
+                  </h2>
+                  {currentPost.description && (
+                    <p className="text-xs text-neutral-300 leading-relaxed whitespace-pre-line break-words">
+                      {currentPost.description}
+                    </p>
+                  )}
+                </div>
+                {renderMetadataLine(currentPost, true)}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-xs tiktok-keep-muted tabular-nums">
+                  <span>
+                    <strong className="tiktok-keep-white font-semibold">
+                      {formatCompactCount(currentPost.viewsCount)}
+                    </strong>{' '}
+                    vistas
+                  </span>
+                  <span>
+                    <strong className="tiktok-keep-white font-semibold">
+                      {formatCompactCount(currentPost.likesCount)}
+                    </strong>{' '}
+                    me gusta
+                  </span>
+                  <span>
+                    <strong className="tiktok-keep-white font-semibold">
+                      {formatCompactCount(currentPost.savesCount)}
+                    </strong>{' '}
+                    guardados
+                  </span>
                 </div>
               </div>
-              <div className="space-y-1">
-                <h2 className="text-base font-semibold tiktok-keep-white leading-snug">
-                  {currentPost.title}
-                </h2>
-                {currentPost.description && (
-                  <p className="text-xs text-neutral-300 leading-relaxed whitespace-pre-line break-words">
-                    {currentPost.description}
-                  </p>
-                )}
-              </div>
-              {renderMetadataLine(currentPost, true)}
-              <div className="flex items-center gap-4 pt-1 text-xs tiktok-keep-muted tabular-nums">
-                <span>
-                  <strong className="tiktok-keep-white font-semibold">
-                    {formatCompactCount(currentPost.likesCount)}
-                  </strong>{' '}
-                  me gusta
-                </span>
-                <span>
-                  <strong className="tiktok-keep-white font-semibold">
-                    {formatCompactCount(currentPost.savesCount)}
-                  </strong>{' '}
-                  guardados
-                </span>
-              </div>
-            </div>
 
-            {/* Up-next queue */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-2">
-              <h3 className="text-xs font-semibold tiktok-keep-muted px-1 pb-1">
-                En esta lista ({visiblePosts.length})
-              </h3>
-              {visiblePosts.map((item, idx) => {
-                const selected = idx === safeActiveIndex && viewMode === 'feed';
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      if (viewMode !== 'feed') {
-                        pendingScrollIndexRef.current = idx;
-                        setViewMode('feed');
-                      } else {
-                        scrollToIndex(idx);
-                      }
-                    }}
-                    className={`w-full flex items-center gap-3 p-2 rounded-xl border text-left transition-colors ${
-                      selected
-                        ? 'bg-[#93c5fd]/10 border-[#93c5fd]/30'
-                        : 'border-transparent hover:bg-white/5'
-                    }`}
-                  >
-                    <div className="w-12 h-16 rounded-lg overflow-hidden bg-[#14141a] shrink-0 flex items-center justify-center relative">
-                      {item.thumbnailUrl ? (
-                        <img
-                          src={item.thumbnailUrl}
-                          alt={item.title}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                      ) : item.type === 'drawing' ? (
-                        <Palette className="w-4 h-4 tiktok-keep-muted" />
-                      ) : (
-                        <Film className="w-4 h-4 tiktok-keep-muted" />
-                      )}
-                      {item.type === 'animation' && (
-                        <Play className="absolute bottom-1 right-1 w-2.5 h-2.5 tiktok-keep-white fill-white" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-xs font-semibold tiktok-keep-white truncate">{item.title}</p>
-                      <p className="text-[11px] tiktok-keep-muted truncate">@{item.creatorName}</p>
-                      <p className="text-[11px] tiktok-keep-muted tabular-nums">
-                        {item.type === 'drawing' ? 'Dibujo' : 'Animación'} ·{' '}
-                        {formatCompactCount(item.likesCount)}
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
+              {/* Up-next queue */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-2">
+                <h3 className="text-xs font-semibold tiktok-keep-muted px-1 pb-1">
+                  En esta lista ({visiblePosts.length})
+                </h3>
+                {visiblePosts.map((item, idx) => {
+                  const selected = idx === safeActiveIndex && viewMode === 'feed';
+                  const itemAuthor = resolveAuthorPresentation(item, profilesByUid);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (viewMode !== 'feed') {
+                          pendingScrollIndexRef.current = idx;
+                          setViewMode('feed');
+                        } else {
+                          scrollToIndex(idx);
+                        }
+                      }}
+                      className={`w-full flex items-center gap-3 p-2 rounded-xl border text-left transition-colors ${
+                        selected
+                          ? 'bg-[#93c5fd]/10 border-[#93c5fd]/30'
+                          : 'border-transparent hover:bg-white/5'
+                      }`}
+                    >
+                      <div className="w-12 h-16 rounded-lg overflow-hidden bg-[#14141a] shrink-0 flex items-center justify-center relative">
+                        {item.thumbnailUrl ? (
+                          <img
+                            src={item.thumbnailUrl}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : item.type === 'drawing' ? (
+                          <Palette className="w-4 h-4 tiktok-keep-muted" />
+                        ) : (
+                          <Film className="w-4 h-4 tiktok-keep-muted" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-xs font-semibold tiktok-keep-white truncate">{item.title}</p>
+                        <p className="text-[11px] tiktok-keep-muted truncate">{itemAuthor.handleLabel}</p>
+                        <p className="text-[11px] tiktok-keep-muted tabular-nums inline-flex items-center gap-1">
+                          <Eye className="w-3 h-3 jd-keep-sky" />
+                          {formatCompactCount(item.viewsCount)} ·{' '}
+                          {item.type === 'drawing' ? 'Dibujo' : 'Animación'}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-6 text-center">
+              <p className="text-xs tiktok-keep-muted leading-relaxed">
+                Explora animaciones y dibujos creados por la comunidad de JD Studio.
+              </p>
             </div>
-          </>
-        ) : (
-          <div className="flex-1 flex items-center justify-center p-6 text-center">
-            <p className="text-xs tiktok-keep-muted leading-relaxed">
-              Explora animaciones y dibujos creados por la comunidad de JD Studio.
-            </p>
-          </div>
-        )}
-      </aside>
+          )}
+        </aside>
+      )}
 
-      {/* MOBILE BOTTOM TIKTOK DOCK (56px) */}
+      {/* MOBILE BOTTOM DOCK (56px) */}
       <nav
         aria-label="Navegación principal del feed"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-black/95 border-t border-white/10 grid grid-cols-5 items-center pb-safe"
@@ -1321,14 +1871,20 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
           type="button"
           onClick={() => handleSelectTab('for-you')}
           className={`h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-colors ${
-            activeTab === 'for-you' || activeTab === 'animations' || activeTab === 'drawings'
+            activeTab === 'for-you' ||
+            activeTab === 'following' ||
+            activeTab === 'animations' ||
+            activeTab === 'drawings'
               ? 'jd-keep-sky'
               : 'tiktok-keep-muted'
           }`}
         >
           <Play
             className={`w-5 h-5 ${
-              activeTab === 'for-you' || activeTab === 'animations' || activeTab === 'drawings'
+              activeTab === 'for-you' ||
+              activeTab === 'following' ||
+              activeTab === 'animations' ||
+              activeTab === 'drawings'
                 ? 'fill-[#93c5fd]'
                 : ''
             }`}
@@ -1360,12 +1916,22 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
 
         <button
           type="button"
-          onClick={() => handleSelectTab('mine')}
+          onClick={() => handleSelectTab('profile')}
           className={`h-full flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-colors ${
-            activeTab === 'mine' ? 'jd-keep-sky' : 'tiktok-keep-muted'
+            activeTab === 'profile' ? 'jd-keep-sky' : 'tiktok-keep-muted'
           }`}
         >
-          <User className="w-5 h-5" />
+          {isVerified && (myProfile?.avatarUrl || firebaseUser?.photoURL) ? (
+            <CreatorAvatar
+              name={myProfile?.displayName || firebaseUser?.displayName || 'U'}
+              photo={myProfile?.avatarUrl || firebaseUser?.photoURL || ''}
+              sizeClass="w-5 h-5"
+              textClass="text-[9px]"
+              ringClass={activeTab === 'profile' ? 'border-[#93c5fd]' : 'border-white/30'}
+            />
+          ) : (
+            <User className="w-5 h-5" />
+          )}
           <span className="text-[10px] font-medium">Perfil</span>
         </button>
       </nav>
@@ -1394,7 +1960,7 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
               <div className="space-y-1">
                 <h3 className="text-base font-bold tiktok-keep-white">Inicia sesión con Google</h3>
                 <p className="text-xs tiktok-keep-muted leading-relaxed">
-                  Necesitas una cuenta registrada para dar me gusta, guardar obras o publicar en JD Feed.
+                  Necesitas una cuenta registrada para dar me gusta, guardar obras, seguir creadores o publicar en JD Feed.
                 </p>
               </div>
               <button
@@ -1472,8 +2038,43 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
         onClose={() => setPublishOpen(false)}
         currentProject={currentProject}
         savedProjects={savedProjects}
+        userProfile={myProfile}
         onSuccess={handlePublishSuccess}
       />
+
+      {/* EDIT PROFILE MODAL */}
+      {isVerified && firebaseUser && (
+        <EditProfileModal
+          isOpen={editProfileOpen}
+          onClose={() => setEditProfileOpen(false)}
+          user={{
+            uid: firebaseUser.uid,
+            displayName: firebaseUser.displayName,
+            photoURL: firebaseUser.photoURL,
+            emailVerified: firebaseUser.emailVerified,
+          }}
+          profile={myProfile}
+          onSaved={handleProfileSaved}
+        />
+      )}
+
+      {/* FOLLOWERS / FOLLOWING MODAL */}
+      {followsModal && (
+        <ProfileFollowsModal
+          isOpen={Boolean(followsModal)}
+          onClose={() => setFollowsModal(null)}
+          targetUid={followsModal.uid}
+          targetLabel={followsModal.label}
+          initialTab={followsModal.tab}
+          followersCount={followsModal.followersCount}
+          followingCount={followsModal.followingCount}
+          currentUid={uid}
+          followingIds={followingIds}
+          followBusyUid={followBusyUid}
+          onToggleFollow={(target) => void handleToggleFollow(target)}
+          onSelectProfile={(target) => openProfile(target)}
+        />
+      )}
     </div>
   );
 
