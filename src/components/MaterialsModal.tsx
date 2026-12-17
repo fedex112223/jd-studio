@@ -14,6 +14,7 @@ import {
   Upload,
   ArrowLeft,
   Sliders,
+  Waypoints,
 } from 'lucide-react';
 import {
   ClipboardData,
@@ -67,6 +68,7 @@ interface MaterialsModalProps {
   ) => void;
   onUpdateDynamicBackground?: (updates: Partial<DynamicBackgroundConfig>) => void;
   onClearDynamicBackground?: () => void;
+  onOpenObjectNodes?: () => void;
 }
 
 const CATEGORIES: MaterialCategory[] = ['Caras', 'Ojos', 'Bocas', 'Cuerpos', 'Fondos Dinámicos', 'Otros'];
@@ -91,6 +93,7 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
   onSaveCustomDynamicBackgroundMaterial,
   onUpdateDynamicBackground,
   onClearDynamicBackground,
+  onOpenObjectNodes,
 }) => {
   const [activeTab, setActiveTab] = useState<'catalog' | 'save'>('catalog');
   const [filterCategory, setFilterCategory] = useState<'Todos' | MaterialCategory>('Todos');
@@ -359,6 +362,20 @@ export const MaterialsModal: React.FC<MaterialsModalProps> = ({
                 <Check className="w-3.5 h-3.5" />
                 <span className="truncate max-w-[160px] sm:max-w-none">{actionFeedback}</span>
               </span>
+            )}
+            {onOpenObjectNodes && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenObjectNodes();
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-xs font-semibold flex items-center gap-1.5 studio-interactive shrink-0"
+                title="Abrir panel de nodos para enlazar materiales y piezas"
+              >
+                <Waypoints className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Nodos</span>
+              </button>
             )}
             <button
               onClick={onClose}

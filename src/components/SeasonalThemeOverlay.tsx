@@ -78,6 +78,8 @@ const CHRISTMAS_ORNAMENTS = [
 const NEWYEAR_COLORS = ['#fde047', '#38bdf8', '#f472b6', '#a78bfa', '#34d399', '#fbbf24'];
 
 const THEME_EDGE_AURA: Partial<Record<UiGlassMode, string>> = {
+  'frutiger-aero':
+    'radial-gradient(circle at 14% 14%, rgba(165,243,252,0.22), transparent 40%), radial-gradient(circle at 86% 86%, rgba(74,222,128,0.16), transparent 40%)',
   'zelda-hyrule': 'radial-gradient(circle at 92% 14%, rgba(250,204,21,0.14), transparent 34%)',
   'cyberpunk-edgerunners': 'radial-gradient(circle at 8% 88%, rgba(6,182,212,0.16), transparent 36%)',
   'jjk-infinity': 'radial-gradient(circle at 88% 18%, rgba(168,85,247,0.16), transparent 36%)',
@@ -645,9 +647,10 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const isChristmas = glassMode === 'christmas';
   const isNewYear = glassMode === 'newyear2027';
+  const isFrutigerAero = glassMode === 'frutiger-aero';
   const ambientPreset = AMBIENT_THEME_PRESETS[glassMode];
   const edgeAura = THEME_EDGE_AURA[glassMode];
-  const hasOverlay = isChristmas || isNewYear || Boolean(ambientPreset);
+  const hasOverlay = isChristmas || isNewYear || isFrutigerAero || Boolean(ambientPreset);
 
   useEffect(() => {
     if (!hasOverlay) return;
@@ -1165,6 +1168,236 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
             </span>
           </div>
         </>
+      )}
+
+      {isFrutigerAero && (
+        <div
+          data-testid="frutiger-aero-overlay"
+          className="absolute inset-0 pointer-events-none overflow-hidden select-none"
+        >
+          {/* Rocío de gotas sobre el vidrio (Glass Condensation Dew Drops) */}
+          <div className="absolute inset-0">
+            {(inStudio
+              ? [
+                  { top: '6%', left: '3%', size: 16, delay: '0s' },
+                  { top: '12%', left: '7%', size: 9, delay: '0.7s' },
+                  { top: '8%', right: '4%', size: 18, delay: '0.4s' },
+                  { top: '15%', right: '8%', size: 10, delay: '1.2s' },
+                  { bottom: '18%', left: '4%', size: 13, delay: '0.9s' },
+                  { bottom: '20%', right: '5%', size: 14, delay: '1.5s' },
+                ]
+              : [
+                  { top: '7%', left: '3.5%', size: 22, delay: '0s' },
+                  { top: '11%', left: '6.5%', size: 11, delay: '0.6s' },
+                  { top: '16%', left: '2.5%', size: 15, delay: '1.2s' },
+                  { top: '8%', right: '4%', size: 24, delay: '0.3s' },
+                  { top: '14%', right: '7.5%', size: 12, delay: '0.9s' },
+                  { top: '22%', right: '3%', size: 14, delay: '1.4s' },
+                  { bottom: '24%', left: '3%', size: 18, delay: '0.5s' },
+                  { bottom: '30%', left: '6.5%', size: 10, delay: '1.7s' },
+                  { bottom: '22%', right: '4.5%', size: 20, delay: '1.1s' },
+                  { bottom: '28%', right: '8%', size: 11, delay: '0.2s' },
+                ]
+            ).map((drop, idx) => (
+              <div
+                key={`aero-dew-${idx}`}
+                className="aero-dew-drop"
+                style={{
+                  position: 'absolute',
+                  top: drop.top,
+                  bottom: drop.bottom,
+                  left: drop.left,
+                  right: drop.right,
+                  width: `${drop.size}px`,
+                  height: `${Math.round(drop.size * 1.12)}px`,
+                  animationDelay: drop.delay,
+                }}
+              />
+            ))}
+          </div>
+
+          {/* Pecera animada y oleaje líquido inferior (Animated Aquarium Water & Decorative Fish) */}
+          <div
+            className={`absolute inset-x-0 bottom-0 overflow-hidden ${
+              inStudio ? 'h-16 opacity-80' : 'h-28 sm:h-32 opacity-95'
+            }`}
+          >
+            {/* Resplandor interior del agua de pecera */}
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(34, 211, 238, 0) 0%, rgba(14, 165, 233, 0.16) 44%, rgba(6, 95, 118, 0.38) 100%)',
+              }}
+            />
+
+            {/* Ola trasera translúcida */}
+            <svg
+              className="aero-wave-back absolute bottom-0 left-0 w-[200%] h-full"
+              viewBox="0 0 1440 120"
+              preserveAspectRatio="none"
+            >
+              <path
+                d="M0,46 C180,18 360,74 540,46 C720,18 900,74 1080,46 C1260,18 1350,64 1440,46 L1440,120 L0,120 Z"
+                fill="rgba(56, 189, 248, 0.24)"
+              />
+              <path
+                d="M0,46 C180,18 360,74 540,46 C720,18 900,74 1080,46 C1260,18 1350,64 1440,46"
+                fill="none"
+                stroke="rgba(224, 242, 254, 0.5)"
+                strokeWidth="2"
+              />
+            </svg>
+
+            {/* Ola delantera con brillo líquido y tonalidad menta-turquesa */}
+            <svg
+              className="aero-wave-front absolute bottom-0 left-0 w-[200%] h-[82%]"
+              viewBox="0 0 1440 100"
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <linearGradient id="aeroTankWaterGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="#67e8f9" stopOpacity="0.34" />
+                  <stop offset="55%" stopColor="#0891b2" stopOpacity="0.32" />
+                  <stop offset="100%" stopColor="#047857" stopOpacity="0.42" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M0,34 C160,64 320,8 480,36 C640,64 800,10 960,36 C1120,62 1280,12 1440,34 L1440,100 L0,100 Z"
+                fill="url(#aeroTankWaterGrad)"
+              />
+              <path
+                d="M0,34 C160,64 320,8 480,36 C640,64 800,10 960,36 C1120,62 1280,12 1440,34"
+                fill="none"
+                stroke="rgba(255, 255, 255, 0.65)"
+                strokeWidth="1.8"
+              />
+            </svg>
+
+            {/* Peces decorativos de pecera Aero nadando suavemente */}
+            {[
+              {
+                id: 'koi-orange',
+                dir: 'right' as const,
+                bottom: inStudio ? '22%' : '36%',
+                width: inStudio ? 38 : 50,
+                duration: '22s',
+                delay: '-3s',
+                body: '#fb923c',
+                fin: '#fef08a',
+                stripe: '#ffffff',
+                eye: '#082f49',
+              },
+              {
+                id: 'tetra-cyan',
+                dir: 'left' as const,
+                bottom: inStudio ? '40%' : '54%',
+                width: inStudio ? 30 : 38,
+                duration: '17s',
+                delay: '-8s',
+                body: '#22d3ee',
+                fin: '#a5f3fc',
+                stripe: '#0284c7',
+                eye: '#082f49',
+              },
+              {
+                id: 'gold-angel',
+                dir: 'right' as const,
+                bottom: inStudio ? '14%' : '20%',
+                width: inStudio ? 32 : 42,
+                duration: '26s',
+                delay: '-14s',
+                body: '#fde047',
+                fin: '#f97316',
+                stripe: '#ffffff',
+                eye: '#0f172a',
+              },
+              ...(!inStudio
+                ? [
+                    {
+                      id: 'emerald-guppy',
+                      dir: 'left' as const,
+                      bottom: '26%',
+                      width: 34,
+                      duration: '19s',
+                      delay: '-5s',
+                      body: '#34d399',
+                      fin: '#67e8f9',
+                      stripe: '#ecfeff',
+                      eye: '#064e3b',
+                    },
+                    {
+                      id: 'coral-betta',
+                      dir: 'right' as const,
+                      bottom: '64%',
+                      width: 36,
+                      duration: '29s',
+                      delay: '-11s',
+                      body: '#f472b6',
+                      fin: '#bae6fd',
+                      stripe: '#fdf2f8',
+                      eye: '#0f172a',
+                    },
+                  ]
+                : []),
+            ].map((fish) => (
+              <div
+                key={fish.id}
+                className={fish.dir === 'right' ? 'aero-fish-swim-right' : 'aero-fish-swim-left'}
+                style={{
+                  position: 'absolute',
+                  bottom: fish.bottom,
+                  left: 0,
+                  width: `${fish.width}px`,
+                  height: `${Math.round(fish.width * 0.58)}px`,
+                  animationDuration: fish.duration,
+                  animationDelay: fish.delay,
+                }}
+              >
+                <svg
+                  viewBox="0 0 64 38"
+                  className="w-full h-full drop-shadow-[0_2px_8px_rgba(34,211,238,0.45)]"
+                  style={{ transform: fish.dir === 'left' ? 'scaleX(-1)' : undefined }}
+                >
+                  <defs>
+                    <linearGradient id={`fish-grad-${fish.id}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+                      <stop offset="35%" stopColor={fish.body} stopOpacity="0.95" />
+                      <stop offset="100%" stopColor={fish.fin} stopOpacity="0.9" />
+                    </linearGradient>
+                  </defs>
+                  {/* Cola en movimiento */}
+                  <g className="aero-fish-tail" style={{ transformOrigin: '16px 19px' }}>
+                    <path
+                      d="M17 19 L3 8 Q8 19 3 30 Z"
+                      fill={fish.fin}
+                      fillOpacity="0.88"
+                    />
+                  </g>
+                  {/* Aleta dorsal y ventral */}
+                  <path d="M27 10 Q36 2 43 11 Z" fill={fish.fin} fillOpacity="0.82" />
+                  <path d="M29 26 Q35 34 41 25 Z" fill={fish.fin} fillOpacity="0.78" />
+                  {/* Cuerpo cristalino Aero */}
+                  <ellipse cx="36" cy="19" rx="19" ry="11" fill={`url(#fish-grad-${fish.id})`} />
+                  {/* Franja decorativa + brillo líquido */}
+                  <path
+                    d="M32 9 Q36 19 32 29"
+                    fill="none"
+                    stroke={fish.stripe}
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    strokeOpacity="0.82"
+                  />
+                  <ellipse cx="38" cy="14" rx="10" ry="3.2" fill="#ffffff" fillOpacity="0.52" />
+                  {/* Ojo */}
+                  <circle cx="48" cy="17" r="2.6" fill="#ffffff" />
+                  <circle cx="48.6" cy="17" r="1.4" fill={fish.eye} />
+                  <circle cx="49" cy="16.2" r="0.5" fill="#ffffff" />
+                </svg>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

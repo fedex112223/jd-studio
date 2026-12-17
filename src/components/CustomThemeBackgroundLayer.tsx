@@ -12,6 +12,45 @@ export const CustomThemeBackgroundLayer: React.FC<CustomThemeBackgroundLayerProp
 }) => {
   const [customBg] = useCustomThemeBackground();
 
+  if (glassMode === 'frutiger-aero') {
+    return (
+      <div
+        aria-hidden="true"
+        data-testid="frutiger-aero-bg"
+        className={`${
+          inStudio ? 'absolute' : 'fixed'
+        } inset-0 pointer-events-none overflow-hidden z-0 select-none`}
+      >
+        <img
+          src="/assets/aistudio/seedream-4_1__1d5e79e6.jpg"
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover"
+          style={{
+            opacity: inStudio ? 0.72 : 0.94,
+            filter: inStudio ? 'saturate(1.08) brightness(0.84)' : 'saturate(1.12) brightness(0.95)',
+          }}
+        />
+        {/* Dynamic caustic underwater light shimmer */}
+        <div
+          className="absolute inset-0 aero-caustic-layer"
+          style={{
+            background:
+              'radial-gradient(ellipse 68% 42% at 24% 18%, rgba(165, 243, 252, 0.24) 0%, transparent 65%), radial-gradient(ellipse 56% 38% at 78% 26%, rgba(110, 231, 183, 0.2) 0%, transparent 62%)',
+          }}
+        />
+        {/* Oceanic readability scrim so white UI typography remains crisp */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background: inStudio
+              ? 'linear-gradient(180deg, rgba(4, 24, 38, 0.56) 0%, rgba(5, 32, 48, 0.48) 52%, rgba(3, 22, 36, 0.66) 100%)'
+              : 'linear-gradient(180deg, rgba(3, 24, 38, 0.36) 0%, rgba(4, 32, 46, 0.3) 50%, rgba(2, 22, 34, 0.52) 100%)',
+          }}
+        />
+      </div>
+    );
+  }
+
   if (glassMode !== 'custom-image') return null;
 
   return (

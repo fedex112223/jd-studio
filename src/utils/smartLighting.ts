@@ -1,15 +1,22 @@
 import { Project, SelectionState, SmartLightMode } from '../types/animation';
 import { registerBitmapCanvas } from './canvasRenderer';
+import {
+  boxBlurFloat,
+  clamp01,
+  computeHeightfieldShadowMap,
+  createDefaultSmartLightSettings,
+  hexToRgbNorm,
+  PreparedLight,
+  sampleBilinearFloat,
+  shadeLitPixel,
+  SMART_LIGHT_PRESETS,
+  SmartLightSceneSettings,
+  SmartLightSource,
+} from './smartLightingPure';
 import { captureLayerArtwork } from './transformMesh';
 
-export interface SmartLightSource {
-  id: string;
-  x: number;
-  y: number;
-  radius: number;
-  color: string;
-  intensity: number;
-}
+export type { SmartLightSource, SmartLightSceneSettings };
+export { SMART_LIGHT_PRESETS, createDefaultSmartLightSettings };
 
 export interface SmartLightAnalysis {
   layerId: string;
@@ -26,6 +33,13 @@ export interface SmartLightAnalysis {
   nzArr: Float32Array;
   outlineProtect: Float32Array;
   shadowRgba: Uint8ClampedArray;
+  /** Downscaled heightfield grid for fast 2D ray-marched cast shadows */
+  shadowSw: number;
+  shadowSh: number;
+  shadowScale: number;
+  heightNormGrid: Float32Array;
+  opaqueGrid: Uint8Array;
+  shadowMapCache: Map<string, Float32Array>;
 }
 
 export interface SmartLightSession {
@@ -34,66 +48,7 @@ export interface SmartLightSession {
   selectedLightId: string;
   mode: SmartLightMode;
   shadowDepth: number;
-}
-
-function hexToRgbNorm(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean;
-  const num = parseInt(full || 'ffe8a3', 16);
-  return [((num >> 16) & 255) / 255, ((num >> 8) & 255) / 255, (num & 255) / 255];
-}
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1)));
-  return t * t * (3 - 2 * t);
-}
-
-/**
- * Separable 1D box blur (2 passes approximates Gaussian cleanly in O(W*H)).
- */
-function boxBlurFloat(src: Float32Array, w: number, h: number, radius: number): Float32Array {
-  const tmp = new Float32Array(w * h);
-  const dst = new Float32Array(w * h);
-  const diam = radius * 2 + 1;
-
-  // Horizontal pass
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    let sum = 0;
-    for (let dx = -radius; dx <= radius; dx++) {
-      const cx = Math.max(0, Math.min(w - 1, dx));
-      sum += src[row + cx];
-    }
-    for (let x = 0; x < w; x++) {
-      tmp[row + x] = sum / diam;
-      const remX = Math.max(0, x - radius);
-      const addX = Math.min(w - 1, x + radius + 1);
-      sum += src[row + addX] - src[row + remX];
-    }
-  }
-
-  // Vertical pass
-  for (let x = 0; x < w; x++) {
-    let sum = 0;
-    for (let dy = -radius; dy <= radius; dy++) {
-      const cy = Math.max(0, Math.min(h - 1, dy));
-      sum += tmp[cy * w + x];
-    }
-    for (let y = 0; y < h; y++) {
-      dst[y * w + x] = sum / diam;
-      const remY = Math.max(0, y - radius);
-      const addY = Math.min(h - 1, y + radius + 1);
-      sum += tmp[addY * w + x] - tmp[remY * w + x];
-    }
-  }
-
-  return dst;
+  settings: SmartLightSceneSettings;
 }
 
 export function createSmartLightSession(
@@ -121,14 +76,19 @@ export function createSmartLightSession(
   const sh = Math.max(8, Math.round(bh * scale));
 
   const dist = new Float32Array(sw * sh);
+  const lumaGrid = new Float32Array(sw * sh);
   const INF = 1e6;
 
   for (let sy = 0; sy < sh; sy++) {
     const oy = Math.min(bh - 1, Math.floor(sy / scale));
     for (let sx = 0; sx < sw; sx++) {
       const ox = Math.min(bw - 1, Math.floor(sx / scale));
-      const a = srcRgba[(oy * bw + ox) * 4 + 3];
+      const o = (oy * bw + ox) * 4;
+      const a = srcRgba[o + 3];
       dist[sy * sw + sx] = a > 20 ? INF : 0;
+      if (a > 20) {
+        lumaGrid[sy * sw + sx] = (0.299 * srcRgba[o] + 0.587 * srcRgba[o + 1] + 0.114 * srcRgba[o + 2]) / 255;
+      }
     }
   }
 
@@ -169,8 +129,9 @@ export function createSmartLightSession(
   }
 
   // Smooth the distance field twice for organic 3D surface normals
-  const blurRadius = Math.max(2, Math.min(12, Math.round(Math.min(sw, sh) * 0.032)));
+  const blurRadius = Math.max(2, Math.min(14, Math.round(Math.min(sw, sh) * 0.036)));
   const smoothD = boxBlurFloat(boxBlurFloat(dist, sw, sh, blurRadius), sw, sh, blurRadius);
+  const smoothLuma = boxBlurFloat(lumaGrid, sw, sh, 2);
 
   const gNx = new Float32Array(sw * sh);
   const gNy = new Float32Array(sw * sh);
@@ -184,11 +145,18 @@ export function createSmartLightSession(
       const dUp = y > 0 ? smoothD[i - sw] : 0;
       const dDown = y < sh - 1 ? smoothD[i + sw] : 0;
 
+      // Subtle micro-relief from tonal folds on interior fills
+      const lLeft = x > 0 ? smoothLuma[i - 1] : smoothLuma[i];
+      const lRight = x < sw - 1 ? smoothLuma[i + 1] : smoothLuma[i];
+      const lUp = y > 0 ? smoothLuma[i - sw] : smoothLuma[i];
+      const lDown = y < sh - 1 ? smoothLuma[i + sw] : smoothLuma[i];
+      const interiorFade = clamp01(smoothD[i] / Math.max(4, maxDist * 0.25));
+
       // Outward 2D normal points away from interior (opposite to distance gradient)
-      const ox = -(dRight - dLeft) * 0.5;
-      const oy = -(dDown - dUp) * 0.5;
-      const dome = Math.min(1, smoothD[i] / Math.max(6, maxDist * 0.62));
-      const oz = 0.36 + 1.25 * dome;
+      const ox = -(dRight - dLeft) * 0.55 - (lRight - lLeft) * 1.45 * interiorFade;
+      const oy = -(dDown - dUp) * 0.55 - (lDown - lUp) * 1.45 * interiorFade;
+      const dome = Math.min(1, smoothD[i] / Math.max(6, maxDist * 0.6));
+      const oz = 0.34 + 1.28 * Math.pow(dome, 0.86);
       const len = Math.hypot(ox, oy, oz) || 1;
       gNx[i] = ox / len;
       gNy[i] = oy / len;
@@ -196,7 +164,7 @@ export function createSmartLightSession(
     }
   }
 
-  // Upsample normals & precompute per-pixel self-colored shadow + outline protection
+  // Bilinearly upsample normals & precompute per-pixel self-colored shadow + outline protection
   const totalPixels = bw * bh;
   const nxArr = new Float32Array(totalPixels);
   const nyArr = new Float32Array(totalPixels);
@@ -205,18 +173,21 @@ export function createSmartLightSession(
   const shadowRgba = new Uint8ClampedArray(totalPixels * 4);
 
   for (let y = 0; y < bh; y++) {
-    const sy = Math.min(sh - 1, Math.floor(y * scale));
+    const fy = y * scale;
     for (let x = 0; x < bw; x++) {
       const idx = y * bw + x;
       const o = idx * 4;
       const a = srcRgba[o + 3];
       if (a <= 10) continue;
 
-      const sx = Math.min(sw - 1, Math.floor(x * scale));
-      const si = sy * sw + sx;
-      nxArr[idx] = gNx[si];
-      nyArr[idx] = gNy[si];
-      nzArr[idx] = gNz[si];
+      const fx = x * scale;
+      const bnx = sampleBilinearFloat(gNx, sw, sh, fx, fy);
+      const bny = sampleBilinearFloat(gNy, sw, sh, fx, fy);
+      const bnz = sampleBilinearFloat(gNz, sw, sh, fx, fy);
+      const nLen = Math.hypot(bnx, bny, bnz) || 1;
+      nxArr[idx] = bnx / nLen;
+      nyArr[idx] = bny / nLen;
+      nzArr[idx] = bnz / nLen;
 
       const r = srcRgba[o];
       const g = srcRgba[o + 1];
@@ -231,11 +202,13 @@ export function createSmartLightSession(
       const chroma = maxC - minC;
 
       // Protect thin dark outlines (e.g. black lineart around fills) while keeping big dark fills reactive
-      const distNorm = smoothD[si] / Math.max(1, maxDist);
+      const sx = Math.min(sw - 1, Math.floor(fx));
+      const sy = Math.min(sh - 1, Math.floor(fy));
+      const distNorm = smoothD[sy * sw + sx] / Math.max(1, maxDist);
       if (luma < 0.21 && chroma < 0.13 && distNorm < 0.26) {
-        outlineProtect[idx] = 0.88;
+        outlineProtect[idx] = 0.9;
       } else if (luma < 0.12 && chroma < 0.08) {
-        outlineProtect[idx] = 0.65;
+        outlineProtect[idx] = 0.68;
       }
 
       // Compute rich shadow in the drawing's OWN internal fill color
@@ -243,21 +216,42 @@ export function createSmartLightSession(
       let sg: number;
       let sb: number;
       if (luma > 0.82 && chroma < 0.14) {
-        // Pale / white fills (e.g. clouds): cool sky-lavender shadow instead of muddy gray
-        sr = Math.round(r * 0.72);
-        sg = Math.round(g * 0.78);
-        sb = Math.round(b * 0.91);
+        sr = Math.round(r * 0.70);
+        sg = Math.round(g * 0.76);
+        sb = Math.round(b * 0.92);
       } else {
-        // Self-multiply with slight cool shift so colors deepen cleanly in their own hue
-        sr = Math.round(r * (0.24 + 0.48 * rn));
-        sg = Math.round(g * (0.22 + 0.45 * gn));
-        sb = Math.round(b * (0.31 + 0.47 * bn));
+        sr = Math.round(r * (0.22 + 0.46 * rn));
+        sg = Math.round(g * (0.20 + 0.44 * gn));
+        sb = Math.round(b * (0.32 + 0.48 * bn));
       }
 
       shadowRgba[o] = sr;
       shadowRgba[o + 1] = sg;
       shadowRgba[o + 2] = sb;
       shadowRgba[o + 3] = a;
+    }
+  }
+
+  // Build compact <= 180px heightfield grid for real-time 2D ray-marched cast shadows
+  const shadowScale = maxDim > 180 ? 180 / maxDim : 1;
+  const shadowSw = Math.max(8, Math.round(bw * shadowScale));
+  const shadowSh = Math.max(8, Math.round(bh * shadowScale));
+  const heightNormGrid = new Float32Array(shadowSw * shadowSh);
+  const opaqueGrid = new Uint8Array(shadowSw * shadowSh);
+
+  for (let y = 0; y < shadowSh; y++) {
+    const fy = (y / shadowScale) * scale;
+    const oy = Math.min(bh - 1, Math.floor(y / shadowScale));
+    for (let x = 0; x < shadowSw; x++) {
+      const fx = (x / shadowScale) * scale;
+      const ox = Math.min(bw - 1, Math.floor(x / shadowScale));
+      const si = y * shadowSw + x;
+      const a = srcRgba[(oy * bw + ox) * 4 + 3];
+      opaqueGrid[si] = a > 20 ? 1 : 0;
+      if (a > 20) {
+        const dVal = sampleBilinearFloat(smoothD, sw, sh, fx, fy);
+        heightNormGrid[si] = clamp01(dVal / Math.max(1, maxDist));
+      }
     }
   }
 
@@ -274,7 +268,9 @@ export function createSmartLightSession(
     y: Math.max(48, Math.round(bounds.y - Math.min(90, project.height * 0.08))),
     radius: Math.max(240, Math.round(Math.max(bw, bh) * 1.45)),
     color: '#ffe8a3',
-    intensity: 1,
+    intensity: 1.1,
+    elevation: 0.48,
+    hardness: 0.55,
   };
 
   const session: SmartLightSession = {
@@ -292,11 +288,18 @@ export function createSmartLightSession(
       nzArr,
       outlineProtect,
       shadowRgba,
+      shadowSw,
+      shadowSh,
+      shadowScale,
+      heightNormGrid,
+      opaqueGrid,
+      shadowMapCache: new Map<string, Float32Array>(),
     },
     lights: [defaultLight],
     selectedLightId: defaultLight.id,
     mode: 'soft',
-    shadowDepth: 0.75,
+    shadowDepth: 0.78,
+    settings: createDefaultSmartLightSettings(),
   };
 
   renderSmartLightPreview(session);
@@ -305,6 +308,7 @@ export function createSmartLightSession(
 
 export function renderSmartLightPreview(session: SmartLightSession) {
   const { analysis, lights, mode, shadowDepth } = session;
+  const settings = session.settings || createDefaultSmartLightSettings();
   const {
     bounds,
     srcRgba,
@@ -315,6 +319,12 @@ export function renderSmartLightPreview(session: SmartLightSession) {
     outlineProtect,
     outputCtx,
     outputImageData,
+    shadowSw,
+    shadowSh,
+    shadowScale,
+    heightNormGrid,
+    opaqueGrid,
+    shadowMapCache,
   } = analysis;
 
   const bw = bounds.width;
@@ -323,22 +333,55 @@ export function renderSmartLightPreview(session: SmartLightSession) {
   const by = bounds.y;
   const out = outputImageData.data;
 
-  const parsedLights = lights.map((l) => {
+  const useCastShadows = settings.castShadows > 0.02;
+
+  const parsedLights: PreparedLight[] = lights.map((l) => {
     const [lr, lg, lb] = hexToRgbNorm(l.color);
+    const elev = Math.max(0.14, Math.min(1.8, l.elevation ?? 0.48));
+    const zWorld = Math.max(48, l.radius * elev);
+    let occGrid: Float32Array | null = null;
+
+    if (useCastShadows) {
+      const gx = (l.x - bx) * shadowScale;
+      const gy = (l.y - by) * shadowScale;
+      const gz = Math.max(0.28, elev * 2.1);
+      const cacheKey = `${Math.round(gx * 2)},${Math.round(gy * 2)},${Math.round(gz * 20)}`;
+      occGrid = shadowMapCache.get(cacheKey) || null;
+      if (!occGrid) {
+        occGrid = computeHeightfieldShadowMap(
+          heightNormGrid,
+          opaqueGrid,
+          shadowSw,
+          shadowSh,
+          gx,
+          gy,
+          gz
+        );
+        if (shadowMapCache.size > 24) {
+          const oldest = shadowMapCache.keys().next().value;
+          if (oldest !== undefined) shadowMapCache.delete(oldest);
+        }
+        shadowMapCache.set(cacheKey, occGrid);
+      }
+    }
+
     return {
       x: l.x,
       y: l.y,
-      z: Math.max(95, l.radius * 0.42),
+      z: zWorld,
       invReach: 1 / Math.max(45, l.radius * 1.38),
       lr,
       lg,
       lb,
       intensity: l.intensity,
+      hardness: l.hardness ?? 0.55,
+      occGrid,
     };
   });
 
   for (let y = 0; y < bh; y++) {
     const py = by + y;
+    const gy = y * shadowScale;
     const rowOff = y * bw;
     for (let x = 0; x < bw; x++) {
       const idx = rowOff + x;
@@ -349,101 +392,31 @@ export function renderSmartLightPreview(session: SmartLightSession) {
         continue;
       }
 
-      const px = bx + x;
-      const nx = nxArr[idx];
-      const ny = nyArr[idx];
-      const nz = nzArr[idx];
+      const [outR, outG, outB] = shadeLitPixel(
+        {
+          r: srcRgba[o],
+          g: srcRgba[o + 1],
+          b: srcRgba[o + 2],
+          shadowR: shadowRgba[o],
+          shadowG: shadowRgba[o + 1],
+          shadowB: shadowRgba[o + 2],
+          nx: nxArr[idx],
+          ny: nyArr[idx],
+          nz: nzArr[idx],
+          px: bx + x,
+          py,
+          outlineProtect: outlineProtect[idx],
+        },
+        parsedLights,
+        mode,
+        shadowDepth,
+        settings,
+        useCastShadows ? { gx: x * shadowScale, gy, sw: shadowSw, sh: shadowSh } : undefined
+      );
 
-      let totalLight = 0;
-      let accR = 0;
-      let accG = 0;
-      let accB = 0;
-      let maxSpec = 0;
-
-      for (let li = 0; li < parsedLights.length; li++) {
-        const L = parsedLights[li];
-        const vx = L.x - px;
-        const vy = L.y - py;
-        const vz = L.z;
-        const dist2d = Math.hypot(vx, vy);
-        const vLen = Math.hypot(dist2d, vz) || 1;
-
-        const ndotl = (nx * vx + ny * vy + nz * vz) / vLen;
-        const reach = Math.max(0, 1 - dist2d * L.invReach);
-        const falloff = 0.22 + 0.78 * (reach * reach * (3 - 2 * reach));
-
-        // Combine surface angle + proximity to lightbulb
-        const contrib = Math.max(0, (ndotl * 0.56 + 0.44) * falloff * L.intensity);
-        totalLight += contrib;
-
-        // Rim / specular lift when close and facing the bulb
-        const spec = Math.max(0, ndotl) * reach * reach * L.intensity;
-        if (spec > maxSpec) maxSpec = spec;
-
-        accR += L.lr * contrib;
-        accG += L.lg * contrib;
-        accB += L.lb * contrib;
-      }
-
-      const normR = totalLight > 1e-4 ? Math.min(1.2, accR / totalLight) : 1;
-      const normG = totalLight > 1e-4 ? Math.min(1.2, accG / totalLight) : 1;
-      const normB = totalLight > 1e-4 ? Math.min(1.2, accB / totalLight) : 1;
-
-      const r = srcRgba[o];
-      const g = srcRgba[o + 1];
-      const b = srcRgba[o + 2];
-
-      let outR = r;
-      let outG = g;
-      let outB = b;
-
-      if (mode === 'cel') {
-        if (totalLight < 0.36) {
-          // Crisp self-colored cel shadow
-          const sMix = shadowDepth * 0.92;
-          outR = r + (shadowRgba[o] - r) * sMix;
-          outG = g + (shadowRgba[o + 1] - g) * sMix;
-          outB = b + (shadowRgba[o + 2] - b) * sMix;
-        } else if (totalLight > 0.66) {
-          // Crisp cel highlight tinted by lightbulb
-          const hiMix = Math.min(0.72, 0.34 + maxSpec * 0.42);
-          const targetR = Math.min(255, r + (255 - r) * 0.72 * normR);
-          const targetG = Math.min(255, g + (255 - g) * 0.72 * normG);
-          const targetB = Math.min(255, b + (255 - b) * 0.72 * normB);
-          outR = r + (targetR - r) * hiMix;
-          outG = g + (targetG - g) * hiMix;
-          outB = b + (targetB - b) * hiMix;
-        }
-      } else {
-        // Soft smooth volumetric lighting + self-colored shadow
-        if (totalLight < 0.48) {
-          const sFactor = smoothstep(0.48, 0.08, totalLight) * shadowDepth;
-          outR = r + (shadowRgba[o] - r) * sFactor;
-          outG = g + (shadowRgba[o + 1] - g) * sFactor;
-          outB = b + (shadowRgba[o + 2] - b) * sFactor;
-        } else {
-          const hFactor = smoothstep(0.48, 0.95, totalLight);
-          const lift = Math.min(0.85, hFactor * 0.45 + maxSpec * 0.48);
-          const targetR = Math.min(255, r + (255 - r) * 0.78 * normR);
-          const targetG = Math.min(255, g + (255 - g) * 0.78 * normG);
-          const targetB = Math.min(255, b + (255 - b) * 0.78 * normB);
-          outR = r + (targetR - r) * lift;
-          outG = g + (targetG - g) * lift;
-          outB = b + (targetB - b) * lift;
-        }
-      }
-
-      // Preserve crisp dark lineart outlines
-      const prot = outlineProtect[idx];
-      if (prot > 0) {
-        outR = outR + (r - outR) * prot;
-        outG = outG + (g - outG) * prot;
-        outB = outB + (b - outB) * prot;
-      }
-
-      out[o] = Math.max(0, Math.min(255, Math.round(outR)));
-      out[o + 1] = Math.max(0, Math.min(255, Math.round(outG)));
-      out[o + 2] = Math.max(0, Math.min(255, Math.round(outB)));
+      out[o] = outR;
+      out[o + 1] = outG;
+      out[o + 2] = outB;
       out[o + 3] = a;
     }
   }
@@ -464,18 +437,23 @@ export function drawSmartLightOverlay(
   ctx.save();
   for (const light of lights) {
     const isSel = light.id === selectedLightId;
+    const intenAlpha = Math.max(0.2, Math.min(1, light.intensity * 0.52));
 
     // Soft radial ambient glow on the canvas overlay
     const grad = ctx.createRadialGradient(
       light.x,
       light.y,
-      bulbR * 0.4,
+      bulbR * 0.35,
       light.x,
       light.y,
       light.radius
     );
-    grad.addColorStop(0, `${light.color}55`);
-    grad.addColorStop(0.4, `${light.color}1e`);
+    const [lr, lg, lb] = hexToRgbNorm(light.color);
+    const r255 = Math.round(lr * 255);
+    const g255 = Math.round(lg * 255);
+    const b255 = Math.round(lb * 255);
+    grad.addColorStop(0, `rgba(${r255}, ${g255}, ${b255}, ${Math.min(0.48, intenAlpha).toFixed(2)})`);
+    grad.addColorStop(0.4, `rgba(${r255}, ${g255}, ${b255}, ${(intenAlpha * 0.32).toFixed(2)})`);
     grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -484,7 +462,7 @@ export function drawSmartLightOverlay(
 
     // Dashed reach circle
     ctx.save();
-    ctx.strokeStyle = isSel ? 'rgba(245, 158, 11, 0.78)' : 'rgba(245, 158, 11, 0.35)';
+    ctx.strokeStyle = isSel ? 'rgba(245, 158, 11, 0.82)' : 'rgba(245, 158, 11, 0.35)';
     ctx.lineWidth = (isSel ? 2.2 : 1.4) * scaleFactor;
     ctx.setLineDash([8 * scaleFactor, 6 * scaleFactor]);
     ctx.beginPath();
@@ -505,15 +483,22 @@ export function drawSmartLightOverlay(
       ctx.stroke();
     }
 
-    // Lightbulb rays
+    // Lightbulb rays scaled gently by intensity
+    const rayReach = (8 + Math.min(10, light.intensity * 4.5)) * scaleFactor;
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 2.4 * scaleFactor;
+    ctx.lineWidth = 2.3 * scaleFactor;
     ctx.lineCap = 'round';
     for (let r = 0; r < 8; r++) {
       const ang = (r / 8) * Math.PI * 2;
       ctx.beginPath();
-      ctx.moveTo(light.x + Math.cos(ang) * (bulbR + 4 * scaleFactor), light.y + Math.sin(ang) * (bulbR + 4 * scaleFactor));
-      ctx.lineTo(light.x + Math.cos(ang) * (bulbR + 11 * scaleFactor), light.y + Math.sin(ang) * (bulbR + 11 * scaleFactor));
+      ctx.moveTo(
+        light.x + Math.cos(ang) * (bulbR + 4 * scaleFactor),
+        light.y + Math.sin(ang) * (bulbR + 4 * scaleFactor)
+      );
+      ctx.lineTo(
+        light.x + Math.cos(ang) * (bulbR + rayReach),
+        light.y + Math.sin(ang) * (bulbR + rayReach)
+      );
       ctx.stroke();
     }
 
@@ -564,7 +549,8 @@ export function applySmartLightToFrame(
   selection: SelectionState | null,
   lights: SmartLightSource[],
   mode: SmartLightMode,
-  shadowDepth: number
+  shadowDepth: number,
+  settings?: SmartLightSceneSettings
 ): {
   dataUrl: string;
   canvas: HTMLCanvasElement;
@@ -580,6 +566,9 @@ export function applySmartLightToFrame(
   session.selectedLightId = lights[0]?.id || session.selectedLightId;
   session.mode = mode;
   session.shadowDepth = shadowDepth;
+  if (settings) {
+    session.settings = { ...settings };
+  }
 
   renderSmartLightPreview(session);
   const { dataUrl, canvas } = bakeSmartLightSession(session);

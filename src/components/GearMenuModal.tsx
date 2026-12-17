@@ -263,6 +263,7 @@ interface GearMenuModalProps {
   onDuplicateFrameToEnd?: () => void;
   onOpenNovelMechanics?: () => void;
   onOpenRiggingPro?: () => void;
+  onOpenObjectNodes?: () => void;
   keybinds?: StudioKeybind[];
   onUpdateKeybinds?: (next: StudioKeybind[]) => void;
   onResetKeybinds?: () => void;
@@ -424,6 +425,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onDuplicateFrameToEnd,
   onOpenNovelMechanics,
   onOpenRiggingPro,
+  onOpenObjectNodes,
   onOpenSpeedEditor,
   keybinds = [],
   onUpdateKeybinds,
@@ -948,6 +950,33 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 </button>
               )}
 
+              {onOpenObjectNodes && (
+                <button
+                  type="button"
+                  data-testid="gear-open-object-nodes-btn"
+                  onClick={() => {
+                    onClose();
+                    onOpenObjectNodes();
+                  }}
+                  className="w-full p-4 rounded-2xl bg-gradient-to-r from-sky-950/80 to-neutral-900 border border-sky-400/35 hover:border-sky-300/60 text-white flex items-center justify-between gap-3 shadow-xl studio-interactive studio-sheen-btn"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0 text-left">
+                    <div className="w-10 h-10 rounded-xl bg-sky-400/15 border border-sky-400/30 text-sky-300 flex items-center justify-center shrink-0">
+                      <Waypoints className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">Nodos Inteligentes de Objetos y Materiales</div>
+                      <div className="text-xs text-neutral-300 truncate">
+                        Conecta Cabeza → Torso → Brazos → Manos → Piernas → Pies o cualquier pieza trazada
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold shrink-0 px-3 py-1.5 rounded-xl bg-sky-300 text-neutral-950">
+                    Conectar Nodos
+                  </span>
+                </button>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-neutral-300 mb-2">
                   Herramientas de Esqueleto, Cinemática IK y Movimiento
@@ -1030,6 +1059,34 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                   </div>
                   <span className="text-xs font-bold shrink-0 px-2.5 py-1 rounded-lg bg-neutral-950 text-white">
                     Abrir
+                  </span>
+                </button>
+              )}
+
+              {!simpleMode && onOpenObjectNodes && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenObjectNodes();
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-neutral-900 hover:bg-neutral-800 border border-sky-400/35 text-white flex items-center justify-between gap-3 shadow-lg min-h-[54px] studio-interactive"
+                >
+                  <div className="flex items-center gap-3 min-w-0 text-left">
+                    <div className="w-9 h-9 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
+                      <Waypoints className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-bold truncate">
+                        Conector Inteligente de Nodos (Objetos y Materiales)
+                      </div>
+                      <div className="text-[11px] text-neutral-400 truncate">
+                        Cabeza · Torso · Brazos · Manos · Piernas · Pies · Materiales
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-xs font-bold shrink-0 px-2.5 py-1 rounded-lg bg-sky-400 text-neutral-950">
+                    Abrir Nodos
                   </span>
                 </button>
               )}

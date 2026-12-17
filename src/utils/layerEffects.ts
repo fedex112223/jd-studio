@@ -12,6 +12,10 @@ import {
   registerBitmapCanvas,
   renderOrderedLayerElements,
 } from './canvasRenderer';
+import {
+  computeRequiredPaddingForPerspective,
+  renderPerspectiveShadowToOutput,
+} from './perspectiveShadow';
 import { captureLayerArtwork } from './transformMesh';
 
 export interface AtmosphereFilterPresetDef {
@@ -444,6 +448,20 @@ export function createDefaultEffectsConfig(): LayerEffectsConfig {
       tintStrength: 1.0,
       loop: defaultLoop(),
     },
+    perspectiveShadow: {
+      enabled: false,
+      color: '#0f172a',
+      direction: 'back',
+      angle: 36,
+      length: 0.56,
+      perspective: -0.36,
+      offsetX: 0,
+      offsetY: 0,
+      blur: 10,
+      opacity: 0.58,
+      distanceFade: 0.52,
+      loop: defaultLoop(),
+    },
   };
 }
 
@@ -814,6 +832,17 @@ export function resolveAnimatedEffectsConfig(
             ),
           }
         : config.atmosphereFilter,
+    perspectiveShadow:
+      config.perspectiveShadow?.enabled && config.perspectiveShadow.loop?.enabled
+        ? {
+            ...config.perspectiveShadow,
+            angle: config.perspectiveShadow.angle + Math.sin(speedOf(config.perspectiveShadow) * 2.2) * 10,
+            length: Math.max(
+              0.15,
+              config.perspectiveShadow.length * (0.9 + 0.16 * Math.cos(speedOf(config.perspectiveShadow) * 2.2))
+            ),
+          }
+        : config.perspectiveShadow,
   };
 }
 
@@ -1231,6 +1260,17 @@ export function resolvePeriodicEffectsConfig(
             ),
           }
         : config.atmosphereFilter,
+    perspectiveShadow:
+      config.perspectiveShadow?.enabled && config.perspectiveShadow.loop?.enabled
+        ? {
+            ...config.perspectiveShadow,
+            angle: config.perspectiveShadow.angle + Math.sin(thetaOf(config.perspectiveShadow)) * 10,
+            length: Math.max(
+              0.15,
+              config.perspectiveShadow.length * (0.9 + 0.16 * Math.cos(thetaOf(config.perspectiveShadow)))
+            ),
+          }
+        : config.perspectiveShadow,
   };
 
   return { config: resolved, heatPhaseRad, kaiokenPhase01, rosePhase01, uiPhase01 };
@@ -1334,7 +1374,13 @@ export function createEffectsSession(
   );
   if (!captured) return null;
 
-  const pad = EFFECT_PADDING;
+  const mergedCfg = mergeEffectsConfig(initialConfig);
+  const pad = computeRequiredPaddingForPerspective(
+    captured.bounds.width,
+    captured.bounds.height,
+    mergedCfg.perspectiveShadow,
+    EFFECT_PADDING
+  );
   const pw = captured.bounds.width + pad * 2;
   const ph = captured.bounds.height + pad * 2;
 
@@ -1358,11 +1404,33 @@ export function createEffectsSession(
     outputCtx,
     hadSelection: captured.hadSelection,
     selection,
-    config: mergeEffectsConfig(initialConfig),
+    config: mergedCfg,
   };
 
   renderEffectsPreview(session);
   return session;
+}
+
+function ensureSessionPadding(session: EffectsSession): number {
+  const reqPad = computeRequiredPaddingForPerspective(
+    session.sourceCanvas.width,
+    session.sourceCanvas.height,
+    session.config.perspectiveShadow,
+    EFFECT_PADDING
+  );
+  const targetW = session.sourceCanvas.width + reqPad * 2;
+  const targetH = session.sourceCanvas.height + reqPad * 2;
+  if (session.outputCanvas.width !== targetW || session.outputCanvas.height !== targetH) {
+    session.outputCanvas.width = targetW;
+    session.outputCanvas.height = targetH;
+    session.paddedBounds = {
+      x: session.bounds.x - reqPad,
+      y: session.bounds.y - reqPad,
+      width: targetW,
+      height: targetH,
+    };
+  }
+  return reqPad;
 }
 
 function mulberry32(seed: number): () => number {
@@ -1942,7 +2010,7 @@ export function renderEffectsPreview(
       uiPhase01 = ((options.timeSec * 0.55 * (session.config.ultraInstinctAura.loop.speed ?? 1)) % 1 + 1) % 1;
     }
   }
-  const pad = EFFECT_PADDING;
+  const pad = ensureSessionPadding(session);
   const pw = outputCanvas.width;
   const ph = outputCanvas.height;
 
@@ -2706,6 +2774,18 @@ export function renderEffectsPreview(
       }
     }
   }
+  // 1.9 Perspective Cast Shadow (Sombra paralela con perspectiva)
+  if (config.perspectiveShadow?.enabled) {
+    renderPerspectiveShadowToOutput(
+      baseCanvas,
+      outputCtx,
+      drawPad,
+      pw,
+      ph,
+      config.perspectiveShadow
+    );
+  }
+
   // 2. Drop Shadow
   if (config.dropShadow.enabled) {
     const sil = makeTintedSilhouette(baseCanvas, config.dropShadow.color, 'sil_shadow');
@@ -3925,6 +4005,7 @@ export function getEffectsSessionLoopFrame(session: EffectsSession, timeSec: num
     clearEffectsSessionLoopBank();
     return;
   }
+  ensureSessionPadding(session);
   const cfgHash = JSON.stringify(session.config);
   const pw = session.outputCanvas.width;
   const ph = session.outputCanvas.height;
@@ -4080,7 +4161,13 @@ export function getLiveLayerEffectsOutput(
     const captured = captureLayerElementsDirect(width, height, layerId, layerEls);
     if (!captured) return null;
 
-    const pad = EFFECT_PADDING;
+    const merged = mergeEffectsConfig(config);
+    const pad = computeRequiredPaddingForPerspective(
+      captured.bounds.width,
+      captured.bounds.height,
+      merged.perspectiveShadow,
+      EFFECT_PADDING
+    );
     const pw = captured.bounds.width + pad * 2;
     const ph = captured.bounds.height + pad * 2;
     const outputCanvas = document.createElement('canvas');
@@ -4103,7 +4190,7 @@ export function getLiveLayerEffectsOutput(
       outputCtx,
       hadSelection: false,
       selection: null,
-      config: mergeEffectsConfig(config),
+      config: merged,
     };
 
     const bank = looping ? createLoopBank(cfgHash, session.config, pw, ph) : null;
@@ -4145,6 +4232,7 @@ export function getLiveLayerEffectsOutput(
   if (cached.lastConfigHash !== cfgHash) {
     releaseLoopBankMemory(cached.bank);
     cached.session.config = mergeEffectsConfig(config);
+    ensureSessionPadding(cached.session);
     cached.lastConfigHash = cfgHash;
     if (looping) {
       cached.bank = createLoopBank(

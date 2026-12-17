@@ -61,6 +61,7 @@ type EffectTabId =
   | 'ultraInstinctAura'
   | 'innerGlow'
   | 'dropShadow'
+  | 'perspectiveShadow'
   | 'outline'
   | 'bevelEmboss'
   | 'gradientOverlay'
@@ -208,6 +209,12 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
     { id: 'ultraInstinctAura', label: 'Aura Astral', enabled: config.ultraInstinctAura.enabled, icon: Sparkles },
     { id: 'innerGlow', label: 'Resp. Interior', enabled: config.innerGlow.enabled, icon: Sparkles },
     { id: 'dropShadow', label: 'Sombra', enabled: config.dropShadow.enabled, icon: Layers },
+    {
+      id: 'perspectiveShadow',
+      label: 'Sombra Persp.',
+      enabled: Boolean(config.perspectiveShadow?.enabled),
+      icon: MoveRight,
+    },
     { id: 'outline', label: 'Contorno', enabled: config.outline.enabled, icon: Square },
     { id: 'bevelEmboss', label: 'Relieve 3D', enabled: config.bevelEmboss.enabled, icon: Box },
     { id: 'gradientOverlay', label: 'Degradado', enabled: config.gradientOverlay.enabled, icon: Sliders },
@@ -266,6 +273,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
       | 'sticker'
       | 'rgb'
       | 'pixel'
+      | 'perspectiveShadowPreset'
       | 'reset'
   ) => {
     const base = createDefaultEffectsConfig();
@@ -440,6 +448,21 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
       base.pixelate = { enabled: true, size: 10 };
       base.outline = { enabled: true, color: '#0f172a', width: 4 };
       setActiveTab('pixelate');
+    } else if (presetId === 'perspectiveShadowPreset') {
+      base.perspectiveShadow = {
+        enabled: true,
+        color: '#0f172a',
+        direction: 'back',
+        angle: 38,
+        length: 0.58,
+        perspective: -0.38,
+        offsetX: 0,
+        offsetY: 0,
+        blur: 10,
+        opacity: 0.6,
+        distanceFade: 0.52,
+      };
+      setActiveTab('perspectiveShadow');
     }
     onChangeConfig(base);
   };
@@ -460,10 +483,15 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
   const defaultAtmosphereFilter =
     createDefaultEffectsConfig().atmosphereFilter!;
+  const defaultPerspectiveShadow =
+    createDefaultEffectsConfig().perspectiveShadow!;
 
   const getTabEntry = (tabId: EffectTabId) => {
     if (tabId === 'atmosphereFilter') {
       return config.atmosphereFilter ?? defaultAtmosphereFilter;
+    }
+    if (tabId === 'perspectiveShadow') {
+      return config.perspectiveShadow ?? defaultPerspectiveShadow;
     }
     return config[tabId];
   };
@@ -754,6 +782,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 { id: 'vortex', label: 'Vórtice' },
                 { id: 'aura', label: 'Aura Doble' },
                 { id: 'sticker', label: 'Sticker' },
+                { id: 'perspectiveShadowPreset', label: 'Sombra Paralela' },
                 { id: 'rgb', label: 'Glitch RGB' },
                 { id: 'pixel', label: 'Retro Pixel' },
               ] as const
@@ -1378,6 +1407,253 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {activeTab === 'perspectiveShadow' && (() => {
+              const ps = config.perspectiveShadow ?? defaultPerspectiveShadow;
+              const updatePs = (patch: Partial<typeof ps>) =>
+                onChangeConfig({
+                  ...config,
+                  perspectiveShadow: { ...ps, enabled: true, ...patch },
+                });
+              return (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1 bg-neutral-900 rounded-xl p-1 border border-neutral-800">
+                      {(
+                        [
+                          { id: 'back', label: 'Suelo Atrás' },
+                          { id: 'front', label: 'Hacia Frente' },
+                          { id: 'wall', label: 'En Pared' },
+                        ] as const
+                      ).map((dir) => (
+                        <button
+                          key={dir.id}
+                          type="button"
+                          onClick={() => {
+                            const presetPatch =
+                              dir.id === 'front'
+                                ? { direction: 'front' as const, angle: -28, length: 0.6, perspective: 0.42 }
+                                : dir.id === 'wall'
+                                ? { direction: 'wall' as const, angle: 24, length: 1.0, perspective: -0.14 }
+                                : { direction: 'back' as const, angle: 36, length: 0.56, perspective: -0.36 };
+                            updatePs(presetPatch);
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                            ps.direction === dir.id
+                              ? 'bg-neutral-700 text-white'
+                              : 'text-neutral-300 hover:bg-neutral-800'
+                          }`}
+                        >
+                          {dir.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updatePs({
+                            direction: 'back',
+                            angle: 60,
+                            length: 1.25,
+                            perspective: -0.48,
+                            blur: 14,
+                            distanceFade: 0.68,
+                          })
+                        }
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300"
+                      >
+                        Atardecer
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updatePs({
+                            angle: 0,
+                            length: 0.42,
+                            perspective: -0.2,
+                            offsetX: 0,
+                            offsetY: 0,
+                            blur: 8,
+                            distanceFade: 0.5,
+                          })
+                        }
+                        className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300"
+                      >
+                        Centrar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Inclinación</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(ps.angle)}°
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-75}
+                        max={75}
+                        step={1}
+                        value={ps.angle}
+                        onChange={(e) => updatePs({ angle: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Largo</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(ps.length * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.15}
+                        max={2.0}
+                        step={0.03}
+                        value={ps.length}
+                        onChange={(e) => updatePs({ length: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0 col-span-2 sm:col-span-1">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Perspectiva</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {ps.perspective >= 0 ? '+' : ''}
+                          {Math.round(ps.perspective * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-0.8}
+                        max={0.85}
+                        step={0.03}
+                        value={ps.perspective}
+                        onChange={(e) => updatePs({ perspective: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Blur</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {ps.blur}px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={36}
+                        step={1}
+                        value={ps.blur}
+                        onChange={(e) => updatePs({ blur: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Degradado</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(ps.distanceFade * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={ps.distanceFade}
+                        onChange={(e) => updatePs({ distanceFade: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Offset X</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {ps.offsetX}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-90}
+                        max={90}
+                        step={1}
+                        value={ps.offsetX}
+                        onChange={(e) => updatePs({ offsetX: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Offset Y</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {ps.offsetY}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-60}
+                        max={60}
+                        step={1}
+                        value={ps.offsetY}
+                        onChange={(e) => updatePs({ offsetY: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-1 shrink-0">
+                      {['#0f172a', '#1e1b4b', '#312e81', '#1c1917', '#020617'].map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => updatePs({ color: hex })}
+                          style={{ backgroundColor: hex }}
+                          aria-label={`Color de sombra ${hex}`}
+                          className={`w-6 h-6 rounded-full border-2 shrink-0 ${
+                            ps.color.toLowerCase() === hex ? 'border-neutral-300 scale-110' : 'border-neutral-700'
+                          }`}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        aria-label="Color personalizado de sombra paralela"
+                        value={ps.color}
+                        onChange={(e) => updatePs({ color: e.target.value })}
+                        className="w-7 h-7 rounded-lg bg-transparent border border-neutral-700 cursor-pointer shrink-0"
+                      />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span className="text-neutral-300">Opacidad</span>
+                        <span className="font-mono tabular-nums text-neutral-300">
+                          {Math.round(ps.opacity * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.1}
+                        max={1}
+                        step={0.02}
+                        value={ps.opacity}
+                        onChange={(e) => updatePs({ opacity: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {activeTab === 'outline' && (
               <div className="flex items-center gap-3">

@@ -197,7 +197,9 @@ export type MotionPathShape =
   | 'zigzag'
   | 'star';
 export type MotionPathMode = 'move' | 'cloth';
-export type SmartLightMode = 'soft' | 'cel';
+export type SmartLightMode = 'soft' | 'cel' | 'cinematic';
+export type SmartLightShadowTint = 'auto' | 'cool' | 'warm' | 'neutral';
+export type PerspectiveShadowDirection = 'back' | 'front' | 'wall';
 export type ProjectMode = 'animation' | 'drawing';
 export type FrameScopeMode = 'current' | 'count' | 'all' | 'custom';
 export type BodyPresetId =
@@ -226,6 +228,21 @@ export type AtmosphereFilterPresetId =
   | 'crepusculo'
   | 'medianoche'
   | 'nublado';
+
+export interface PerspectiveShadowConfig {
+  enabled: boolean;
+  color: string;
+  direction: PerspectiveShadowDirection;
+  angle: number;
+  length: number;
+  perspective: number;
+  offsetX: number;
+  offsetY: number;
+  blur: number;
+  opacity: number;
+  distanceFade: number;
+  loop?: EffectLoopConfig;
+}
 
 export interface LayerEffectsConfig {
   outerGlow: {
@@ -570,6 +587,7 @@ export interface LayerEffectsConfig {
     tintStrength: number;
     loop?: EffectLoopConfig;
   };
+  perspectiveShadow?: PerspectiveShadowConfig;
 }
 
 export type BrushStyle =
@@ -1001,6 +1019,68 @@ export interface DynamicBackgroundConfig {
   customMeta?: CustomDynamicBackgroundMeta;
 }
 
+export type ObjectNodeKind = 'layer' | 'material' | 'traced-object';
+
+export type ObjectNodePartRole =
+  | 'root'
+  | 'head'
+  | 'neck'
+  | 'torso'
+  | 'arm-l'
+  | 'arm-r'
+  | 'hand-l'
+  | 'hand-r'
+  | 'leg-l'
+  | 'leg-r'
+  | 'foot-l'
+  | 'foot-r'
+  | 'tail'
+  | 'prop'
+  | 'custom';
+
+export interface ObjectNodeBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ObjectNodeItem {
+  id: string;
+  label: string;
+  kind: ObjectNodeKind;
+  role: ObjectNodePartRole;
+  layerId: string;
+  materialId?: string;
+  thumbnailUrl?: string;
+  x: number;
+  y: number;
+  pivotX: number;
+  pivotY: number;
+  bounds?: ObjectNodeBounds;
+  followRotation: boolean;
+  followScale: boolean;
+  angleMin: number;
+  angleMax: number;
+  springWeight: number;
+  customTypeLabel?: string;
+}
+
+export interface ObjectNodeLink {
+  id: string;
+  fromNodeId: string;
+  toNodeId: string;
+  jointLabel?: string;
+  strength: number;
+}
+
+export interface ObjectNodeGraph {
+  version: 1;
+  nodes: ObjectNodeItem[];
+  links: ObjectNodeLink[];
+  updatedAt: number;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -1027,6 +1107,7 @@ export interface Project {
   paperCheckerboard?: boolean;
   dynamicSwatches?: DynamicColorSwatch[];
   compositorNodes?: CompositorNode[];
+  objectNodeGraph?: ObjectNodeGraph;
   multiplaneCamera?: MultiplaneCameraConfig;
   masterControllers?: MasterControllerPreset[];
   dynamicBackground?: DynamicBackgroundConfig | null;

@@ -70,6 +70,9 @@ import {
   MotionPathMode,
   MotionPathShape,
   MultiplaneCameraConfig,
+  ObjectNodeGraph,
+  ObjectNodeItem,
+  ObjectNodePartRole,
   OnionSkinConfig,
   PerspectiveMode,
   Point,
@@ -81,6 +84,7 @@ import {
   ScatterKind,
   SelectionState,
   SmartLightMode,
+  SmartLightShadowTint,
   SpeedCurvePresetId,
   StudioInteractionSettings,
   StudioKeybind,
@@ -348,8 +352,10 @@ import {
 import {
   applySmartLightToFrame,
   bakeSmartLightSession,
+  createDefaultSmartLightSettings,
   createSmartLightSession,
   renderSmartLightPreview,
+  SMART_LIGHT_PRESETS,
   SmartLightSession,
 } from '../utils/smartLighting';
 import {
@@ -498,6 +504,14 @@ import {
   WetMixerSession,
 } from '../utils/proBrushAndCanvasTools';
 import { NodeViewOverlay } from './NodeViewOverlay';
+import { ObjectNodeConnectorModal } from './ObjectNodeConnectorModal';
+import {
+  applyObjectGraphToProject,
+  autoConnectObjectNodes,
+  extractTracedObjectClusters,
+  syncGraphWithLayers,
+  upsertObjectNodeLink,
+} from '../utils/objectNodeGraph';
 import { NovelMechanicsModal } from './NovelMechanicsModal';
 import { ThreeDReferenceStudio } from './ThreeDReferenceStudio';
 import {
@@ -604,6 +618,7 @@ interface HistorySnapshot {
   onionSkinConfig?: OnionSkinConfig;
   dynamicSwatches?: DynamicColorSwatch[];
   compositorNodes?: CompositorNode[];
+  objectNodeGraph?: ObjectNodeGraph;
   multiplaneCamera?: MultiplaneCameraConfig;
   masterControllers?: MasterControllerPreset[];
   dynamicBackground?: DynamicBackgroundConfig | null;
@@ -631,6 +646,7 @@ const createHistorySnapshot = (
   onionSkinConfig: proj.onionSkinConfig,
   dynamicSwatches: proj.dynamicSwatches,
   compositorNodes: proj.compositorNodes,
+  objectNodeGraph: proj.objectNodeGraph,
   multiplaneCamera: proj.multiplaneCamera,
   masterControllers: proj.masterControllers,
   dynamicBackground: proj.dynamicBackground ?? null,
@@ -1338,6 +1354,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [activeSwatchId, setActiveSwatchId] = useState<string | undefined>(undefined);
   const [newSwatchName, setNewSwatchName] = useState<string>('Tono Piel');
   const [nodeViewOpen, setNodeViewOpen] = useState<boolean>(false);
+  const [objectNodesOpen, setObjectNodesOpen] = useState<boolean>(false);
   const [xSheetOpen, setXSheetOpen] = useState<boolean>(false);
   const [drawingSubOpen, setDrawingSubOpen] = useState<boolean>(false);
   const [drawingSubCategory, setDrawingSubCategory] = useState<'Todos' | MaterialCategory>('Todos');
@@ -1497,6 +1514,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const [lightScopeCount, setLightScopeCount] = useState<number>(3);
   const [lightCustomFrames, setLightCustomFrames] = useState<number[]>([]);
   const [lightScopeOpen, setLightScopeOpen] = useState<boolean>(false);
+  const [lightAdjustOpen, setLightAdjustOpen] = useState<boolean>(false);
 
   // Motion Smear Action Scope State
   const [smearScopeMode, setSmearScopeMode] = useState<FrameScopeMode>('current');
@@ -3120,6 +3138,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       onionSkinConfig: snap.onionSkinConfig,
       dynamicSwatches: snap.dynamicSwatches,
       compositorNodes: snap.compositorNodes,
+      objectNodeGraph: snap.objectNodeGraph,
       multiplaneCamera: snap.multiplaneCamera,
       masterControllers: snap.masterControllers,
       dynamicBackground: snap.dynamicBackground ?? null,
@@ -4457,6 +4476,396 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       { frameIndex: curIdx + 1 }
     );
     showToastMsg(`Fotograma F${curIdx + 2} listo · Ajusta el Peg`);
+  };
+
+  // Smart Object & Material Node Connector handlers
+  const handleApplyObjectNodeGraph = (nextGraph: ObjectNodeGraph) => {
+    const updatedProj = applyObjectGraphToProject(projectRef.current, nextGraph);
+    commitProjectChange(updatedProj);
+  };
+
+  const handleUpdateObjectNodePose = (
+    layerId: string,
+    patch: Partial<LayerPegTransform>,
+    commitSnapshot = false
+  ) => {
+    updateActiveLayerPegPose(() => patch, commitSnapshot, layerId);
+  };
+
+  const handleResetAllObjectNodePoses = () => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const nextLayers = latest.layers.map((l) =>
+      l.peg
+        ? {
+            ...l,
+            peg: {
+              ...l.peg,
+              offsetX: 0,
+              offsetY: 0,
+              rotation: 0,
+              scaleX: 1,
+              scaleY: 1,
+            },
+          }
+        : l
+    );
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === fIdx ? { ...f, pegPoses: {} } : f
+    );
+    commitProjectChange({
+      ...latest,
+      layers: nextLayers,
+      frames: nextFrames,
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleAttachMaterialAsNode = (
+    material: MaterialItem,
+    role: ObjectNodePartRole,
+    parentNodeId?: string | null
+  ): string | null => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const newLayerId = `layer-node-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const maxDim = Math.min(latest.width, latest.height) * 0.36;
+    const fitScale =
+      material.width > maxDim || material.height > maxDim
+        ? Math.min(maxDim / material.width, maxDim / material.height)
+        : 1;
+    const w = Math.max(24, Math.round(material.width * fitScale));
+    const h = Math.max(24, Math.round(material.height * fitScale));
+    const cx = Math.round((latest.width - w) / 2);
+    const cy = Math.round((latest.height - h) / 2);
+
+    const newLayer: LayerMeta = {
+      id: newLayerId,
+      name: material.name,
+      visible: true,
+      opacity: 1,
+      peg: {
+        parentLayerId: null,
+        pivotX: Math.round(cx + w / 2),
+        pivotY: Math.round(cy + h / 2),
+        offsetX: 0,
+        offsetY: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+    };
+    const matEl: CanvasElement = {
+      id: `mat-node-el-${Date.now()}`,
+      layerId: newLayerId,
+      type: 'bitmap',
+      x: cx,
+      y: cy,
+      width: w,
+      height: h,
+      dataUrl: material.dataUrl,
+      fill: 'transparent',
+      stroke: 'transparent',
+      strokeWidth: 0,
+      opacity: 1,
+    };
+
+    const nextLayers = [...latest.layers, newLayer];
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === fIdx ? { ...f, elements: [...f.elements, matEl] } : f
+    );
+    const curElems = nextFrames[fIdx]?.elements || [];
+    let nextGraph = syncGraphWithLayers(
+      latest.objectNodeGraph,
+      nextLayers,
+      curElems,
+      latest.width,
+      latest.height,
+      materials
+    );
+    const newNodeId = `node-${newLayerId}`;
+    nextGraph = {
+      ...nextGraph,
+      nodes: nextGraph.nodes.map((n) =>
+        n.id === newNodeId
+          ? {
+              ...n,
+              kind: 'material',
+              role,
+              materialId: material.id,
+              thumbnailUrl: material.dataUrl,
+            }
+          : n
+      ),
+    };
+    if (parentNodeId && parentNodeId !== newNodeId) {
+      nextGraph = upsertObjectNodeLink(nextGraph, parentNodeId, newNodeId).graph;
+    }
+
+    const updatedProj = applyObjectGraphToProject(
+      { ...latest, layers: nextLayers, frames: nextFrames },
+      nextGraph
+    );
+    commitProjectChange(updatedProj);
+    setActiveLayerId(newLayerId);
+    return newNodeId;
+  };
+
+  const handleSplitTracedObjectsFromLayer = (layerId: string): number => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const frame = latest.frames[fIdx];
+    if (!frame) return 0;
+
+    const clusters = extractTracedObjectClusters(frame.elements, layerId, 16);
+    if (clusters.length <= 1) return clusters.length;
+
+    const createdLayers: LayerMeta[] = [];
+    const elToLayer = new Map<string, string>();
+
+    clusters.forEach((cluster, idx) => {
+      const targetLayerId =
+        idx === 0
+          ? layerId
+          : `layer-traced-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 4)}`;
+      if (idx > 0) {
+        createdLayers.push({
+          id: targetLayerId,
+          name: cluster.suggestedName,
+          visible: true,
+          opacity: 1,
+          peg: {
+            parentLayerId: null,
+            pivotX: cluster.center.x,
+            pivotY: cluster.center.y,
+            offsetX: 0,
+            offsetY: 0,
+            rotation: 0,
+            scaleX: 1,
+            scaleY: 1,
+          },
+        });
+      }
+      for (const elId of cluster.elementIds) {
+        elToLayer.set(elId, targetLayerId);
+      }
+    });
+
+    const nextLayers = latest.layers
+      .map((l) =>
+        l.id === layerId
+          ? {
+              ...l,
+              name: clusters[0].suggestedName,
+              peg: {
+                ...(l.peg || {
+                  parentLayerId: null,
+                  offsetX: 0,
+                  offsetY: 0,
+                  rotation: 0,
+                  scaleX: 1,
+                  scaleY: 1,
+                }),
+                pivotX: clusters[0].center.x,
+                pivotY: clusters[0].center.y,
+              },
+            }
+          : l
+      )
+      .concat(createdLayers);
+
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === fIdx
+        ? {
+            ...f,
+            elements: f.elements.map((el) =>
+              elToLayer.has(el.id) ? { ...el, layerId: elToLayer.get(el.id)! } : el
+            ),
+          }
+        : f
+    );
+
+    const curElems = nextFrames[fIdx]?.elements || [];
+    let nextGraph = syncGraphWithLayers(
+      latest.objectNodeGraph,
+      nextLayers,
+      curElems,
+      latest.width,
+      latest.height,
+      materials
+    );
+    const createdLayerIds = new Set([layerId, ...createdLayers.map((l) => l.id)]);
+    nextGraph = {
+      ...nextGraph,
+      nodes: nextGraph.nodes.map((n, idx) =>
+        createdLayerIds.has(n.layerId)
+          ? {
+              ...n,
+              kind: 'traced-object',
+              role:
+                clusters.find((c) => c.suggestedName === n.label)?.suggestedRole || n.role,
+              customTypeLabel: `Trazo ${idx + 1}`,
+            }
+          : n
+      ),
+    };
+    nextGraph = autoConnectObjectNodes(nextGraph, latest.width, latest.height).graph;
+    const updatedProj = applyObjectGraphToProject(
+      { ...latest, layers: nextLayers, frames: nextFrames },
+      nextGraph
+    );
+    commitProjectChange(updatedProj);
+    return clusters.length;
+  };
+
+  const handleCreateStarterBodyKit = () => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const w = latest.width;
+    const h = latest.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    const s = Math.min(w, h) / 1080;
+
+    const specs: Array<{
+      name: string;
+      role: ObjectNodePartRole;
+      type: 'rect' | 'circle';
+      x: number;
+      y: number;
+      rw: number;
+      rh: number;
+      fill: string;
+      pivX: number;
+      pivY: number;
+    }> = [
+      { name: 'Torso', role: 'torso', type: 'rect', x: cx - 58 * s, y: cy - 90 * s, rw: 116 * s, rh: 170 * s, fill: '#38bdf8', pivX: cx, pivY: cy - 10 * s },
+      { name: 'Cabeza', role: 'head', type: 'circle', x: cx - 52 * s, y: cy - 210 * s, rw: 104 * s, rh: 104 * s, fill: '#bae6fd', pivX: cx, pivY: cy - 105 * s },
+      { name: 'Brazo Izq', role: 'arm-l', type: 'rect', x: cx - 155 * s, y: cy - 82 * s, rw: 82 * s, rh: 36 * s, fill: '#34d399', pivX: cx - 64 * s, pivY: cy - 64 * s },
+      { name: 'Mano Izq', role: 'hand-l', type: 'circle', x: cx - 205 * s, y: cy - 86 * s, rw: 44 * s, rh: 44 * s, fill: '#a7f3d0', pivX: cx - 160 * s, pivY: cy - 64 * s },
+      { name: 'Brazo Der', role: 'arm-r', type: 'rect', x: cx + 73 * s, y: cy - 82 * s, rw: 82 * s, rh: 36 * s, fill: '#10b981', pivX: cx + 64 * s, pivY: cy - 64 * s },
+      { name: 'Mano Der', role: 'hand-r', type: 'circle', x: cx + 161 * s, y: cy - 86 * s, rw: 44 * s, rh: 44 * s, fill: '#6ee7b7', pivX: cx + 160 * s, pivY: cy - 64 * s },
+      { name: 'Pierna Izq', role: 'leg-l', type: 'rect', x: cx - 48 * s, y: cy + 88 * s, rw: 38 * s, rh: 135 * s, fill: '#fbbf24', pivX: cx - 29 * s, pivY: cy + 92 * s },
+      { name: 'Pie Izq', role: 'foot-l', type: 'rect', x: cx - 62 * s, y: cy + 228 * s, rw: 56 * s, rh: 28 * s, fill: '#fde68a', pivX: cx - 29 * s, pivY: cy + 228 * s },
+      { name: 'Pierna Der', role: 'leg-r', type: 'rect', x: cx + 10 * s, y: cy + 88 * s, rw: 38 * s, rh: 135 * s, fill: '#f59e0b', pivX: cx + 29 * s, pivY: cy + 92 * s },
+      { name: 'Pie Der', role: 'foot-r', type: 'rect', x: cx + 6 * s, y: cy + 228 * s, rw: 56 * s, rh: 28 * s, fill: '#fef08a', pivX: cx + 29 * s, pivY: cy + 228 * s },
+    ];
+
+    const ts = Date.now();
+    const addedLayers: LayerMeta[] = [];
+    const addedElements: CanvasElement[] = [];
+
+    specs.forEach((sp, i) => {
+      const existing = latest.layers.find(
+        (l) => l.name.trim().toLowerCase() === sp.name.toLowerCase()
+      );
+      if (existing) return;
+      const lId = `layer-kit-${ts}-${i}`;
+      addedLayers.push({
+        id: lId,
+        name: sp.name,
+        visible: true,
+        opacity: 1,
+        peg: {
+          parentLayerId: null,
+          pivotX: Math.round(sp.pivX),
+          pivotY: Math.round(sp.pivY),
+          offsetX: 0,
+          offsetY: 0,
+          rotation: 0,
+          scaleX: 1,
+          scaleY: 1,
+        },
+      });
+      addedElements.push({
+        id: `el-kit-${ts}-${i}`,
+        layerId: lId,
+        type: sp.type,
+        x: Math.round(sp.x),
+        y: Math.round(sp.y),
+        width: Math.round(sp.rw),
+        height: Math.round(sp.rh),
+        fill: sp.fill,
+        stroke: '#0f172a',
+        strokeWidth: 4,
+        opacity: 1,
+      });
+    });
+
+    const nextLayers = [...latest.layers, ...addedLayers];
+    const nextFrames = latest.frames.map((f, idx) =>
+      idx === fIdx ? { ...f, elements: [...f.elements, ...addedElements] } : f
+    );
+    const curElems = nextFrames[fIdx]?.elements || [];
+    let nextGraph = syncGraphWithLayers(
+      latest.objectNodeGraph,
+      nextLayers,
+      curElems,
+      w,
+      h,
+      materials
+    );
+    nextGraph = autoConnectObjectNodes(nextGraph, w, h).graph;
+    const updatedProj = applyObjectGraphToProject(
+      { ...latest, layers: nextLayers, frames: nextFrames },
+      nextGraph
+    );
+    commitProjectChange(updatedProj);
+    const torsoLayer = updatedProj.layers.find((l) => l.name === 'Torso');
+    if (torsoLayer) setActiveLayerId(torsoLayer.id);
+  };
+
+  const handleCreateCustomNodeLayer = (
+    label: string,
+    role: ObjectNodePartRole,
+    parentNodeId?: string | null
+  ): string | null => {
+    const latest = projectRef.current;
+    const fIdx = currentFrameIndexRef.current;
+    const lId = `layer-custom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const newLayer: LayerMeta = {
+      id: lId,
+      name: label,
+      visible: true,
+      opacity: 1,
+      peg: {
+        parentLayerId: null,
+        pivotX: Math.round(latest.width / 2),
+        pivotY: Math.round(latest.height / 2),
+        offsetX: 0,
+        offsetY: 0,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+    };
+    const nextLayers = [...latest.layers, newLayer];
+    const curElems = latest.frames[fIdx]?.elements || [];
+    let nextGraph = syncGraphWithLayers(
+      latest.objectNodeGraph,
+      nextLayers,
+      curElems,
+      latest.width,
+      latest.height,
+      materials
+    );
+    const newNodeId = `node-${lId}`;
+    nextGraph = {
+      ...nextGraph,
+      nodes: nextGraph.nodes.map((n: ObjectNodeItem) =>
+        n.id === newNodeId ? { ...n, role, kind: 'layer', label } : n
+      ),
+    };
+    if (parentNodeId && parentNodeId !== newNodeId) {
+      nextGraph = upsertObjectNodeLink(nextGraph, parentNodeId, newNodeId).graph;
+    }
+    const updatedProj = applyObjectGraphToProject(
+      { ...latest, layers: nextLayers },
+      nextGraph
+    );
+    commitProjectChange(updatedProj);
+    setActiveLayerId(lId);
+    return newNodeId;
   };
 
   // Frame operations
@@ -7489,6 +7898,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setLightScopeCount(Math.min(3, Math.max(1, project.frames.length - currentFrameIndex)));
     setLightCustomFrames([currentFrameIndex]);
     setLightScopeOpen(false);
+    setLightAdjustOpen(false);
     const session = createSmartLightSession(project, currentFrameIndex, activeLayerId, selection);
     if (!session) {
       setSmartLightSession(null);
@@ -7544,7 +7954,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           null,
           smartLightSession.lights,
           smartLightSession.mode,
-          smartLightSession.shadowDepth
+          smartLightSession.shadowDepth,
+          smartLightSession.settings
         );
         if (bakedOther) {
           litData = {
@@ -14934,6 +15345,21 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </button>
 
                   <button
+                    type="button"
+                    data-testid="open-object-nodes-btn"
+                    onClick={() => setObjectNodesOpen(true)}
+                    className={`px-2 py-1.5 rounded-xl border min-h-[36px] flex items-center gap-1 text-xs font-semibold studio-interactive shrink-0 ${
+                      objectNodesOpen
+                        ? 'bg-sky-500/25 border-sky-400/60 text-white'
+                        : 'bg-neutral-800/35 hover:bg-neutral-800/60 border-sky-400/35 text-neutral-200'
+                    }`}
+                    title="Conectar materiales, capas y objetos trazados por nodos"
+                  >
+                    <Waypoints className="w-3.5 h-3.5 text-sky-300" />
+                    <span className="hidden sm:inline">Nodos</span>
+                  </button>
+
+                  <button
                     onClick={() => setStudio3DOpen(true)}
                     className="px-2 py-1.5 rounded-xl bg-neutral-800/25 hover:bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 min-h-[36px] flex items-center gap-1 text-xs font-semibold studio-interactive shrink-0"
                     title="Referencia 3D Articulable (.glb, .fbx, .obj, .stl...)"
@@ -17458,24 +17884,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             {smartLightSession ? (
               <>
                 <div className="flex items-center gap-1 bg-neutral-950 rounded-xl p-1 border border-neutral-800 shrink-0">
-                  {(['soft', 'cel'] as SmartLightMode[]).map((m) => (
+                  {(['soft', 'cel', 'cinematic'] as SmartLightMode[]).map((m) => (
                     <button
                       key={m}
+                      type="button"
                       onClick={() =>
                         updateSmartLightSession((prev) => ({ ...prev, mode: m }))
                       }
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap min-h-[34px] ${
                         smartLightSession.mode === m
-                          ? 'bg-neutral-700 text-neutral-950'
+                          ? 'bg-neutral-200 text-neutral-950'
                           : 'text-neutral-300 hover:bg-neutral-800'
                       }`}
                     >
-                      {m === 'soft' ? 'Suave' : 'Cel'}
+                      {m === 'soft' ? 'Suave' : m === 'cel' ? 'Cel' : 'Cine'}
                     </button>
                   ))}
                 </div>
 
-                {/* Light bulb color tint dots */}
+                {/* Light bulb color tint dots + custom color */}
                 <div className="flex items-center gap-1.5 shrink-0">
                   {['#ffe8a3', '#ffffff', '#93c5fd', '#f9a8d4', '#fdba74'].map((hex) => {
                     const selLight =
@@ -17486,6 +17913,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     return (
                       <button
                         key={hex}
+                        type="button"
                         onClick={() =>
                           updateSmartLightSession((prev) => ({
                             ...prev,
@@ -17496,12 +17924,35 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         }
                         style={{ backgroundColor: hex }}
                         className={`w-6 h-6 rounded-full border-2 shrink-0 ${
-                          active ? 'border-neutral-400 scale-110' : 'border-neutral-700'
+                          active ? 'border-white scale-110' : 'border-neutral-700'
                         }`}
+                        aria-label={`Color de luz ${hex}`}
                         title="Color de luz"
                       />
                     );
                   })}
+                  <input
+                    type="color"
+                    aria-label="Color personalizado de luz"
+                    value={
+                      (
+                        smartLightSession.lights.find(
+                          (l) => l.id === smartLightSession.selectedLightId
+                        ) || smartLightSession.lights[0]
+                      )?.color || '#ffe8a3'
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      updateSmartLightSession((prev) => ({
+                        ...prev,
+                        lights: prev.lights.map((l) =>
+                          l.id === prev.selectedLightId ? { ...l, color: val } : l
+                        ),
+                      }));
+                    }}
+                    className="w-7 h-7 rounded-lg bg-transparent border border-neutral-700 cursor-pointer shrink-0"
+                    title="Color personalizado de luz"
+                  />
                 </div>
 
                 {/* Shadow depth slider */}
@@ -17511,7 +17962,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </span>
                   <input
                     type="range"
-                    min={0.2}
+                    aria-label="Profundidad de sombra"
+                    min={0.15}
                     max={1}
                     step={0.05}
                     value={smartLightSession.shadowDepth}
@@ -17524,8 +17976,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   />
                 </div>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLightAdjustOpen((o) => !o);
+                    setLightScopeOpen(false);
+                  }}
+                  aria-expanded={lightAdjustOpen}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[36px] flex items-center gap-1 shrink-0 ${
+                    lightAdjustOpen
+                      ? 'bg-neutral-200 border-white text-neutral-950'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-200 hover:bg-neutral-700'
+                  }`}
+                  title="Ajustes avanzados de luz y sombreado realista"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Ajustes</span>
+                </button>
+
                 {smartLightSession.lights.length < 3 && (
                   <button
+                    type="button"
                     onClick={() =>
                       updateSmartLightSession((prev) => {
                         const newId = `light-${Date.now()}`;
@@ -17540,13 +18011,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                               y: Math.round(project.height * 0.28),
                               radius: Math.max(220, Math.round(project.width * 0.45)),
                               color: '#93c5fd',
-                              intensity: 0.9,
+                              intensity: 0.95,
+                              elevation: 0.48,
+                              hardness: 0.55,
                             },
                           ],
                         };
                       })
                     }
-                    className="px-2.5 py-1.5 rounded-xl bg-neutral-800/20 border border-neutral-500/50 text-neutral-300 text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                    className="px-2.5 py-1.5 rounded-xl bg-neutral-800/40 border border-neutral-500/50 text-neutral-200 text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 shrink-0"
                     title="Agregar otro foquito"
                   >
                     <Plus className="w-3.5 h-3.5" /> Luz
@@ -17555,6 +18028,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 {smartLightSession.lights.length > 1 && (
                   <button
+                    type="button"
                     onClick={() =>
                       updateSmartLightSession((prev) => {
                         const rem = prev.lights.filter((l) => l.id !== prev.selectedLightId);
@@ -17566,6 +18040,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                       })
                     }
                     className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0"
+                    aria-label="Eliminar foquito seleccionado"
                     title="Eliminar foquito seleccionado"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -17574,10 +18049,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
                 {!isDrawingOnly && project.frames.length > 1 && (
                   <button
-                    onClick={() => setLightScopeOpen((o) => !o)}
-                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                    type="button"
+                    onClick={() => {
+                      setLightScopeOpen((o) => !o);
+                      setLightAdjustOpen(false);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border whitespace-nowrap min-h-[36px] flex items-center gap-1 shrink-0 ${
                       lightScopeOpen || lightScopeMode !== 'current'
-                        ? 'bg-neutral-800/20 border-neutral-400 text-neutral-200'
+                        ? 'bg-neutral-800/40 border-neutral-400 text-white'
                         : 'bg-neutral-800 border-neutral-700 text-neutral-200'
                     }`}
                     title="Elegir en qué fotogramas aplicar el foquito"
@@ -17596,27 +18075,32 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 )}
 
                 <button
+                  type="button"
                   onClick={handleApplySmartLight}
-                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 hover:bg-neutral-600 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-200 hover:bg-white text-neutral-950 whitespace-nowrap min-h-[36px] flex items-center gap-1 shrink-0"
                 >
                   <Check className="w-3.5 h-3.5" /> Aplicar
                 </button>
               </>
             ) : (
               <button
+                type="button"
                 onClick={activateSmartLightTool}
-                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-700 text-neutral-950 whitespace-nowrap min-h-[36px]"
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-neutral-200 text-neutral-950 whitespace-nowrap min-h-[36px]"
               >
                 Detectar relleno
               </button>
             )}
             <button
+              type="button"
               onClick={() => {
                 setSmartLightSession(null);
                 setLightScopeOpen(false);
+                setLightAdjustOpen(false);
                 setSelectedTool('pencil');
               }}
               className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white text-xs font-semibold min-h-[36px] flex items-center gap-1 shrink-0"
+              aria-label="Cancelar iluminación"
               title="Cancelar iluminación"
             >
               <X className="w-3.5 h-3.5" />
@@ -17624,6 +18108,325 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </button>
           </div>
         )}
+
+        {/* SMART LIGHT REALISM & SHADING ADJUSTMENT DRAWER */}
+        {selectedTool === 'smart-light' &&
+          smartLightSession &&
+          lightAdjustOpen &&
+          !isPlaying && (() => {
+            const selLight =
+              smartLightSession.lights.find(
+                (l) => l.id === smartLightSession.selectedLightId
+              ) || smartLightSession.lights[0];
+            const scene = smartLightSession.settings || createDefaultSmartLightSettings();
+            const updateScene = (patch: Partial<typeof scene>) =>
+              updateSmartLightSession((prev) => ({
+                ...prev,
+                settings: { ...(prev.settings || createDefaultSmartLightSettings()), ...patch },
+              }));
+            const updateSelLight = (patch: Partial<typeof selLight>) =>
+              updateSmartLightSession((prev) => ({
+                ...prev,
+                lights: prev.lights.map((l) =>
+                  l.id === selLight.id ? { ...l, ...patch } : l
+                ),
+              }));
+            const maxRadius = Math.max(420, Math.round(project.width * 1.45));
+            return (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="w-[min(500px,calc(100vw-24px))] max-h-[42dvh] overflow-y-auto overflow-x-hidden bg-neutral-900/95 backdrop-blur-md border border-neutral-500/50 rounded-2xl p-3 shadow-2xl z-30 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Lightbulb className="w-3.5 h-3.5 text-amber-300" />
+                    Motor de Luz y Sombreado
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLightAdjustOpen(false)}
+                    aria-label="Cerrar ajustes de luz"
+                    className="p-1 rounded-lg text-neutral-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Quick Lighting Presets */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {SMART_LIGHT_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        updateSmartLightSession((prev) => ({
+                          ...prev,
+                          mode: preset.mode,
+                          shadowDepth: preset.shadowDepth,
+                          settings: { ...preset.settings },
+                          lights: prev.lights.map((l) =>
+                            l.id === selLight.id ? { ...l, elevation: preset.elevation } : l
+                          ),
+                        }))
+                      }
+                      className="px-2.5 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 text-[11px] font-semibold whitespace-nowrap shrink-0"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Selected Light Source Controls */}
+                <div className="bg-neutral-950/90 border border-neutral-800 rounded-xl p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-neutral-300">
+                      Foquito seleccionado
+                    </span>
+                    {smartLightSession.lights.length > 1 && (
+                      <div className="flex items-center gap-1">
+                        {smartLightSession.lights.map((l, i) => (
+                          <button
+                            key={l.id}
+                            type="button"
+                            onClick={() =>
+                              updateSmartLightSession((prev) => ({
+                                ...prev,
+                                selectedLightId: l.id,
+                              }))
+                            }
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                              l.id === selLight.id
+                                ? 'bg-neutral-200 text-neutral-950'
+                                : 'bg-neutral-800 text-neutral-300'
+                            }`}
+                          >
+                            Luz {i + 1}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Intensidad</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(selLight.intensity * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Intensidad del foquito"
+                        min={0.2}
+                        max={2.4}
+                        step={0.05}
+                        value={selLight.intensity}
+                        onChange={(e) => updateSelLight({ intensity: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Altura Z</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round((selLight.elevation ?? 0.48) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Altura Z del foquito"
+                        min={0.14}
+                        max={1.7}
+                        step={0.04}
+                        value={selLight.elevation ?? 0.48}
+                        onChange={(e) => updateSelLight({ elevation: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Radio</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(selLight.radius)}px
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Radio del foquito"
+                        min={70}
+                        max={maxRadius}
+                        step={8}
+                        value={selLight.radius}
+                        onChange={(e) => updateSelLight({ radius: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Alcance Haz</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round((selLight.hardness ?? 0.55) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Alcance del haz"
+                        min={0.15}
+                        max={1}
+                        step={0.05}
+                        value={selLight.hardness ?? 0.55}
+                        onChange={(e) => updateSelLight({ hardness: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Global Surface & Shadow Engine Controls */}
+                <div className="bg-neutral-950/90 border border-neutral-800 rounded-xl p-2.5 space-y-2.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Luz Ambiental</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(scene.ambientLevel * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Luz ambiental"
+                        min={0}
+                        max={0.65}
+                        step={0.02}
+                        value={scene.ambientLevel}
+                        onChange={(e) => updateScene({ ambientLevel: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Sombras 3D</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(scene.castShadows * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Sombras 3D proyectadas"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={scene.castShadows}
+                        onChange={(e) => updateScene({ castShadows: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Volumen 3D</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(scene.reliefDepth * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Volumen 3D"
+                        min={0.2}
+                        max={2}
+                        step={0.05}
+                        value={scene.reliefDepth}
+                        onChange={(e) => updateScene({ reliefDepth: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Especular</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(scene.specularStrength * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Brillo especular"
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        value={scene.specularStrength}
+                        onChange={(e) => updateScene({ specularStrength: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Luz Borde (Rim)</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(scene.rimStrength * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Luz de borde Rim"
+                        min={0}
+                        max={1.5}
+                        step={0.05}
+                        value={scene.rimStrength}
+                        onChange={(e) => updateScene({ rimStrength: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] mb-1">
+                        <span className="text-neutral-300 truncate">Suavidad</span>
+                        <span className="font-mono tabular-nums text-neutral-300 shrink-0">
+                          {Math.round(scene.softness * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label="Suavidad de transición"
+                        min={0.05}
+                        max={1}
+                        step={0.05}
+                        value={scene.softness}
+                        onChange={(e) => updateScene({ softness: Number(e.target.value) })}
+                        className="w-full studio-slider"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[11px] font-medium text-neutral-300 shrink-0">
+                      Tinte de sombra
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(
+                        [
+                          { id: 'auto', label: 'Auto' },
+                          { id: 'cool', label: 'Frío' },
+                          { id: 'warm', label: 'Cálido' },
+                          { id: 'neutral', label: 'Neutro' },
+                        ] as { id: SmartLightShadowTint; label: string }[]
+                      ).map((tintOpt) => (
+                        <button
+                          key={tintOpt.id}
+                          type="button"
+                          onClick={() => updateScene({ shadowTint: tintOpt.id })}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-semibold ${
+                            scene.shadowTint === tintOpt.id
+                              ? 'bg-neutral-200 text-neutral-950'
+                              : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                          }`}
+                        >
+                          {tintOpt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
         {/* SMART LIGHT FRAME SCOPE DROPDOWN DRAWER */}
         {selectedTool === 'smart-light' &&
@@ -17634,7 +18437,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           !isPlaying && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute top-16 left-1/2 -translate-x-1/2 w-[92vw] max-w-md bg-neutral-900/95 backdrop-blur-md border border-neutral-500/50 rounded-2xl p-3 shadow-2xl z-30 space-y-2.5"
+              className="w-[min(440px,calc(100vw-24px))] bg-neutral-900/95 backdrop-blur-md border border-neutral-500/50 rounded-2xl p-3 shadow-2xl z-30 space-y-2.5"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-neutral-200">
@@ -17661,7 +18464,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     onClick={() => setLightScopeMode(opt.id)}
                     className={`py-2 px-2 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[36px] ${
                       lightScopeMode === opt.id
-                        ? 'bg-neutral-700 text-neutral-950'
+                        ? 'bg-neutral-200 text-neutral-950'
                         : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
                     }`}
                   >
@@ -17716,7 +18519,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                         }
                         className={`min-w-[36px] h-9 px-2 rounded-lg text-xs font-mono tabular-nums font-semibold border ${
                           picked
-                            ? 'bg-neutral-700 border-neutral-400 text-neutral-950'
+                            ? 'bg-neutral-200 border-white text-neutral-950'
                             : 'bg-neutral-950 border-neutral-700 text-neutral-400'
                         }`}
                       >
@@ -24773,6 +25576,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onSaveCustomDynamicBackgroundMaterial={handleSaveCustomDynamicBackgroundMaterial}
         onUpdateDynamicBackground={handleUpdateDynamicBackground}
         onClearDynamicBackground={handleClearDynamicBackground}
+        onOpenObjectNodes={() => setObjectNodesOpen(true)}
       />
 
       {/* GEAR SETTINGS MODAL */}
@@ -24965,6 +25769,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onDuplicateFrameToEnd={handleDuplicateFrameToEnd}
         onOpenNovelMechanics={() => setNovelMechanicsOpen(true)}
         onOpenRiggingPro={() => setRiggingProOpen(true)}
+        onOpenObjectNodes={() => setObjectNodesOpen(true)}
         keybinds={keybinds}
         onUpdateKeybinds={handleUpdateKeybinds}
         onResetKeybinds={handleResetKeybinds}
@@ -25028,10 +25833,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onChangeAnchorMode={setBoneAnchorMode}
         onAutoAssembleRig={handleAutoAssembleRig}
         onExecuteRigInterpreter={handleExecuteRigInterpreter}
-
+        onOpenObjectNodes={() => setObjectNodesOpen(true)}
       />
 
-
+      {/* SMART OBJECT & MATERIAL NODE CONNECTOR PANEL */}
+      <ObjectNodeConnectorModal
+        open={objectNodesOpen}
+        onClose={() => setObjectNodesOpen(false)}
+        project={project}
+        currentFrameIndex={currentFrameIndex}
+        activeLayerId={activeLayerId}
+        materials={materials}
+        onApplyGraph={handleApplyObjectNodeGraph}
+        onUpdateNodePose={handleUpdateObjectNodePose}
+        onResetAllNodePoses={handleResetAllObjectNodePoses}
+        onAttachMaterialAsNode={handleAttachMaterialAsNode}
+        onSplitTracedObjectsFromLayer={handleSplitTracedObjectsFromLayer}
+        onCreateStarterBodyKit={handleCreateStarterBodyKit}
+        onCreateCustomNodeLayer={handleCreateCustomNodeLayer}
+        onSelectLayer={(lId) => setActiveLayerId(lId)}
+        showToastMsg={showToastMsg}
+      />
 
       {/* NODE VIEW COMPOSITOR OVERLAY */}
       <NodeViewOverlay

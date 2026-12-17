@@ -13,6 +13,7 @@ import {
   Wand2,
   Scissors,
   Shield,
+  Waypoints,
 } from 'lucide-react';
 import { Project, ToolType } from '../types/animation';
 import {
@@ -44,7 +45,7 @@ interface RiggingProModalProps {
     anchorAllVisible?: boolean
   ) => void;
   onExecuteRigInterpreter?: (prompt: string) => boolean;
-
+  onOpenObjectNodes?: () => void;
 }
 
 const INTERPRETER_EXAMPLES = [
@@ -73,7 +74,7 @@ export const RiggingProModal: React.FC<RiggingProModalProps> = ({
   onChangeAnchorMode,
   onAutoAssembleRig,
   onExecuteRigInterpreter,
-
+  onOpenObjectNodes,
 }) => {
   const [activeTab, setActiveTab] = useState<
     'skeleton' | 'chain' | 'rotate' | 'lipsync'
@@ -146,13 +147,28 @@ export const RiggingProModal: React.FC<RiggingProModalProps> = ({
               Rigging 2D, Cadena por Inercia & Intérprete
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenObjectNodes && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenObjectNodes();
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              >
+                <Waypoints className="w-3.5 h-3.5" />
+                <span>Nodos de Objetos</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Tabs */}

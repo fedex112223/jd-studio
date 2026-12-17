@@ -84,6 +84,7 @@ export type UiGlassMode =
   | 'nocturnal'
   | 'christmas'
   | 'newyear2027'
+  | 'frutiger-aero'
   | UnlockableThemeId;
 
 export const UI_GLASS_STORAGE_KEY = 'jdstudio_ui_glass_mode_v1';
@@ -199,6 +200,7 @@ const VALID_MODES: readonly UiGlassMode[] = [
   'nocturnal',
   'christmas',
   'newyear2027',
+  'frutiger-aero',
   ...UNLOCKABLE_THEME_IDS,
 ];
 
@@ -222,6 +224,7 @@ export function isSignatureUiTheme(mode: UiGlassMode): boolean {
     mode === 'nocturnal' ||
     mode === 'christmas' ||
     mode === 'newyear2027' ||
+    mode === 'frutiger-aero' ||
     isUnlockableThemeId(mode)
   );
 }
@@ -1207,6 +1210,15 @@ export const BASE_UI_GLASS_MODES: UiGlassModeMeta[] = [
     label: 'Año Nuevo 2027',
     shortLabel: '2027',
     description: 'Noche festiva 2027 con luces de bengala, guirnaldas y destellos nocturnos',
+  },
+  {
+    id: 'frutiger-aero',
+    label: 'Frutiger Aero',
+    shortLabel: 'Aero',
+    description: 'Glass mate esmerilado y liquid glass dinámico con rocío de gotas, agua animada y pecera',
+    accentHex: '#22d3ee',
+    secondaryHex: '#4ade80',
+    isNew: true,
   },
 ];
 
@@ -2376,6 +2388,14 @@ function computeBlurFilterStrings(mode: UiGlassMode, blurPx: number): { main: st
       subtle: `blur(${csub}px) saturate(124%)`,
     };
   }
+  if (mode === 'frutiger-aero') {
+    const ab = Math.max(8, Math.round(b * 0.92));
+    const asub = Math.max(6, Math.round(b * 0.68));
+    return {
+      main: `blur(${ab}px) saturate(148%) brightness(1.04)`,
+      subtle: `blur(${asub}px) saturate(135%) brightness(1.02)`,
+    };
+  }
   if (mode === 'newyear2027' || isUnlockableThemeId(mode)) {
     const nb = Math.max(0, Math.round(b * 0.72));
     const nsub = Math.max(0, Math.round(b * 0.5));
@@ -2486,6 +2506,19 @@ export function getGlassModePreviewStyle(
       boxShadow:
         '0 0 16px rgba(251, 191, 36, 0.38), inset 0 1px 1px rgba(254, 240, 138, 0.55)',
       borderColor: 'rgba(251, 191, 36, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'frutiger-aero') {
+    return {
+      backgroundColor: '#0a485e',
+      backgroundImage:
+        'linear-gradient(155deg, rgba(255, 255, 255, 0.42) 0%, rgba(165, 243, 252, 0.16) 28%, rgba(6, 78, 96, 0.28) 54%, rgba(52, 211, 153, 0.24) 100%), url("/assets/aistudio/seedream-4_1__1d5e79e6.jpg")',
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+      boxShadow:
+        'inset 0 1.5px 1px rgba(255, 255, 255, 0.85), inset 0 -1px 1px rgba(34, 211, 238, 0.42), 0 4px 16px rgba(34, 211, 238, 0.35)',
+      borderColor: 'rgba(186, 244, 255, 0.86)',
       backdropFilter: blurFilters.main,
     };
   }
@@ -3279,6 +3312,11 @@ const HOME_BACKDROP_ORB_OVERRIDES: Partial<Record<UiGlassMode, HomeBackdropOrbs>
     topLeft: 'radial-gradient(circle, rgba(251,191,36,0.28) 0%, rgba(244,114,182,0.1) 48%, transparent 74%)',
     midRight: 'radial-gradient(circle, rgba(56,189,248,0.26) 0%, rgba(167,139,250,0.1) 48%, transparent 74%)',
     bottomLeft: 'radial-gradient(circle, rgba(244,114,182,0.22) 0%, transparent 70%)',
+  },
+  'frutiger-aero': {
+    topLeft: 'radial-gradient(circle, rgba(34,211,238,0.34) 0%, rgba(165,243,252,0.14) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(74,222,128,0.28) 0%, rgba(34,211,238,0.12) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(14,165,233,0.3) 0%, transparent 70%)',
   },
 };
 

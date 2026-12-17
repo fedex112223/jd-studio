@@ -172,6 +172,19 @@ export const AMBIENT_THEME_PRESETS: Partial<Record<UiGlassMode, AmbientEffectPre
     count: 24,
     glow: 10,
   },
+  'frutiger-aero': {
+    colors: ['#ffffff', '#e0f2fe', '#67e8f9', '#6ee7b7', '#bae6fd'],
+    shape: 'bubble',
+    shapes: ['bubble', 'bubble', 'orb'],
+    direction: 'up',
+    speed: 0.48,
+    count: 34,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(34,211,238,0.85) 0%, rgba(255,255,255,0.92) 50%, rgba(74,222,128,0.85) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(14,165,233,0.75) 0%, rgba(103,232,249,0.9) 50%, rgba(16,185,129,0.75) 100%)',
+  },
   'zelda-hyrule': {
     colors: ['#fde047', '#34d399', '#fef08a', '#10b981'],
     shape: 'diamond',

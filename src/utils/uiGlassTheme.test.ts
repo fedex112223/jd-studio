@@ -83,7 +83,10 @@ test('UNLOCKABLE_THEME_IDS has 71 unique entries including both 25-theme expansi
     assert.equal(isSignatureUiTheme(id), true, `${id} should be signature theme`);
   }
 
-  assert.equal(UI_GLASS_MODES.length, 81);
+  assert.equal(UI_GLASS_MODES.length, 82);
+  assert.equal(isValidUiGlassMode('frutiger-aero'), true, 'frutiger-aero should be valid UI glass mode');
+  assert.equal(isSignatureUiTheme('frutiger-aero'), true, 'frutiger-aero should be signature theme');
+  assert.equal(isUnlockableThemeId('frutiger-aero'), false, 'frutiger-aero must be free and public');
 });
 
 test('CREATOR_TOP_THEMES matches UNLOCKABLE_THEME_IDS 1:1 with valid codes, colors and metadata', () => {

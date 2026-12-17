@@ -663,6 +663,13 @@ export const GuideVisualPreview: React.FC<GuideVisualPreviewProps> = ({
             <rect x="74" y="28" width="76" height="52" rx="10" fill="#38bdf8" />
           </g>
         );
+      case 'perspectiveShadow':
+        return (
+          <g>
+            <polygon points="88,88 136,88 168,36 108,36" fill="#020617" opacity="0.65" />
+            <rect x="86" y="30" width="52" height="58" rx="10" fill="#38bdf8" />
+          </g>
+        );
       case 'outline':
         return (
           <g>

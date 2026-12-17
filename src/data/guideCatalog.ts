@@ -891,6 +891,17 @@ export const GUIDE_CATALOG_ITEMS: GuideCatalogItem[] = [
     loopSupport: true,
   },
   {
+    id: 'perspectiveShadow',
+    kind: 'effect',
+    name: 'Sombra Paralela (Perspectiva)',
+    category: 'auras',
+    categoryLabel: 'Resplandores y Luces',
+    summary: 'Proyecta una sombra realista sobre el suelo o pared con inclinación, fuga de perspectiva y difuminado progresivo.',
+    howToUse: 'Elige Atrás, Frente o Pared y ajusta Inclinación, Largo, Perspectiva y Degradado.',
+    tip: 'Ideal para apoyar personajes firmemente sobre el piso o crear sombras largas dramáticas.',
+    loopSupport: true,
+  },
+  {
     id: 'outline',
     kind: 'effect',
     name: 'Contorno',

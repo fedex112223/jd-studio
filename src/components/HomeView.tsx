@@ -542,8 +542,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* User-uploaded custom image background layer */}
       <CustomThemeBackgroundLayer glassMode={glassMode} />
 
-      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat & custom-image modes) */}
-      {glassMode !== 'flat' && glassMode !== 'custom-image' && (() => {
+      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat, custom-image, & frutiger-aero modes) */}
+      {glassMode !== 'flat' && glassMode !== 'custom-image' && glassMode !== 'frutiger-aero' && (() => {
         const orbs = getHomeBackdropOrbs(glassMode);
         return (
           <div
@@ -608,6 +608,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
               title="Edición Navidad Nevada"
             >
               Navidad
+            </span>
+          )}
+          {glassMode === 'frutiger-aero' && (
+            <span
+              className="px-2 py-0.5 rounded-lg text-[11px] font-bold tracking-wide bg-cyan-400/25 border border-cyan-200/75 text-cyan-50 shadow-[0_0_14px_rgba(34,211,238,0.45)] whitespace-nowrap"
+              title="Tema Frutiger Aero Público"
+            >
+              Aero
             </span>
           )}
         </div>
@@ -2114,6 +2122,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     <button
                       key={g.id}
                       type="button"
+                      data-testid={`theme-option-${g.id}`}
                       onClick={() => setGlassMode(g.id)}
                       className={`w-full p-3 rounded-2xl border text-left transition-all flex items-center gap-3.5 studio-interactive ${
                         active
@@ -2141,6 +2150,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           {unlockedSpecial && (
                             <span className="px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/45 text-[10px] font-bold text-amber-200">
                               {creatorMode ? 'Creador' : 'Reclamado'}
+                            </span>
+                          )}
+                          {!unlockedSpecial && g.isNew && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-cyan-400/25 border border-cyan-200/60 text-[10px] font-bold text-cyan-100">
+                              Público · Gratis
                             </span>
                           )}
                         </div>
