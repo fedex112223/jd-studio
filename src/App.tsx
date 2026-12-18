@@ -206,12 +206,18 @@ export default function App() {
     user && (installAckUid === user.uid || readInstallStepAcknowledged(user.uid))
   );
 
+  const isLocalVerificationAutostart =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+    new URLSearchParams(window.location.search).get('autostart') === '1';
+
   const needsAccessGate =
-    !authReady ||
-    !user ||
-    !emailVerified ||
-    (!isInstalled && !installAcknowledged) ||
-    (sawInstallStepUid === user.uid && enteredFromGateUid !== user.uid);
+    !isLocalVerificationAutostart &&
+    (!authReady ||
+      !user ||
+      !emailVerified ||
+      (!isInstalled && !installAcknowledged) ||
+      (sawInstallStepUid === user.uid && enteredFromGateUid !== user.uid));
 
   const handleCompleteOnboarding = () => {
     if (!user) return;

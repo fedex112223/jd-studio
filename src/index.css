@@ -1101,13 +1101,26 @@ button:hover .icon-anim-redo {
   text-shadow: 0 1px 3px rgba(4, 20, 44, 0.72);
 }
 
-/* Aero glass window framing */
+/* Aero glass window framing & classic Windows 7 titlebar halo */
 [data-ui-glass="win7-aero"] .studio-matte-ui [role="dialog"] {
   border-color: rgba(24, 58, 99, 0.85) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
     inset 0 0 0 1px rgba(255, 255, 255, 0.7),
     0 22px 54px -10px rgba(3, 16, 38, 0.68) !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui [role="dialog"] > div:first-child {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(214, 236, 255, 0.34) 52%,
+    rgba(182, 218, 250, 0.24) 100%
+  );
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui [role="dialog"] > div:first-child :is(h2, h3) {
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.95), 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 /* Base dark ink directly on Aero glass containers */
@@ -1124,6 +1137,30 @@ button:hover .icon-anim-redo {
   color: #0e223a;
 }
 
+/* Windows 7 Aero frosted Explorer panels (covering every opacity variant like bg-neutral-900/70, /60, /80, /95) */
+[data-ui-glass="win7-aero"] .studio-matte-ui :is(
+  .bg-neutral-900,
+  .bg-neutral-900\/95,
+  .bg-neutral-900\/92,
+  .bg-neutral-900\/90,
+  .bg-neutral-900\/85,
+  .bg-neutral-900\/80,
+  .bg-neutral-900\/75,
+  .bg-neutral-900\/70,
+  .bg-neutral-900\/60,
+  .bg-neutral-900\/50
+):not(button) {
+  background-color: rgba(226, 241, 255, 0.86) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.8) 0%, rgba(218, 236, 253, 0.72) 100%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(136%) !important;
+  backdrop-filter: blur(18px) saturate(136%) !important;
+  border-color: rgba(54, 100, 152, 0.68) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 12px 30px -10px rgba(4, 18, 42, 0.42) !important;
+}
+
 /* Windows 7 Explorer snow-ice inner panes */
 [data-ui-glass="win7-aero"] .studio-matte-ui :is(
   .bg-neutral-950\/95,
@@ -1132,10 +1169,12 @@ button:hover .icon-anim-redo {
   .bg-neutral-950\/85,
   .bg-neutral-950\/80,
   .bg-neutral-950\/75,
-  .bg-neutral-950\/70
+  .bg-neutral-950\/70,
+  div.bg-neutral-950:not(.studio-canvas-desk):not(.min-h-screen),
+  button.relative.bg-neutral-950.h-44
 ) {
-  background-color: rgba(244, 249, 255, 0.95) !important;
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(232, 242, 254, 0.95) 100%) !important;
+  background-color: rgba(244, 249, 255, 0.94) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(230, 241, 254, 0.94) 100%) !important;
   border-color: rgba(112, 148, 188, 0.74) !important;
 }
 
@@ -1147,28 +1186,44 @@ button:hover .icon-anim-redo {
   .bg-black\/20,
   .bg-white\/5,
   .bg-white\/10
-) {
-  background-color: rgba(244, 249, 255, 0.95) !important;
+):not(button) {
+  background-color: rgba(242, 248, 255, 0.92) !important;
   border-color: rgba(126, 160, 198, 0.72) !important;
 }
 
-/* Windows 7 Explorer Theme Option Cards (non-selected bright snow-ice tiles; active becomes Sky-Blue Aero) */
+/* Translucent Emerald/Sky/Rose/Amber notice banners inside HomeView & modals */
+[data-ui-glass="win7-aero"] .studio-matte-ui div:is(.bg-emerald-950\/70, .bg-emerald-950\/60) {
+  background-color: rgba(220, 252, 234, 0.88) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(209, 250, 229, 0.85) 100%) !important;
+  border-color: rgba(16, 152, 92, 0.65) !important;
+  color: #064e3b !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui div.bg-rose-950\/70 {
+  background-color: rgba(255, 228, 232, 0.9) !important;
+  border-color: rgba(220, 38, 38, 0.65) !important;
+  color: #7f1d1d !important;
+}
+
+/* Windows 7 Explorer Theme Option Cards (translucent bright Aero crystal tiles; active becomes Sky-Blue Aero) */
 [data-ui-glass="win7-aero"] .studio-matte-ui button[data-testid^="theme-option-"]:not(.bg-white\/12) {
-  background-color: rgba(246, 250, 255, 0.96) !important;
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(232, 242, 254, 0.96) 100%) !important;
-  border-color: rgba(118, 154, 194, 0.76) !important;
+  background-color: rgba(240, 248, 255, 0.86) !important;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(224, 239, 254, 0.82) 48%, rgba(204, 228, 252, 0.86) 52%, rgba(235, 246, 255, 0.9) 100%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
+  border-color: rgba(102, 144, 190, 0.78) !important;
   color: #0e223a !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 1px 3px rgba(10, 32, 64, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 2px 5px rgba(10, 32, 64, 0.14) !important;
   transition-property: transform, box-shadow, border-color !important;
 }
 
 [data-ui-glass="win7-aero"] .studio-matte-ui button[data-testid^="theme-option-"]:not(.bg-white\/12):hover {
-  background-image: linear-gradient(180deg, #ffffff 0%, #e1f0ff 100%) !important;
-  border-color: #3684d4 !important;
-  box-shadow: inset 0 1px 0 #ffffff, 0 0 8px rgba(56, 189, 248, 0.35) !important;
+  background-image: linear-gradient(180deg, #ffffff 0%, #d9eeff 48%, #b6dcfa 52%, #e3f2ff 100%) !important;
+  border-color: #2f7ac5 !important;
+  box-shadow: inset 0 1px 0 #ffffff, 0 0 10px rgba(56, 189, 248, 0.48) !important;
 }
 
-/* Scoped dark-on-light ink ONLY inside bright Aero panels & chrome buttons (never bare desktop headings or dark badges/semantic buttons) */
+/* Scoped dark-on-light ink ONLY inside bright Aero panels & silver-ice chrome buttons */
 [data-ui-glass="win7-aero"] .studio-matte-ui :is(
   .frosted-matte,
   .frosted-matte-subtle,
@@ -1178,8 +1233,8 @@ button:hover .icon-anim-redo {
   [class*="bg-neutral-950/"],
   .tool-bar-slot > div,
   [role="dialog"],
-  button:not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-emerald-500):not(.bg-rose-500):not(.bg-blue-500):not(.bg-sky-500):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([style*="background"])
-) :is(.text-white, .text-neutral-100, .text-neutral-200):not(
+  button:not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-violet-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-teal-600):not(.bg-emerald-500):not(.bg-rose-500):not(.bg-red-500):not(.bg-blue-500):not(.bg-sky-500):not(.bg-amber-500):not(.bg-amber-400):not(.bg-yellow-500):not(.bg-indigo-500):not(.bg-purple-500):not(.bg-violet-500):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-indigo-500\/20):not(.bg-violet-500\/20):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([class*="bg-gradient"]):not([aria-pressed="true"]):not([aria-selected="true"]):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]):not([style*="background"])
+) :is(.text-white, .text-neutral-100, .text-neutral-200, .text-neutral-950):not(.tiktok-keep-white):not(
   :is(
     .bg-emerald-600,
     .bg-rose-600,
@@ -1188,26 +1243,49 @@ button:hover .icon-anim-redo {
     .bg-sky-600,
     .bg-indigo-600,
     .bg-purple-600,
+    .bg-violet-600,
     .bg-amber-600,
     .bg-cyan-600,
+    .bg-teal-600,
     .bg-emerald-500,
     .bg-rose-500,
+    .bg-red-500,
     .bg-blue-500,
     .bg-sky-500,
+    .bg-amber-500,
+    .bg-amber-400,
+    .bg-yellow-500,
+    .bg-indigo-500,
+    .bg-purple-500,
+    .bg-violet-500,
+    .bg-emerald-500\/15,
+    .bg-emerald-500\/20,
+    .bg-emerald-500\/25,
+    .bg-sky-500\/15,
+    .bg-sky-500\/20,
+    .bg-amber-500\/15,
+    .bg-amber-500\/20,
+    .bg-rose-500\/15,
+    .bg-rose-500\/20,
+    .bg-indigo-500\/20,
+    .bg-violet-500\/20,
     .bg-neutral-200,
     .bg-neutral-700,
     .bg-white\/12,
+    [class*="bg-gradient"],
     [aria-pressed="true"],
     [aria-selected="true"],
     button[title="Cerrar"],
     button[aria-label*="Cerrar"],
+    button[title*="Eliminar"],
+    button[aria-label*="Eliminar"],
     .bg-black\/55,
     .bg-black\/60,
     .bg-black\/70,
     .bg-black\/80,
     [style*="linear-gradient"]
   ) *
-):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-black\/55):not(.bg-black\/60):not(.bg-black\/70):not(.bg-black\/80) {
+):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-black\/55):not(.bg-black\/60):not(.bg-black\/70):not(.bg-black\/80) {
   color: #0e223a !important;
 }
 
@@ -1220,10 +1298,11 @@ button:hover .icon-anim-redo {
   [class*="bg-neutral-950/"],
   .tool-bar-slot > div,
   [role="dialog"],
-  button:not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([style*="background"])
-) :is(.text-neutral-300, .text-neutral-300\/80, .text-neutral-400, .text-neutral-500):not(
+  button:not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-violet-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-teal-600):not(.bg-emerald-500):not(.bg-rose-500):not(.bg-red-500):not(.bg-blue-500):not(.bg-sky-500):not(.bg-amber-500):not(.bg-indigo-500):not(.bg-purple-500):not(.bg-violet-500):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([class*="bg-gradient"]):not([aria-pressed="true"]):not([aria-selected="true"]):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]):not([style*="background"])
+) :is(.text-neutral-300, .text-neutral-300\/80, .text-neutral-400, .text-neutral-500):not(.tiktok-keep-white):not(
   :is(
     .bg-emerald-600,
+    .bg-emerald-500,
     .bg-rose-600,
     .bg-red-600,
     .bg-blue-600,
@@ -1232,19 +1311,25 @@ button:hover .icon-anim-redo {
     .bg-purple-600,
     .bg-amber-600,
     .bg-cyan-600,
+    .bg-emerald-500\/15,
+    .bg-emerald-500\/20,
+    .bg-emerald-500\/25,
     .bg-neutral-200,
     .bg-neutral-700,
     .bg-white\/12,
+    [class*="bg-gradient"],
     [aria-pressed="true"],
     [aria-selected="true"],
     button[title="Cerrar"],
-    button[aria-label*="Cerrar"]
+    button[aria-label*="Cerrar"],
+    button[title*="Eliminar"],
+    button[aria-label*="Eliminar"]
   ) *
 ) {
   color: #2c4b6e !important;
 }
 
-/* Darken light pastel accents inside light Aero surfaces for high contrast */
+/* Darken light pastel accents inside light Aero surfaces for high contrast (never on semantic colored buttons) */
 [data-ui-glass="win7-aero"] .studio-matte-ui :is(
   .frosted-matte,
   .frosted-matte-subtle,
@@ -1254,8 +1339,8 @@ button:hover .icon-anim-redo {
   [class*="bg-neutral-950/"],
   .tool-bar-slot > div,
   [role="dialog"]
-) :is(.text-sky-100, .text-sky-200, .text-sky-300, .text-cyan-100, .text-cyan-200, .text-cyan-300):not(
-  :is(.bg-neutral-200, .bg-neutral-700, .bg-white\/12, .bg-sky-600, .bg-blue-600, .bg-cyan-600, [aria-pressed="true"], [aria-selected="true"]) *
+) :is(.text-sky-100, .text-sky-200, .text-sky-300, .text-cyan-100, .text-cyan-200, .text-cyan-300):not(button):not(
+  :is(.bg-neutral-200, .bg-neutral-700, .bg-white\/12, .bg-sky-600, .bg-sky-500, .bg-blue-600, .bg-blue-500, .bg-cyan-600, .bg-sky-500\/15, .bg-sky-500\/20, [aria-pressed="true"], [aria-selected="true"]) *
 ) {
   color: #0a4c8a !important;
 }
@@ -1269,8 +1354,8 @@ button:hover .icon-anim-redo {
   [class*="bg-neutral-950/"],
   .tool-bar-slot > div,
   [role="dialog"]
-) :is(.text-violet-100, .text-violet-200, .text-violet-300, .text-purple-100, .text-purple-200, .text-purple-300, .text-indigo-200, .text-indigo-300):not(
-  :is(.bg-indigo-600, .bg-purple-600, .bg-indigo-500\/85, .bg-neutral-200, .bg-neutral-700, .bg-white\/12) *
+) :is(.text-violet-100, .text-violet-200, .text-violet-300, .text-purple-100, .text-purple-200, .text-purple-300, .text-indigo-200, .text-indigo-300):not(button):not(
+  :is(.bg-indigo-600, .bg-purple-600, .bg-violet-600, .bg-indigo-500, .bg-purple-500, .bg-violet-500, .bg-indigo-500\/20, .bg-violet-500\/20, .bg-indigo-500\/85, .bg-neutral-200, .bg-neutral-700, .bg-white\/12) *
 ) {
   color: #4c1d95 !important;
 }
@@ -1284,8 +1369,8 @@ button:hover .icon-anim-redo {
   [class*="bg-neutral-950/"],
   .tool-bar-slot > div,
   [role="dialog"]
-) :is(.text-emerald-100, .text-emerald-200, .text-emerald-300):not(
-  :is(.bg-emerald-600, .bg-neutral-200, .bg-neutral-700, .bg-white\/12) *
+) :is(.text-emerald-100, .text-emerald-200, .text-emerald-300):not(button):not(
+  :is(.bg-emerald-600, .bg-emerald-500, .bg-emerald-500\/15, .bg-emerald-500\/20, .bg-emerald-500\/25, .bg-neutral-200, .bg-neutral-700, .bg-white\/12) *
 ) {
   color: #065f46 !important;
 }
@@ -1299,8 +1384,8 @@ button:hover .icon-anim-redo {
   [class*="bg-neutral-950/"],
   .tool-bar-slot > div,
   [role="dialog"]
-) :is(.text-amber-100, .text-amber-200, .text-amber-300):not(
-  :is(.bg-amber-600, .bg-neutral-200, .bg-neutral-700, .bg-white\/12) *
+) :is(.text-amber-100, .text-amber-200, .text-amber-300):not(button):not(
+  :is(.bg-amber-600, .bg-amber-500, .bg-amber-400, .bg-amber-500\/15, .bg-amber-500\/20, .bg-neutral-200, .bg-neutral-700, .bg-white\/12) *
 ) {
   color: #78350f !important;
 }
@@ -1314,136 +1399,357 @@ button:hover .icon-anim-redo {
   [class*="bg-neutral-950/"],
   .tool-bar-slot > div,
   [role="dialog"]
-) :is(.text-rose-200, .text-rose-300, .text-red-200, .text-red-300):not(
-  :is(.bg-rose-600, .bg-red-600, .bg-neutral-200, .bg-neutral-700, button[title="Cerrar"], button[aria-label*="Cerrar"]) *
+) :is(.text-rose-200, .text-rose-300, .text-red-200, .text-red-300):not(button):not(
+  :is(.bg-rose-600, .bg-rose-500, .bg-red-600, .bg-red-500, .bg-rose-500\/15, .bg-rose-500\/20, .bg-neutral-200, .bg-neutral-700, button[title="Cerrar"], button[aria-label*="Cerrar"], button[title*="Eliminar"], button[aria-label*="Eliminar"]) *
 ) {
   color: #991b1b !important;
 }
 
-/* Windows 7 Silver-Ice Beveled Chrome Buttons (including standalone frosted-matte / bg-neutral-900/800 buttons) */
-[data-ui-glass="win7-aero"] .studio-matte-ui :is(
-  .frosted-matte,
-  .frosted-matte-subtle,
-  header,
-  footer,
-  [class*="bg-neutral-900"],
-  [class*="bg-neutral-950/"],
-  .tool-bar-slot > div,
-  [role="dialog"]
-) button:not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-emerald-500):not(.bg-rose-500):not(.bg-blue-500):not(.bg-sky-500):not(.bg-emerald-400):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([data-testid^="theme-option-"]):not([style*="background"]),
+/* UNIVERSAL WINDOWS 7 TRANSLUCENT AERO GLASS BUTTONS
+   Applies across the entire app (HomeView, AnimationStudio, Docks, Timelines & All Modals)
+   while preserving bare thumbnail wrappers, bare text-title triggers, and inline color swatches */
 [data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .studio-interactive,
+  .studio-sheen-btn,
   .frosted-matte,
   .frosted-matte-subtle,
-  .bg-neutral-900,
-  .bg-neutral-900\/90,
-  .bg-neutral-800,
-  .bg-neutral-800\/90,
-  .bg-neutral-800\/80,
-  .bg-neutral-800\/70
-):not([aria-pressed="true"]):not([aria-selected="true"]) {
-  background-color: #e6eff8 !important;
-  background-image: linear-gradient(180deg, #fafcff 0%, #e5eef7 47%, #d0ddec 50%, #ebf3fc 100%) !important;
-  border-color: #6c89a9 !important;
-  color: #10243b !important;
+  [class*="bg-neutral-"],
+  [class*="bg-white/"],
+  [class*="bg-black/"],
+  [class*="border"]
+):not([style*="background"]):not([role="slider"]):not([data-testid^="theme-option-"]):not(.h-44):not(.h-16):not(.bg-white):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-emerald-400):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-teal-600):not(.bg-rose-600):not(.bg-rose-500):not(.bg-red-600):not(.bg-red-500):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-blue-600):not(.bg-blue-500):not(.bg-sky-600):not(.bg-sky-500):not(.bg-cyan-600):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-indigo-600):not(.bg-indigo-500):not(.bg-purple-600):not(.bg-purple-500):not(.bg-violet-600):not(.bg-violet-500):not(.bg-indigo-500\/20):not(.bg-violet-500\/20):not(.bg-amber-600):not(.bg-amber-500):not(.bg-amber-400):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-yellow-500):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]),
+[data-ui-glass="win7-aero"] .studio-matte-ui :is(header, footer, .tool-bar-slot > div, [role="dialog"]) button:not([style*="background"]):not([role="slider"]):not([data-testid^="theme-option-"]):not(.text-left.w-full):not(.bg-white):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-emerald-400):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-teal-600):not(.bg-rose-600):not(.bg-rose-500):not(.bg-red-600):not(.bg-red-500):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-blue-600):not(.bg-blue-500):not(.bg-sky-600):not(.bg-sky-500):not(.bg-cyan-600):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-indigo-600):not(.bg-indigo-500):not(.bg-purple-600):not(.bg-purple-500):not(.bg-violet-600):not(.bg-violet-500):not(.bg-indigo-500\/20):not(.bg-violet-500\/20):not(.bg-amber-600):not(.bg-amber-500):not(.bg-amber-400):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-yellow-500):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]) {
+  background-color: rgba(216, 237, 255, 0.56) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(222, 240, 255, 0.62) 47%,
+    rgba(170, 210, 248, 0.68) 50%,
+    rgba(226, 244, 255, 0.8) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(142%) !important;
+  backdrop-filter: blur(12px) saturate(142%) !important;
+  border-color: rgba(44, 92, 144, 0.72) !important;
+  color: #0e223a !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.56),
-    0 1px 2px rgba(10, 32, 64, 0.16) !important;
-  transition-property: transform, box-shadow, border-color !important;
+    inset 0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 2px 6px rgba(8, 28, 60, 0.2) !important;
+  transition-property: transform, box-shadow, border-color, filter !important;
 }
 
-[data-ui-glass="win7-aero"] .studio-matte-ui :is(
-  .frosted-matte,
-  .frosted-matte-subtle,
-  header,
-  footer,
-  [class*="bg-neutral-900"],
-  [class*="bg-neutral-950/"],
-  .tool-bar-slot > div,
-  [role="dialog"]
-) button:not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-emerald-500):not(.bg-rose-500):not(.bg-blue-500):not(.bg-sky-500):not(.bg-emerald-400):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([data-testid^="theme-option-"]):not([style*="background"]) :is(span, svg:not(.text-sky-400):not(.text-emerald-400):not(.text-amber-400):not(.text-rose-400):not(.text-violet-400)),
 [data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .studio-interactive,
+  .studio-sheen-btn,
   .frosted-matte,
   .frosted-matte-subtle,
-  .bg-neutral-900,
-  .bg-neutral-900\/90,
-  .bg-neutral-800,
-  .bg-neutral-800\/90,
-  .bg-neutral-800\/80,
-  .bg-neutral-800\/70
-):not([aria-pressed="true"]):not([aria-selected="true"]) :is(span, svg:not(.text-sky-400):not(.text-emerald-400):not(.text-amber-400):not(.text-rose-400):not(.text-violet-400)) {
-  color: #10243b !important;
+  [class*="bg-neutral-"],
+  [class*="bg-white/"],
+  [class*="bg-black/"],
+  [class*="border"]
+):not([style*="background"]):not([role="slider"]):not([data-testid^="theme-option-"]):not(.h-44):not(.h-16):not(.bg-white):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-emerald-400):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-teal-600):not(.bg-rose-600):not(.bg-rose-500):not(.bg-red-600):not(.bg-red-500):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-blue-600):not(.bg-blue-500):not(.bg-sky-600):not(.bg-sky-500):not(.bg-cyan-600):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-indigo-600):not(.bg-indigo-500):not(.bg-purple-600):not(.bg-purple-500):not(.bg-violet-600):not(.bg-violet-500):not(.bg-indigo-500\/20):not(.bg-violet-500\/20):not(.bg-amber-600):not(.bg-amber-500):not(.bg-amber-400):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-yellow-500):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]) :is(span, svg, div, p):not([style*="background"]),
+[data-ui-glass="win7-aero"] .studio-matte-ui :is(header, footer, .tool-bar-slot > div, [role="dialog"]) button:not([style*="background"]):not([role="slider"]):not([data-testid^="theme-option-"]):not(.text-left.w-full):not(.bg-white):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-emerald-400):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-teal-600):not(.bg-rose-600):not(.bg-rose-500):not(.bg-red-600):not(.bg-red-500):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-blue-600):not(.bg-blue-500):not(.bg-sky-600):not(.bg-sky-500):not(.bg-cyan-600):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-indigo-600):not(.bg-indigo-500):not(.bg-purple-600):not(.bg-purple-500):not(.bg-violet-600):not(.bg-violet-500):not(.bg-indigo-500\/20):not(.bg-violet-500\/20):not(.bg-amber-600):not(.bg-amber-500):not(.bg-amber-400):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-yellow-500):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]) :is(span, svg, div, p):not([style*="background"]) {
+  color: #0e223a !important;
 }
 
-[data-ui-glass="win7-aero"] .studio-matte-ui :is(
-  .frosted-matte,
-  .frosted-matte-subtle,
-  header,
-  footer,
-  [class*="bg-neutral-900"],
-  [class*="bg-neutral-950/"],
-  .tool-bar-slot > div,
-  [role="dialog"]
-) button:not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-rose-600):not(.bg-red-600):not(.bg-blue-600):not(.bg-sky-600):not(.bg-indigo-600):not(.bg-purple-600):not(.bg-amber-600):not(.bg-cyan-600):not(.bg-emerald-500):not(.bg-rose-500):not(.bg-blue-500):not(.bg-sky-500):not(.bg-emerald-400):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([data-testid^="theme-option-"]):not([style*="background"]):hover,
 [data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .studio-interactive,
+  .studio-sheen-btn,
   .frosted-matte,
   .frosted-matte-subtle,
-  .bg-neutral-900,
-  .bg-neutral-900\/90,
-  .bg-neutral-800,
-  .bg-neutral-800\/90,
-  .bg-neutral-800\/80,
-  .bg-neutral-800\/70
-):not([aria-pressed="true"]):not([aria-selected="true"]):hover {
-  background-image: linear-gradient(180deg, #f3fbff 0%, #d4eeff 47%, #a3d8fb 50%, #cdeaff 100%) !important;
-  border-color: #2f7ac5 !important;
+  [class*="bg-neutral-"],
+  [class*="bg-white/"],
+  [class*="bg-black/"],
+  [class*="border"]
+):not([style*="background"]):not([role="slider"]):not([data-testid^="theme-option-"]):not(.h-44):not(.h-16):not(.bg-white):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-emerald-400):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-teal-600):not(.bg-rose-600):not(.bg-rose-500):not(.bg-red-600):not(.bg-red-500):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-blue-600):not(.bg-blue-500):not(.bg-sky-600):not(.bg-sky-500):not(.bg-cyan-600):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-indigo-600):not(.bg-indigo-500):not(.bg-purple-600):not(.bg-purple-500):not(.bg-violet-600):not(.bg-violet-500):not(.bg-indigo-500\/20):not(.bg-violet-500\/20):not(.bg-amber-600):not(.bg-amber-500):not(.bg-amber-400):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-yellow-500):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]):hover,
+[data-ui-glass="win7-aero"] .studio-matte-ui :is(header, footer, .tool-bar-slot > div, [role="dialog"]) button:not([style*="background"]):not([role="slider"]):not([data-testid^="theme-option-"]):not(.text-left.w-full):not(.bg-white):not(.bg-neutral-200):not(.bg-neutral-700):not(.bg-white\/12):not([aria-pressed="true"]):not([aria-selected="true"]):not(.bg-emerald-600):not(.bg-emerald-500):not(.bg-emerald-400):not(.bg-emerald-500\/15):not(.bg-emerald-500\/20):not(.bg-emerald-500\/25):not(.bg-teal-600):not(.bg-rose-600):not(.bg-rose-500):not(.bg-red-600):not(.bg-red-500):not(.bg-rose-500\/15):not(.bg-rose-500\/20):not(.bg-blue-600):not(.bg-blue-500):not(.bg-sky-600):not(.bg-sky-500):not(.bg-cyan-600):not(.bg-sky-500\/15):not(.bg-sky-500\/20):not(.bg-indigo-600):not(.bg-indigo-500):not(.bg-purple-600):not(.bg-purple-500):not(.bg-violet-600):not(.bg-violet-500):not(.bg-indigo-500\/20):not(.bg-violet-500\/20):not(.bg-amber-600):not(.bg-amber-500):not(.bg-amber-400):not(.bg-amber-500\/15):not(.bg-amber-500\/20):not(.bg-yellow-500):not([title="Cerrar"]):not([aria-label*="Cerrar"]):not([title*="Eliminar"]):not([aria-label*="Eliminar"]):hover {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.96) 0%,
+    rgba(202, 236, 255, 0.78) 47%,
+    rgba(136, 204, 252, 0.82) 50%,
+    rgba(210, 240, 255, 0.88) 100%
+  ) !important;
+  border-color: rgba(24, 114, 206, 0.94) !important;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
-    0 0 8px rgba(56, 189, 248, 0.42) !important;
+    inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+    0 0 12px rgba(56, 189, 248, 0.56) !important;
 }
 
-/* Windows 7 Aero Sky-Blue Primary & Selected Buttons */
-[data-ui-glass="win7-aero"] .studio-matte-ui :is(
+/* Windows 7 Aero Sky-Blue Aqua Glass Primary & Selected Buttons */
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
   .bg-neutral-200,
   .bg-neutral-700,
   .bg-white\/12,
-  button[aria-pressed="true"],
-  button[aria-selected="true"]
-) {
-  background-color: #217cd6 !important;
-  background-image: linear-gradient(180deg, #72c4fb 0%, #2a8ce3 47%, #146bc4 50%, #3aa3f2 100%) !important;
-  border-color: #165496 !important;
+  .bg-blue-600,
+  .bg-blue-500,
+  .bg-sky-600,
+  .bg-sky-500,
+  .bg-cyan-600,
+  .bg-sky-500\/15,
+  .bg-sky-500\/20,
+  [aria-pressed="true"],
+  [aria-selected="true"]
+):not([style*="background"]),
+[data-ui-glass="win7-aero"] .studio-matte-ui :is(.bg-neutral-200, .bg-neutral-700, .bg-white\/12):not(input):not(select) {
+  background-color: rgba(26, 124, 224, 0.84) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(166, 226, 255, 0.92) 0%,
+    rgba(50, 148, 238, 0.86) 47%,
+    rgba(14, 98, 194, 0.92) 50%,
+    rgba(72, 178, 252, 0.88) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
+  backdrop-filter: blur(12px) saturate(145%) !important;
+  border-color: rgba(14, 72, 142, 0.88) !important;
   color: #ffffff !important;
+  text-shadow: 0 1px 1.5px rgba(4, 26, 62, 0.55);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.8),
-    0 2px 8px -2px rgba(10, 46, 92, 0.48) !important;
-  transition-property: transform, box-shadow, border-color !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.36),
+    0 2px 10px -1px rgba(10, 56, 120, 0.52) !important;
+  transition-property: transform, box-shadow, border-color, filter !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-neutral-200,
+  .bg-neutral-700,
+  .bg-white\/12,
+  .bg-blue-600,
+  .bg-blue-500,
+  .bg-sky-600,
+  .bg-sky-500,
+  .bg-cyan-600,
+  .bg-sky-500\/15,
+  .bg-sky-500\/20,
+  [aria-pressed="true"],
+  [aria-selected="true"]
+):not([style*="background"]):hover {
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 14px rgba(56, 189, 248, 0.72) !important;
 }
 
 [data-ui-glass="win7-aero"] .studio-matte-ui :is(
   .bg-neutral-200,
   .bg-neutral-700,
   .bg-white\/12,
+  button.bg-blue-600,
+  button.bg-blue-500,
+  button.bg-sky-600,
+  button.bg-sky-500,
+  button.bg-cyan-600,
+  button.bg-sky-500\/15,
+  button.bg-sky-500\/20,
   button[aria-pressed="true"],
   button[aria-selected="true"]
-) :is(span, svg, div, p):not(.bg-black\/55):not(.bg-black\/60) {
+) :is(span, svg, div, p):not(.bg-black\/55):not(.bg-black\/60):not([style*="background"]) {
   color: #ffffff !important;
 }
 
-/* Iconic Windows 7 Ruby-Red Glossy Aero Close [X] Buttons */
-[data-ui-glass="win7-aero"] .studio-matte-ui button[title="Cerrar"],
-[data-ui-glass="win7-aero"] .studio-matte-ui button[aria-label*="Cerrar"] {
-  background-color: #d63a29 !important;
-  background-image: linear-gradient(180deg, #f89d90 0%, #df4836 47%, #ba1e0f 50%, #dd4c3a 100%) !important;
+/* Windows 7 Aero Emerald Glass Buttons */
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-emerald-600,
+  .bg-emerald-500,
+  .bg-emerald-400,
+  .bg-emerald-500\/15,
+  .bg-emerald-500\/20,
+  .bg-emerald-500\/25,
+  .bg-teal-600
+):not([style*="background"]) {
+  background-color: rgba(20, 154, 72, 0.84) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(176, 250, 198, 0.92) 0%,
+    rgba(42, 182, 92, 0.86) 47%,
+    rgba(12, 128, 54, 0.92) 50%,
+    rgba(62, 206, 112, 0.88) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
+  backdrop-filter: blur(12px) saturate(145%) !important;
+  border-color: rgba(10, 88, 38, 0.88) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 1.5px rgba(4, 46, 20, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    0 2px 10px -1px rgba(6, 68, 32, 0.48) !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-emerald-600,
+  .bg-emerald-500,
+  .bg-emerald-400,
+  .bg-emerald-500\/15,
+  .bg-emerald-500\/20,
+  .bg-emerald-500\/25,
+  .bg-teal-600
+):not([style*="background"]) :is(span, svg, div, p) {
+  color: #ffffff !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-emerald-600,
+  .bg-emerald-500,
+  .bg-emerald-400,
+  .bg-emerald-500\/15,
+  .bg-emerald-500\/20,
+  .bg-emerald-500\/25,
+  .bg-teal-600
+):not([style*="background"]):hover {
+  filter: brightness(1.07);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 14px rgba(52, 211, 153, 0.65) !important;
+}
+
+/* Windows 7 Aero Amber-Gold Glass Buttons */
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-amber-600,
+  .bg-amber-500,
+  .bg-amber-400,
+  .bg-amber-500\/15,
+  .bg-amber-500\/20,
+  .bg-yellow-500
+):not([style*="background"]) {
+  background-color: rgba(214, 134, 14, 0.86) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 245, 186, 0.94) 0%,
+    rgba(242, 168, 32, 0.86) 47%,
+    rgba(190, 102, 8, 0.92) 50%,
+    rgba(250, 194, 62, 0.88) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
+  backdrop-filter: blur(12px) saturate(145%) !important;
+  border-color: rgba(136, 72, 6, 0.88) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 1.5px rgba(72, 34, 4, 0.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.36),
+    0 2px 10px -1px rgba(96, 52, 6, 0.44) !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-amber-600,
+  .bg-amber-500,
+  .bg-amber-400,
+  .bg-amber-500\/15,
+  .bg-amber-500\/20,
+  .bg-yellow-500
+):not([style*="background"]) :is(span, svg, div, p) {
+  color: #ffffff !important;
+}
+
+/* Windows 7 Aero Sapphire-Violet Glass Buttons */
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-indigo-600,
+  .bg-indigo-500,
+  .bg-purple-600,
+  .bg-purple-500,
+  .bg-violet-600,
+  .bg-violet-500,
+  .bg-indigo-500\/20,
+  .bg-violet-500\/20
+):not([style*="background"]) {
+  background-color: rgba(92, 68, 224, 0.84) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(216, 202, 255, 0.92) 0%,
+    rgba(116, 90, 242, 0.86) 47%,
+    rgba(68, 42, 198, 0.92) 50%,
+    rgba(140, 118, 250, 0.88) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
+  backdrop-filter: blur(12px) saturate(145%) !important;
+  border-color: rgba(54, 34, 152, 0.88) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 1.5px rgba(24, 12, 78, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    0 2px 10px -1px rgba(46, 28, 128, 0.46) !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  .bg-indigo-600,
+  .bg-indigo-500,
+  .bg-purple-600,
+  .bg-purple-500,
+  .bg-violet-600,
+  .bg-violet-500,
+  .bg-indigo-500\/20,
+  .bg-violet-500\/20
+):not([style*="background"]) :is(span, svg, div, p) {
+  color: #ffffff !important;
+}
+
+/* Iconic Windows 7 Ruby-Red Glossy Aero Close [X] & Delete Buttons */
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  [title="Cerrar"],
+  [aria-label*="Cerrar"],
+  [title*="Eliminar"],
+  [aria-label*="Eliminar"],
+  .bg-rose-600,
+  .bg-rose-500,
+  .bg-red-600,
+  .bg-red-500,
+  .bg-rose-500\/15,
+  .bg-rose-500\/20
+):not([style*="background"]) {
+  background-color: rgba(214, 52, 38, 0.88) !important;
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 186, 178, 0.92) 0%,
+    rgba(224, 68, 52, 0.88) 47%,
+    rgba(178, 24, 14, 0.94) 50%,
+    rgba(228, 78, 60, 0.9) 100%
+  ) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(145%) !important;
+  backdrop-filter: blur(12px) saturate(145%) !important;
   border-color: #7d190e !important;
   color: #ffffff !important;
+  text-shadow: 0 1px 1.5px rgba(72, 10, 6, 0.58);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    0 1px 5px rgba(96, 16, 10, 0.42) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.86),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.3),
+    0 2px 7px rgba(96, 16, 10, 0.45) !important;
+  transition-property: transform, box-shadow, filter !important;
 }
 
-[data-ui-glass="win7-aero"] .studio-matte-ui button[title="Cerrar"] svg,
-[data-ui-glass="win7-aero"] .studio-matte-ui button[aria-label*="Cerrar"] svg {
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  [title="Cerrar"],
+  [aria-label*="Cerrar"],
+  [title*="Eliminar"],
+  [aria-label*="Eliminar"],
+  .bg-rose-600,
+  .bg-rose-500,
+  .bg-red-600,
+  .bg-red-500,
+  .bg-rose-500\/15,
+  .bg-rose-500\/20
+):not([style*="background"]):hover {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 0 14px rgba(239, 68, 68, 0.72) !important;
+}
+
+[data-ui-glass="win7-aero"] .studio-matte-ui button:is(
+  [title="Cerrar"],
+  [aria-label*="Cerrar"],
+  [title*="Eliminar"],
+  [aria-label*="Eliminar"],
+  .bg-rose-600,
+  .bg-rose-500,
+  .bg-red-600,
+  .bg-red-500,
+  .bg-rose-500\/15,
+  .bg-rose-500\/20
+):not([style*="background"]) :is(span, svg, div, p) {
   color: #ffffff !important;
 }
 

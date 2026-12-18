@@ -24,12 +24,12 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={handleClick}
-        className="h-10 sm:h-11 px-3 sm:px-3.5 bg-neutral-900 hover:bg-neutral-800 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 studio-interactive"
+        className="h-9 w-9 sm:h-11 sm:w-auto sm:px-3.5 bg-neutral-900 hover:bg-neutral-800 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0 studio-interactive"
         title="Instalar JD studio como aplicación (PWA)"
+        aria-label="Instalar App"
       >
         <Download className="w-4 h-4 shrink-0" />
         <span className="hidden sm:inline">Instalar App</span>
-        <span className="sm:hidden">App</span>
       </button>
 
       {showGuideModal && (

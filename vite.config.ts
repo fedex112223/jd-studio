@@ -116,9 +116,23 @@ export default defineConfig(() => {
       },
     ],
     resolve: {
-      alias: {
-        '@': path.resolve(__dirname, '.'),
-      },
+      alias: [
+        {
+          find: /^lucide-react$/,
+          replacement: path.resolve(__dirname, 'src/components/win7LucideBridge.tsx'),
+        },
+        {
+          find: /^lucide-react-real$/,
+          replacement: path.resolve(
+            __dirname,
+            'node_modules/lucide-react/dist/esm/lucide-react.js'
+          ),
+        },
+        {
+          find: '@',
+          replacement: path.resolve(__dirname, '.'),
+        },
+      ],
     },
     server: {
       host: '0.0.0.0',

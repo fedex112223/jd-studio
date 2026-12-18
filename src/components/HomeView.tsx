@@ -83,6 +83,21 @@ import { UnlockedFontsShowcase } from './UnlockedFontsShowcase';
 import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
 import { CustomThemeImageControl } from './CustomThemeImageControl';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
+import {
+  Win7FolderIcon,
+  Win7GadgetClockIcon,
+  Win7GlobeIcon,
+  Win7GreenShieldIcon,
+  Win7InfoOrbIcon,
+  Win7MediaFolderIcon,
+  Win7MediaPlayerIcon,
+  Win7MonitorIcon,
+  Win7NotepadIcon,
+  Win7OrbFlagIcon,
+  Win7RecycleBinIcon,
+  Win7UacShieldIcon,
+  Win7UsersIcon,
+} from './Win7Icons';
 
 const DISCORD_INVITE_URL = 'https://discord.gg/4XWZmVvm3';
 
@@ -547,8 +562,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* User-uploaded custom image background layer */}
       <CustomThemeBackgroundLayer glassMode={glassMode} />
 
-      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat, custom-image, & frutiger-aero modes) */}
-      {glassMode !== 'flat' && glassMode !== 'custom-image' && glassMode !== 'frutiger-aero' && (() => {
+      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat, custom-image, frutiger-aero, & win7-aero modes) */}
+      {glassMode !== 'flat' && glassMode !== 'custom-image' && glassMode !== 'frutiger-aero' && glassMode !== 'win7-aero' && (() => {
         const orbs = getHomeBackdropOrbs(glassMode);
         return (
           <div
@@ -587,16 +602,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
       })()}
 
       {/* Clean Single-Row Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-6 md:px-10 py-2.5 sm:py-3 border-b border-white/15 frosted-matte safe-pt">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 shrink-0">
-          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shrink-0 studio-logo-badge">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-6 md:px-10 py-2 sm:py-3 border-b border-white/15 frosted-matte safe-pt">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-2xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shrink-0 studio-logo-badge">
             <img
               src="/assets/aistudio/file_00000000b7fc820ea3d3c6a18e969435_f86926f9.png"
               alt="JD studio logo"
               className="w-full h-full object-contain"
             />
           </div>
-          <span className="text-base sm:text-lg font-bold tracking-tight text-neutral-100 whitespace-nowrap">
+          <span className="text-sm sm:text-lg font-bold tracking-tight text-neutral-100 whitespace-nowrap">
             JD studio
           </span>
           {glassMode === 'newyear2027' && (
@@ -623,14 +638,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
               Aero
             </span>
           )}
+          {glassMode === 'win7-aero' && (
+            <span
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold tracking-wide bg-sky-500/25 border border-sky-200/80 text-white shadow-[0_0_12px_rgba(56,189,248,0.45)] whitespace-nowrap"
+              title="Tema Windows 7 Aero Público"
+            >
+              <Win7OrbFlagIcon className="w-3.5 h-3.5" />
+              Win7
+            </span>
+          )}
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <button
             type="button"
             disabled={cloudAuthBusy}
             onClick={handleToggleGoogleCloud}
-            className={`h-10 sm:h-11 px-2.5 sm:px-3 border text-xs font-semibold rounded-xl flex items-center gap-1.5 shrink-0 studio-interactive ${
+            className={`h-9 w-9 sm:h-11 sm:w-auto sm:px-3 border text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 studio-interactive ${
               creatorMode
                 ? 'bg-amber-400/20 hover:bg-amber-400/30 border-amber-400/55 text-amber-200'
                 : firebaseUser && firebaseUser.emailVerified
@@ -645,6 +669,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
           >
             {creatorMode ? (
               <Crown className="w-4 h-4 text-amber-300 shrink-0" />
+            ) : glassMode === 'win7-aero' ? (
+              firebaseUser && firebaseUser.emailVerified ? (
+                <Win7GreenShieldIcon className="w-4 h-4 shrink-0" />
+              ) : (
+                <Win7GlobeIcon className="w-4 h-4 shrink-0" />
+              )
             ) : firebaseUser && firebaseUser.emailVerified ? (
               <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
             ) : (
@@ -664,11 +694,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => setTikTokFeedOpen(true)}
-            className="h-10 sm:h-11 px-3 bg-neutral-900 hover:bg-neutral-800 border border-[#93c5fd]/40 hover:border-[#f0489e]/65 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5 shrink-0 whitespace-nowrap transition studio-interactive"
+            className="h-9 w-9 sm:h-11 sm:w-auto sm:px-3 bg-neutral-900 hover:bg-neutral-800 border border-[#93c5fd]/40 hover:border-[#f0489e]/65 text-white font-semibold text-xs rounded-xl flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap transition studio-interactive"
             title="Feed de la comunidad"
             aria-label="Abrir Feed de la comunidad"
           >
-            <Play className="w-3.5 h-3.5 text-[#f0489e] fill-[#f0489e] shrink-0" />
+            {glassMode === 'win7-aero' ? (
+              <Win7MediaPlayerIcon className="w-4 h-4 shrink-0" />
+            ) : (
+              <Play className="w-3.5 h-3.5 text-[#f0489e] fill-[#f0489e] shrink-0" />
+            )}
             <span className="hidden sm:inline">Feed</span>
           </button>
           <button
@@ -677,19 +711,27 @@ export const HomeView: React.FC<HomeViewProps> = ({
               setSettingsTab('appearance');
               setGlassMenuOpen(true);
             }}
-            className="w-10 h-10 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
+            className="w-9 h-9 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
             title="Configuración (Aspecto UI, Importar .jd / .json, Tokens y Almacenamiento)"
             aria-label="Configuración (Aspecto UI, Importar .jd / .json, Tokens y Almacenamiento)"
           >
-            <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-neutral-200 icon-anim-gear" />
+            {glassMode === 'win7-aero' ? (
+              <Win7GadgetClockIcon className="w-5 h-5" />
+            ) : (
+              <Settings className="w-4 h-4 sm:w-[18px] sm:h-[18px] text-neutral-200 icon-anim-gear" />
+            )}
           </button>
 
           <button
             onClick={() => setCreatorOpen(true)}
             aria-label="Nuevo Lienzo"
-            className="h-10 sm:h-11 px-2.5 sm:px-4 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0 studio-sheen-btn"
+            className="h-9 sm:h-11 px-2 sm:px-4 bg-neutral-200 hover:bg-white text-neutral-950 text-xs sm:text-sm font-semibold rounded-xl flex items-center gap-1 sm:gap-2 whitespace-nowrap shrink-0 studio-sheen-btn"
           >
-            <Plus className="w-4 h-4 icon-anim-plus shrink-0" />
+            {glassMode === 'win7-aero' ? (
+              <Win7MediaFolderIcon className="w-4 h-4 shrink-0" />
+            ) : (
+              <Plus className="w-4 h-4 icon-anim-plus shrink-0" />
+            )}
             <span className="hidden sm:inline">Nuevo Lienzo</span>
             <span className="sm:hidden">Lienzo</span>
           </button>
@@ -710,9 +752,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           title="Ver tarjetas de invitación"
           className="pointer-events-auto relative w-11 h-11 rounded-full bg-gradient-to-br from-blue-600 via-blue-500 to-sky-400 hover:brightness-110 active:scale-95 border-2 border-white/85 text-white shadow-[0_6px_22px_rgba(37,99,235,0.68)] flex items-center justify-center transition-transform studio-interactive"
         >
-          <span className="text-xl font-black leading-none select-none" aria-hidden="true">
-            !
-          </span>
+          {glassMode === 'win7-aero' ? (
+            <Win7InfoOrbIcon className="w-7 h-7" />
+          ) : (
+            <span className="text-xl font-black leading-none select-none" aria-hidden="true">
+              !
+            </span>
+          )}
           {publishedInvites.length > 0 && (
             <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 border border-neutral-950 text-neutral-950 text-[10px] font-black leading-none flex items-center justify-center shadow">
               {publishedInvites.length}
@@ -725,7 +771,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <main
         className={`relative z-10 max-w-6xl w-full mx-auto ${
           screen.isCompactWidth ? 'px-3 pt-2.5 pb-6 space-y-7' : 'px-4 sm:px-6 md:px-10 pt-3 sm:pt-4 pb-8 space-y-9 sm:space-y-10'
-        } flex-1 safe-pb`}
+        } ${glassMode === 'win7-aero' ? 'pb-14 sm:pb-16' : ''} flex-1 safe-pb`}
       >
         {importError && (
           <div className="bg-neutral-900 border border-neutral-600 rounded-2xl px-4 py-3 text-xs text-neutral-200 flex items-center justify-between">
@@ -757,7 +803,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               href="#como-usar-guia"
               className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-neutral-300 hover:text-white transition-colors pt-1"
             >
-              <Settings className="w-4 h-4 text-neutral-300 icon-anim-gear" aria-hidden="true" />
+              {glassMode === 'win7-aero' ? (
+                <Win7InfoOrbIcon className="w-4 h-4 shrink-0" />
+              ) : (
+                <Settings className="w-4 h-4 text-neutral-300 icon-anim-gear" aria-hidden="true" />
+              )}
               Cómo usar herramientas y efectos
             </a>
           </div>
@@ -771,7 +821,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               }}
               className="w-full sm:w-auto flex-1 px-5 py-3.5 bg-neutral-200 hover:bg-white text-neutral-950 text-sm font-semibold rounded-2xl flex items-center justify-center gap-2 min-h-[48px] shadow-lg shadow-black/30 whitespace-nowrap studio-sheen-btn"
             >
-              <Film className="w-4 h-4 icon-anim-play" />
+              {glassMode === 'win7-aero' ? (
+                <Win7MediaPlayerIcon className="w-5 h-5 shrink-0" />
+              ) : (
+                <Film className="w-4 h-4 icon-anim-play" />
+              )}
               Nueva Animación
             </button>
             <button
@@ -782,7 +836,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               }}
               className="w-full sm:w-auto flex-1 px-5 py-3.5 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-100 text-sm font-semibold rounded-2xl flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap studio-interactive"
             >
-              <Pencil className="w-4 h-4 text-neutral-300 icon-anim-brush" />
+              {glassMode === 'win7-aero' ? (
+                <Win7NotepadIcon className="w-5 h-5 shrink-0" />
+              ) : (
+                <Pencil className="w-4 h-4 text-neutral-300 icon-anim-brush" />
+              )}
               Modo Solo Dibujo
             </button>
             <button
@@ -793,7 +851,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="w-full sm:w-auto flex-1 px-5 py-3.5 bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 text-sm font-semibold rounded-2xl flex items-center justify-center gap-2 min-h-[48px] whitespace-nowrap studio-interactive"
               title="Crear proyecto remoto cifrado con contraseña y nombre público buscable"
             >
-              <FolderLock className="w-4 h-4 text-emerald-300" />
+              {glassMode === 'win7-aero' ? (
+                <Win7GreenShieldIcon className="w-5 h-5 shrink-0" />
+              ) : (
+                <FolderLock className="w-4 h-4 text-emerald-300" />
+              )}
               Proyecto Remoto Cifrado
             </button>
           </div>
@@ -856,7 +918,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={openCreateFolderModal}
                 className="px-3.5 py-2.5 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 hover:border-neutral-500 text-neutral-100 text-xs font-semibold rounded-xl flex items-center gap-2 min-h-[42px] studio-interactive"
               >
-                <FolderPlus className="w-4 h-4 text-sky-400" />
+                {glassMode === 'win7-aero' ? (
+                  <Win7FolderIcon className="w-4 h-4 shrink-0" />
+                ) : (
+                  <FolderPlus className="w-4 h-4 text-sky-400" />
+                )}
                 <span>Nueva Carpeta</span>
               </button>
             </div>
@@ -1003,7 +1069,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                               color: folder.color,
                             }}
                           >
-                            <Folder className="w-5 h-5" />
+                            {glassMode === 'win7-aero' ? (
+                              <Win7FolderIcon className="w-6 h-6" />
+                            ) : (
+                              <Folder className="w-5 h-5" />
+                            )}
                           </div>
                           <div className="min-w-0">
                             <div className="text-sm font-bold text-neutral-100 truncate">
@@ -1031,7 +1101,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                             className="p-2 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-rose-300 rounded-xl min-h-[38px] min-w-[38px] flex items-center justify-center studio-interactive"
                             title="Eliminar carpeta"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            {glassMode === 'win7-aero' ? (
+                              <Win7RecycleBinIcon className="w-4 h-4" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </div>
                       </div>
@@ -1188,10 +1262,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     )}
                   </button>
 
-                  <div className="p-4 flex items-center justify-between gap-2 border-t border-neutral-800">
+                  <div className="p-4 flex flex-col items-stretch gap-3 border-t border-neutral-800">
                     <button
                       onClick={() => onOpenProject(proj.id)}
-                      className="text-left flex-1 min-w-0"
+                      className="text-left w-full min-w-0"
                     >
                       <div className="text-sm font-semibold text-neutral-100 truncate">{proj.name}</div>
                       <div className="text-xs text-neutral-400 mt-0.5 font-mono tabular-nums truncate">
@@ -1201,13 +1275,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       </div>
                     </button>
 
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center justify-end gap-1 flex-wrap">
                       <button
                         onClick={() => onOpenProject(proj.id)}
                         className="p-2.5 bg-neutral-800 hover:bg-neutral-200 text-neutral-200 hover:text-neutral-950 rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
                         title="Abrir estudio"
                       >
-                        <Play className="w-4 h-4 icon-anim-play" />
+                        {glassMode === 'win7-aero' ? (
+                          <Win7MonitorIcon className="w-4 h-4" />
+                        ) : (
+                          <Play className="w-4 h-4 icon-anim-play" />
+                        )}
                       </button>
                       <button
                         type="button"
@@ -1228,7 +1306,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         className="p-2.5 bg-neutral-800 hover:bg-emerald-500/20 text-neutral-300 hover:text-emerald-300 rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
                         title="Guardar como proyecto remoto cifrado con contraseña"
                       >
-                        <Lock className="w-4 h-4" />
+                        {glassMode === 'win7-aero' ? (
+                          <Win7UacShieldIcon className="w-4 h-4" />
+                        ) : (
+                          <Lock className="w-4 h-4" />
+                        )}
                       </button>
                       <button
                         type="button"
@@ -1251,7 +1333,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                           className="p-2.5 bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white rounded-xl min-h-[42px] min-w-[42px] flex items-center justify-center studio-interactive"
                           title="Eliminar proyecto"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {glassMode === 'win7-aero' ? (
+                            <Win7RecycleBinIcon className="w-4 h-4" />
+                          ) : (
+                            <Trash2 className="w-4 h-4" />
+                          )}
                         </button>
                       )}
                     </div>
@@ -1267,7 +1353,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h2 className="text-base md:text-lg font-semibold text-neutral-100 flex items-center gap-2">
-                <FolderLock className="w-5 h-5 text-emerald-400" />
+                {glassMode === 'win7-aero' ? (
+                  <Win7GreenShieldIcon className="w-5 h-5 shrink-0" />
+                ) : (
+                  <FolderLock className="w-5 h-5 text-emerald-400" />
+                )}
                 Proyectos Remotos Cifrados
               </h2>
               <p className="text-xs text-neutral-400">
@@ -1584,7 +1674,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="bg-neutral-900 border border-neutral-800 hover:border-neutral-700 rounded-2xl p-5 flex flex-col justify-between gap-4 studio-card-hover">
               <div className="space-y-2.5">
                 <div className="w-10 h-10 rounded-xl bg-neutral-800 border border-neutral-700 text-neutral-300 flex items-center justify-center icon-anim-float">
-                  <Users className="w-5 h-5" />
+                  {glassMode === 'win7-aero' ? (
+                    <Win7UsersIcon className="w-6 h-6" />
+                  ) : (
+                    <Users className="w-5 h-5" />
+                  )}
                 </div>
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                   Sugerencia · Showcase
@@ -1732,7 +1826,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
       )}
 
       {/* Bottom Legal / Copyright Bar */}
-      <footer className="relative z-10 border-t border-neutral-800/80 bg-neutral-950/90 safe-pb">
+      <footer
+        className={`relative z-10 border-t border-neutral-800/80 bg-neutral-950/90 safe-pb ${
+          glassMode === 'win7-aero' ? 'pb-12 sm:pb-12' : ''
+        }`}
+      >
         <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 md:px-10 py-3 flex justify-center">
           <button
             type="button"
@@ -1740,7 +1838,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
             className="px-3.5 py-2 rounded-xl text-[11px] sm:text-xs text-neutral-400 hover:text-neutral-100 hover:bg-neutral-900 border border-transparent hover:border-neutral-800 transition-colors flex items-center justify-center gap-2 text-center cursor-pointer studio-interactive"
             title="Ver políticas de privacidad, normas de comunidad y detalles de la app"
           >
-            <ShieldCheck className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+            {glassMode === 'win7-aero' ? (
+              <Win7UacShieldIcon className="w-4 h-4 shrink-0" />
+            ) : (
+              <ShieldCheck className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+            )}
             <span>2026 • Derechos de autor: Jonasdev enterprise JD studio animation pro</span>
           </button>
         </div>
@@ -2072,7 +2174,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="flex items-center justify-between px-5 py-4 border-b border-white/10 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-neutral-100">
-                  <Settings className="w-4 h-4" />
+                  {glassMode === 'win7-aero' ? (
+                    <Win7GadgetClockIcon className="w-5 h-5" />
+                  ) : (
+                    <Settings className="w-4 h-4" />
+                  )}
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white">Configuración de Inicio</h3>
@@ -2103,7 +2209,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       : 'text-neutral-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
-                  <Palette className="w-3.5 h-3.5" />
+                  {glassMode === 'win7-aero' ? (
+                    <Win7OrbFlagIcon className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Palette className="w-3.5 h-3.5" />
+                  )}
                   <span>Aspecto UI</span>
                 </button>
                 <button
@@ -2115,7 +2225,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       : 'text-neutral-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
-                  <HardDrive className="w-3.5 h-3.5" />
+                  {glassMode === 'win7-aero' ? (
+                    <Win7MonitorIcon className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <HardDrive className="w-3.5 h-3.5" />
+                  )}
                   <span>Almacenamiento y APK</span>
                 </button>
               </div>
@@ -2476,7 +2590,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-neutral-100 text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap studio-interactive"
                 title="Importar proyecto .jd o respaldo .json"
               >
-                <Upload className="w-4 h-4 text-sky-300 shrink-0 icon-anim-home" />
+                {glassMode === 'win7-aero' ? (
+                  <Win7GlobeIcon className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Upload className="w-4 h-4 text-sky-300 shrink-0 icon-anim-home" />
+                )}
                 <span>Importar .jd / .json</span>
               </button>
               <input

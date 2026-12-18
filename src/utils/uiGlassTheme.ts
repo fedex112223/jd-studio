@@ -85,6 +85,7 @@ export type UiGlassMode =
   | 'christmas'
   | 'newyear2027'
   | 'frutiger-aero'
+  | 'win7-aero'
   | UnlockableThemeId;
 
 export const UI_GLASS_STORAGE_KEY = 'jdstudio_ui_glass_mode_v1';
@@ -201,6 +202,7 @@ const VALID_MODES: readonly UiGlassMode[] = [
   'christmas',
   'newyear2027',
   'frutiger-aero',
+  'win7-aero',
   ...UNLOCKABLE_THEME_IDS,
 ];
 
@@ -225,6 +227,7 @@ export function isSignatureUiTheme(mode: UiGlassMode): boolean {
     mode === 'christmas' ||
     mode === 'newyear2027' ||
     mode === 'frutiger-aero' ||
+    mode === 'win7-aero' ||
     isUnlockableThemeId(mode)
   );
 }
@@ -1218,6 +1221,15 @@ export const BASE_UI_GLASS_MODES: UiGlassModeMeta[] = [
     description: 'Glass mate esmerilado y liquid glass dinámico con rocío de gotas, agua animada y pecera',
     accentHex: '#22d3ee',
     secondaryHex: '#4ade80',
+    isNew: true,
+  },
+  {
+    id: 'win7-aero',
+    label: 'Windows 7 Aero',
+    shortLabel: 'Win7',
+    description: 'UI oficial de Windows 7 Aero con fondo Aurora, cristal translúcido, barra clásica e íconos recreados',
+    accentHex: '#15a8e6',
+    secondaryHex: '#1fd99a',
     isNew: true,
   },
 ];
@@ -2396,6 +2408,14 @@ function computeBlurFilterStrings(mode: UiGlassMode, blurPx: number): { main: st
       subtle: `blur(${asub}px) saturate(135%) brightness(1.02)`,
     };
   }
+  if (mode === 'win7-aero') {
+    const wb = Math.max(8, Math.round(b * 0.85));
+    const wsub = Math.max(6, Math.round(b * 0.56));
+    return {
+      main: `blur(${wb}px) saturate(138%) brightness(1.04)`,
+      subtle: `blur(${wsub}px) saturate(124%)`,
+    };
+  }
   if (mode === 'newyear2027' || isUnlockableThemeId(mode)) {
     const nb = Math.max(0, Math.round(b * 0.72));
     const nsub = Math.max(0, Math.round(b * 0.5));
@@ -2519,6 +2539,17 @@ export function getGlassModePreviewStyle(
       boxShadow:
         'inset 0 1.5px 1px rgba(255, 255, 255, 0.85), inset 0 -1px 1px rgba(34, 211, 238, 0.42), 0 4px 16px rgba(34, 211, 238, 0.35)',
       borderColor: 'rgba(186, 244, 255, 0.86)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'win7-aero') {
+    return {
+      backgroundColor: '#0544a6',
+      backgroundImage:
+        'linear-gradient(132deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.1) 42%, rgba(255,255,255,0.44) 48%, rgba(255,255,255,0.04) 100%), radial-gradient(circle at 18% 15%, #3be1ff 0%, rgba(19,164,229,0.5) 36%, transparent 65%), radial-gradient(circle at 86% 68%, #1fd99a 0%, rgba(14,158,154,0.45) 40%, #032d74 100%)',
+      boxShadow:
+        'inset 0 1px 0 rgba(255,255,255,0.94), inset 0 0 0 1px rgba(255,255,255,0.52), 0 4px 14px rgba(4, 42, 92, 0.45)',
+      borderColor: 'rgba(32, 78, 130, 0.88)',
       backdropFilter: blurFilters.main,
     };
   }
@@ -3317,6 +3348,11 @@ const HOME_BACKDROP_ORB_OVERRIDES: Partial<Record<UiGlassMode, HomeBackdropOrbs>
     topLeft: 'radial-gradient(circle, rgba(34,211,238,0.34) 0%, rgba(165,243,252,0.14) 48%, transparent 74%)',
     midRight: 'radial-gradient(circle, rgba(74,222,128,0.28) 0%, rgba(34,211,238,0.12) 48%, transparent 74%)',
     bottomLeft: 'radial-gradient(circle, rgba(14,165,233,0.3) 0%, transparent 70%)',
+  },
+  'win7-aero': {
+    topLeft: 'radial-gradient(circle, rgba(59,225,255,0.44) 0%, rgba(12,162,230,0.16) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(31,217,154,0.36) 0%, rgba(14,165,233,0.16) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(3,49,122,0.4) 0%, transparent 70%)',
   },
 };
 

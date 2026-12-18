@@ -7,6 +7,15 @@ import {
   getThemeParticleShapes,
 } from '../utils/themeAmbientEffects';
 import { ThemeMiscellaneousOrnaments } from './ThemeMiscellaneousOrnaments';
+import {
+  Win7FolderIcon,
+  Win7GlobeIcon,
+  Win7GreenShieldIcon,
+  Win7MediaPlayerIcon,
+  Win7OrbFlagIcon,
+  Win7SpeakerIcon,
+  Win7UsersIcon,
+} from './Win7Icons';
 
 interface SeasonalThemeOverlayProps {
   glassMode: UiGlassMode;
@@ -80,6 +89,8 @@ const NEWYEAR_COLORS = ['#fde047', '#38bdf8', '#f472b6', '#a78bfa', '#34d399', '
 const THEME_EDGE_AURA: Partial<Record<UiGlassMode, string>> = {
   'frutiger-aero':
     'radial-gradient(circle at 14% 14%, rgba(165,243,252,0.22), transparent 40%), radial-gradient(circle at 86% 86%, rgba(74,222,128,0.16), transparent 40%)',
+  'win7-aero':
+    'radial-gradient(circle at 14% 14%, rgba(59,225,255,0.22), transparent 42%), radial-gradient(circle at 88% 84%, rgba(31,217,154,0.2), transparent 40%)',
   'zelda-hyrule': 'radial-gradient(circle at 92% 14%, rgba(250,204,21,0.14), transparent 34%)',
   'cyberpunk-edgerunners': 'radial-gradient(circle at 8% 88%, rgba(6,182,212,0.16), transparent 36%)',
   'jjk-infinity': 'radial-gradient(circle at 88% 18%, rgba(168,85,247,0.16), transparent 36%)',
@@ -648,9 +659,10 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
   const isChristmas = glassMode === 'christmas';
   const isNewYear = glassMode === 'newyear2027';
   const isFrutigerAero = glassMode === 'frutiger-aero';
+  const isWin7Aero = glassMode === 'win7-aero';
   const ambientPreset = AMBIENT_THEME_PRESETS[glassMode];
   const edgeAura = THEME_EDGE_AURA[glassMode];
-  const hasOverlay = isChristmas || isNewYear || isFrutigerAero || Boolean(ambientPreset);
+  const hasOverlay = isChristmas || isNewYear || isFrutigerAero || isWin7Aero || Boolean(ambientPreset);
 
   useEffect(() => {
     if (!hasOverlay) return;
@@ -1396,6 +1408,104 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
                 </svg>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {isWin7Aero && !inStudio && (
+        <div
+          data-testid="win7-aero-taskbar"
+          aria-hidden="true"
+          className="fixed inset-x-0 bottom-0 h-10 pointer-events-none select-none z-20 flex items-center justify-between px-2 sm:px-3.5 overflow-hidden"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(168, 214, 250, 0.42) 0%, rgba(28, 72, 124, 0.62) 44%, rgba(8, 30, 62, 0.78) 52%, rgba(18, 56, 108, 0.72) 100%)',
+            backdropFilter: 'blur(18px) saturate(155%)',
+            WebkitBackdropFilter: 'blur(18px) saturate(155%)',
+            borderTop: '1px solid rgba(255, 255, 255, 0.78)',
+            boxShadow:
+              'inset 0 1px 0 rgba(255, 255, 255, 0.56), 0 -4px 20px rgba(2, 14, 34, 0.5)',
+          }}
+        >
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Iconic Windows 7 Pearl Start Orb */}
+            <div
+              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+              style={{
+                background:
+                  'radial-gradient(circle at 32% 24%, #ffffff 0%, #86d6ff 28%, #1e82d8 64%, #083068 100%)',
+                border: '1.5px solid rgba(255, 255, 255, 0.9)',
+                boxShadow:
+                  '0 0 12px rgba(56, 189, 248, 0.75), inset 0 2px 3px rgba(255, 255, 255, 0.92)',
+              }}
+            >
+              <Win7OrbFlagIcon className="w-4 h-4" />
+            </div>
+
+            {/* Active Windows 7 Aero Glass Pinned Tile (Explorer) */}
+            <div
+              className="h-8 px-2.5 rounded flex items-center gap-1.5 text-[11px] font-semibold text-white"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(255,255,255,0.52) 0%, rgba(176,222,255,0.28) 46%, rgba(44,128,216,0.34) 52%, rgba(130,204,255,0.26) 100%)',
+                border: '1px solid rgba(255, 255, 255, 0.78)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.82), 0 1px 4px rgba(3,18,44,0.4)',
+              }}
+            >
+              <Win7FolderIcon className="w-5 h-5" />
+              <span className="hidden xs:inline drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">JD studio</span>
+            </div>
+
+            {/* Glossy Aero Taskbar Pinned App Icons */}
+            <div
+              className="w-9 h-8 rounded flex items-center justify-center"
+              style={{
+                background: 'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(20,58,108,0.28) 100%)',
+                border: '1px solid rgba(255, 255, 255, 0.36)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4)',
+              }}
+            >
+              <Win7GlobeIcon className="w-5 h-5" />
+            </div>
+            <div
+              className="hidden sm:flex w-9 h-8 rounded items-center justify-center"
+              style={{
+                background: 'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(20,58,108,0.28) 100%)',
+                border: '1px solid rgba(255, 255, 255, 0.36)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4)',
+              }}
+            >
+              <Win7UsersIcon className="w-5 h-5" />
+            </div>
+            <div
+              className="w-9 h-8 rounded flex items-center justify-center"
+              style={{
+                background: 'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(20,58,108,0.28) 100%)',
+                border: '1px solid rgba(255, 255, 255, 0.36)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4)',
+              }}
+            >
+              <Win7MediaPlayerIcon className="w-5 h-5" />
+            </div>
+          </div>
+
+          {/* Windows 7 System Tray & Show Desktop Glass Sliver */}
+          <div className="flex items-center gap-2 text-[10px] font-medium text-white/95">
+            <div className="hidden xs:flex items-center gap-1.5 opacity-95">
+              <Win7GreenShieldIcon className="w-3.5 h-3.5" />
+              <Win7SpeakerIcon className="w-3.5 h-3.5" />
+            </div>
+            <div className="leading-tight text-right text-[10px] tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)]">
+              <div>Aero 7</div>
+              <div className="text-[9px] text-sky-100/85">JD studio</div>
+            </div>
+            <span
+              className="w-3 h-9 rounded-xs border-l border-white/60 ml-0.5"
+              style={{
+                background: 'linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(168,216,255,0.16) 50%, rgba(255,255,255,0.24) 100%)',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.7)',
+              }}
+            />
           </div>
         </div>
       )}

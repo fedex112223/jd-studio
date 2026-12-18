@@ -24,6 +24,11 @@ import {
   sliderPosToBrushSize,
 } from './EditableNumericBadge';
 import {
+  Win7AeroNavArrowIcon,
+  Win7MediaPlayerIcon,
+  Win7OrbFlagIcon,
+} from './Win7Icons';
+import {
   clampFrameExposure,
   clampGlobalSpeedMultiplier,
   computeTimelineTiming,
@@ -15074,6 +15079,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             >
               {privateVaultInfo?.isExiting ? (
                 <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+              ) : glassMode === 'win7-aero' ? (
+                <Win7AeroNavArrowIcon className="w-5 h-5" />
               ) : (
                 <Home className="w-4 h-4 icon-anim-home" />
               )}
@@ -15098,7 +15105,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               title="Feed de la comunidad"
               aria-label="Abrir Feed de la comunidad"
             >
-              <Play className="w-3.5 h-3.5 text-[#f0489e] fill-[#f0489e] shrink-0" />
+              {glassMode === 'win7-aero' ? (
+                <Win7MediaPlayerIcon className="w-4 h-4 shrink-0" />
+              ) : (
+                <Play className="w-3.5 h-3.5 text-[#f0489e] fill-[#f0489e] shrink-0" />
+              )}
               <span className="hidden sm:inline">Feed</span>
             </button>
             {glassMode === 'newyear2027' && (
@@ -15115,6 +15126,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 title="Navidad Nevada"
               >
                 Navidad
+              </span>
+            )}
+            {glassMode === 'win7-aero' && (
+              <span
+                className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/25 border border-sky-200/80 text-white shrink-0"
+                title="Windows 7 Aero"
+              >
+                <Win7OrbFlagIcon className="w-3 h-3" />
+                Win7
               </span>
             )}
             {privateVaultInfo && (
@@ -15154,7 +15174,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   }`}
                   title="Reproducir o pausar animación"
                 >
-                  {isPlaying ? <Pause className="w-3.5 h-3.5 icon-anim-play" /> : <Play className="w-3.5 h-3.5 icon-anim-play" />}
+                  {isPlaying ? (
+                    <Pause className="w-3.5 h-3.5 icon-anim-play" />
+                  ) : glassMode === 'win7-aero' ? (
+                    <Win7MediaPlayerIcon className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5 icon-anim-play" />
+                  )}
                   <span className="font-mono tabular-nums">
                     {currentFrameIndex + 1}/{project.frames.length}
                   </span>

@@ -185,6 +185,18 @@ export const AMBIENT_THEME_PRESETS: Partial<Record<UiGlassMode, AmbientEffectPre
     bottomRimGradient:
       'linear-gradient(90deg, rgba(14,165,233,0.75) 0%, rgba(103,232,249,0.9) 50%, rgba(16,185,129,0.75) 100%)',
   },
+  'win7-aero': {
+    colors: ['#ffffff', '#a5f3fc', '#6ee7b7', '#93c5fd'],
+    shape: 'orb',
+    direction: 'up',
+    speed: 0.24,
+    count: 20,
+    glow: 10,
+    rimGradient:
+      'linear-gradient(90deg, rgba(56,189,248,0.78) 0%, rgba(255,255,255,0.94) 50%, rgba(31,217,154,0.78) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(29,78,216,0.72) 0%, rgba(125,211,252,0.9) 50%, rgba(29,78,216,0.72) 100%)',
+  },
   'zelda-hyrule': {
     colors: ['#fde047', '#34d399', '#fef08a', '#10b981'],
     shape: 'diamond',
