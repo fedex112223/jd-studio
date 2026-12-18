@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from 'react';
 import {
   collection,
   doc,
@@ -10,7 +11,12 @@ import {
   Timestamp,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebaseClient';
+import {
+  db,
+  handleFirestoreError,
+  OperationType,
+  syncFirebaseAuthDisplayName,
+} from './firebaseClient';
 
 // Constants synchronized verbatim with firebase-blueprint.json & firestore.rules
 export const PROFILE_DISPLAY_NAME_MAX_LENGTH = 40;
@@ -68,6 +74,19 @@ const PROFILE_CACHE_MAX = 200;
 const profileCache = new Map<string, PublicProfile | null>();
 const profileInFlight = new Map<string, Promise<PublicProfile | null>>();
 const followLocks = new Map<string, Promise<FollowToggleResult>>();
+const profileListeners = new Map<string, Set<(profile: PublicProfile | null) => void>>();
+
+function notifyProfileListeners(uid: string, profile: PublicProfile | null): void {
+  const bucket = profileListeners.get(uid);
+  if (!bucket || bucket.size === 0) return;
+  bucket.forEach((listener) => {
+    try {
+      listener(profile);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
 
 function cacheProfile(uid: string, profile: PublicProfile | null): void {
   if (profileCache.has(uid)) {
@@ -79,10 +98,111 @@ function cacheProfile(uid: string, profile: PublicProfile | null): void {
     if (oldest === undefined) break;
     profileCache.delete(oldest);
   }
+  notifyProfileListeners(uid, profile);
 }
 
 export function getCachedPublicProfile(uid: string): PublicProfile | null | undefined {
   return profileCache.get(uid);
+}
+
+export function subscribeProfileCache(
+  uid: string,
+  listener: (profile: PublicProfile | null) => void
+): () => void {
+  if (!uid || !PROFILE_UID_PATTERN.test(uid)) {
+    return () => {};
+  }
+  let bucket = profileListeners.get(uid);
+  if (!bucket) {
+    bucket = new Set();
+    profileListeners.set(uid, bucket);
+  }
+  bucket.add(listener);
+  return () => {
+    const current = profileListeners.get(uid);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) {
+      profileListeners.delete(uid);
+    }
+  };
+}
+
+export function useMyPublicProfile(
+  user: ProfileAuthUser | null | undefined,
+  options?: { autoEnsure?: boolean }
+): {
+  profile: PublicProfile | null;
+  loading: boolean;
+  refresh: () => Promise<PublicProfile | null>;
+} {
+  const uid = user?.uid ?? '';
+  const emailVerified = user?.emailVerified === true;
+  const displayName = user?.displayName ?? null;
+  const photoURL = user?.photoURL ?? null;
+  const autoEnsure = options?.autoEnsure === true;
+
+  const [profile, setProfile] = useState<PublicProfile | null>(() => {
+    if (!uid) return null;
+    return getCachedPublicProfile(uid) ?? null;
+  });
+  const [loading, setLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!uid || !emailVerified || !PROFILE_UID_PATTERN.test(uid)) {
+      setProfile(null);
+      setLoading(false);
+      return;
+    }
+
+    const cached = getCachedPublicProfile(uid);
+    setProfile(cached ?? null);
+
+    let active = true;
+    const unsub = subscribeProfileCache(uid, (next) => {
+      if (active) setProfile(next);
+    });
+
+    if (cached === undefined || (cached === null && autoEnsure)) {
+      setLoading(true);
+      const task = autoEnsure
+        ? ensureUserPublicProfile({ uid, displayName, photoURL, emailVerified })
+        : fetchPublicProfile(uid, false);
+      task
+        .then((res) => {
+          if (active) setProfile(res);
+        })
+        .catch(() => {
+          // leave cached value intact
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } else {
+      setLoading(false);
+    }
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [uid, emailVerified, displayName, photoURL, autoEnsure]);
+
+  const refresh = useCallback(async (): Promise<PublicProfile | null> => {
+    if (!uid || !emailVerified || !PROFILE_UID_PATTERN.test(uid)) return null;
+    setLoading(true);
+    try {
+      const next = autoEnsure
+        ? await ensureUserPublicProfile({ uid, displayName, photoURL, emailVerified })
+        : await fetchPublicProfile(uid, true);
+      setProfile(next);
+      return next;
+    } finally {
+      setLoading(false);
+    }
+  }, [uid, emailVerified, displayName, photoURL, autoEnsure]);
+
+  return { profile, loading, refresh };
 }
 
 function toMillis(val: unknown): number {
@@ -487,7 +607,7 @@ export async function saveUserPublicProfile(
   }
 ): Promise<PublicProfile> {
   if (!user.uid || user.emailVerified !== true || !PROFILE_UID_PATTERN.test(user.uid)) {
-    throw new Error('Debes iniciar sesión con una cuenta de Google verificada para editar tu perfil.');
+    throw new Error('Debes iniciar sesión con una cuenta verificada para editar tu perfil.');
   }
 
   const displayName = sanitizeDisplayName(input.displayName, '');
@@ -600,6 +720,7 @@ export async function saveUserPublicProfile(
     });
 
     cacheProfile(user.uid, updated);
+    void syncFirebaseAuthDisplayName(updated.displayName, updated.avatarUrl);
     return updated;
   } catch (err) {
     if (err instanceof Error && err.message === 'USERNAME_TAKEN') {
@@ -666,7 +787,7 @@ export async function toggleFollowUser(
   targetUid: string
 ): Promise<FollowToggleResult> {
   if (!myUser.uid || myUser.emailVerified !== true) {
-    throw new Error('Inicia sesión con Google para seguir a otros creadores.');
+    throw new Error('Inicia sesión con una cuenta verificada para seguir a otros creadores.');
   }
   if (!PROFILE_UID_PATTERN.test(myUser.uid) || !PROFILE_UID_PATTERN.test(targetUid)) {
     throw new Error('Usuario inválido.');

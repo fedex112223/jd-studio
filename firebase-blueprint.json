@@ -1279,6 +1279,205 @@
         "targetUid",
         "createdAt"
       ]
+    },
+    "VaultPresence": {
+      "title": "VaultPresence",
+      "description": "Ephemeral verified-user presence and E2E-encrypted active in-progress stroke preview for a live remote vault session.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "description": "Per-tab session identifier matching document ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "vaultId": {
+          "type": "string",
+          "description": "Parent private_vaults document ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the connected verified user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "roomMac": {
+          "type": "string",
+          "description": "SHA-256 Base64 room tag derived from vaultId and AES-GCM DEK so peers verify password possession without exposing the key.",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown under the collaborator tile.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "username": {
+          "type": "string",
+          "description": "Optional normalized public @username (without @) or empty string.",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "avatarHttpsUrl": {
+          "type": "string",
+          "description": "Optional HTTPS avatar URL (<=500 chars) or empty string. Gallery base64 avatars are read from public_profiles/{uid} to avoid bloating heartbeats.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "profileVersion": {
+          "type": "integer",
+          "description": "Monotonic profile updatedAt timestamp (ms) signaling peers to refresh cached public_profiles/{uid} avatar.",
+          "minimum": 0,
+          "maximum": 9999999999999
+        },
+        "accentColor": {
+          "type": "string",
+          "description": "Hex accent color used for the collaborator's live cursor marker.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "frameIndex": {
+          "type": "integer",
+          "description": "Zero-based frame index currently viewed by the collaborator.",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "isDrawing": {
+          "type": "boolean",
+          "description": "Whether the collaborator is currently dragging an active stroke."
+        },
+        "strokeIv": {
+          "type": "string",
+          "description": "Base64 AES-GCM IV for strokeCiphertext, or empty string when idle.",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "strokeCiphertext": {
+          "type": "string",
+          "description": "Base64 AES-GCM-256 encrypted JSON of the sampled in-progress stroke and cursor, or empty string when idle.",
+          "minLength": 0,
+          "maxLength": 60000
+        },
+        "active": {
+          "type": "boolean",
+          "description": "True while connected; set to false or deleted on clean exit."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this session joined."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp refreshed on heartbeat and live stroke updates."
+        }
+      },
+      "required": [
+        "sessionId",
+        "vaultId",
+        "uid",
+        "roomMac",
+        "displayName",
+        "username",
+        "avatarHttpsUrl",
+        "profileVersion",
+        "accentColor",
+        "frameIndex",
+        "isDrawing",
+        "strokeIv",
+        "strokeCiphertext",
+        "active",
+        "joinedAt",
+        "lastSeenAt"
+      ]
+    },
+    "VaultLiveOp": {
+      "title": "VaultLiveOp",
+      "description": "Append-only E2E-encrypted collaborative drawing delta, snapshot, or reload hint under a remote vault.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Operation identifier matching document ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "vaultId": {
+          "type": "string",
+          "description": "Parent private_vaults document ID.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified collaborator who emitted the operation.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "description": "Sender tab sessionId used to suppress self-echo.",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "roomMac": {
+          "type": "string",
+          "description": "SHA-256 Base64 room tag derived from vaultId and AES-GCM DEK.",
+          "minLength": 16,
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "description": "Operation payload kind.",
+          "enum": ["delta", "snapshot", "reload"]
+        },
+        "encoding": {
+          "type": "string",
+          "description": "Plaintext encoding inside the AES-GCM envelope.",
+          "enum": ["json", "gzip"]
+        },
+        "ivBase64": {
+          "type": "string",
+          "description": "Base64 AES-GCM IV.",
+          "minLength": 12,
+          "maxLength": 64
+        },
+        "ciphertextBase64": {
+          "type": "string",
+          "description": "Base64 AES-GCM-256 encrypted payload.",
+          "minLength": 16,
+          "maxLength": 550000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the operation was committed."
+        }
+      },
+      "required": [
+        "id",
+        "vaultId",
+        "uid",
+        "sessionId",
+        "roomMac",
+        "kind",
+        "encoding",
+        "ivBase64",
+        "ciphertextBase64",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1299,6 +1498,18 @@
         "$ref": "#/entities/PrivateVaultCreatorAccess"
       },
       "description": "Restricted DEK key escrow document (key) accessible only to the vault owner or verified creator."
+    },
+    "/private_vaults/{vaultId}/presence/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/VaultPresence"
+      },
+      "description": "Ephemeral presence and E2E-encrypted active in-progress stroke previews for collaborators inside a remote project."
+    },
+    "/private_vaults/{vaultId}/live_ops/{opId}": {
+      "schema": {
+        "$ref": "#/entities/VaultLiveOp"
+      },
+      "description": "Append-only E2E-encrypted collaborative drawing deltas, snapshots, and reload hints for a remote project."
     },
     "/theme_tokens/{tokenId}": {
       "schema": {

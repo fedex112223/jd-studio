@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 import { createStarterProjects } from './data/presets';
@@ -17,7 +17,29 @@ import { CreatorThemePanels } from './components/CreatorThemePanels';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useFirebaseAuthState } from './utils/firebaseClient';
 import { useUiGlassMode } from './utils/uiGlassTheme';
-import { updatePrivateVaultContent } from './utils/privateVaultApi';
+import { isCreatorUser } from './utils/themeTokens';
+import { useMyPublicProfile } from './utils/userProfileApi';
+import {
+  reloadVaultProjectFromCloud,
+  updatePrivateVaultContent,
+} from './utils/privateVaultApi';
+import {
+  CollabIdentity,
+  LiveStrokePayload,
+  RemotePeerState,
+  VaultLiveKey,
+  VaultPresenceController,
+  applyProjectLiveDelta,
+  checkVaultCloudBaseline,
+  computeProjectLiveChange,
+  createCollabSessionId,
+  pruneOldVaultLiveOps,
+  publishVaultLiveOp,
+  resolveVaultLiveKey,
+  startVaultPresenceSession,
+  subscribeVaultLiveOps,
+  subscribeVaultPresence,
+} from './utils/vaultCollabApi';
 import {
   deleteProjectFromDevice,
   loadFoldersFromDevice,
@@ -100,6 +122,39 @@ export default function App() {
     useState<UnlockedPrivateSession | null>(null);
   const [privateSaving, setPrivateSaving] = useState<boolean>(false);
   const [privateClosing, setPrivateClosing] = useState<boolean>(false);
+  const [remotePeers, setRemotePeers] = useState<RemotePeerState[]>([]);
+
+  const { profile: myPublicProfile } = useMyPublicProfile(user, { autoEnsure: false });
+  const myCollabIdentity = useMemo<CollabIdentity | null>(() => {
+    if (!user || !emailVerified) return null;
+    const displayName =
+      myPublicProfile?.displayName ||
+      user.displayName ||
+      user.email?.split('@')[0] ||
+      'Creador JD';
+    const avatarUrl =
+      myPublicProfile?.avatarUrl ||
+      (user.photoURL?.startsWith('https://') ? user.photoURL : '');
+    return {
+      uid: user.uid,
+      displayName,
+      username: myPublicProfile?.username || '',
+      avatarUrl,
+      profileVersion: myPublicProfile?.updatedAtMs || 0,
+    };
+  }, [user, emailVerified, myPublicProfile]);
+
+  const collabIdentityRef = useRef<CollabIdentity | null>(null);
+  collabIdentityRef.current = myCollabIdentity;
+  const collabSessionRef = useRef<{
+    vaultId: string;
+    sessionId: string;
+    liveKey: VaultLiveKey;
+    presence: VaultPresenceController;
+    canWriteMainVault: boolean;
+  } | null>(null);
+  const remotePeersRef = useRef<RemotePeerState[]>([]);
+  const pendingReloadHintRef = useRef<boolean>(false);
 
   const privateSessionRef = useRef<UnlockedPrivateSession | null>(null);
   privateSessionRef.current = unlockedPrivateSession;
@@ -185,6 +240,13 @@ export default function App() {
           window.clearTimeout(privateSaveTimerRef.current);
           privateSaveTimerRef.current = null;
         }
+        if (collabSessionRef.current) {
+          void collabSessionRef.current.presence.leave();
+          collabSessionRef.current = null;
+        }
+        remotePeersRef.current = [];
+        setRemotePeers([]);
+        pendingReloadHintRef.current = false;
         privateSessionRef.current = null;
         setUnlockedPrivateSession(null);
         setActiveProjectId(null);
@@ -275,24 +337,227 @@ export default function App() {
     }
   };
 
-  const enqueuePrivateVaultSave = (
-    sessionSnapshot: UnlockedPrivateSession,
-    networkTimeoutMs: number = 15000
-  ): Promise<void> => {
-    const run = privateSaveQueueRef.current
-      .catch(() => {})
-      .then(async () => {
-        await updatePrivateVaultContent(sessionSnapshot, sessionSnapshot.project, {
-          networkTimeoutMs,
+  const enqueuePrivateVaultSave = useCallback(
+    (
+      sessionSnapshot: UnlockedPrivateSession,
+      networkTimeoutMs: number = 15000
+    ): Promise<void> => {
+      const run = privateSaveQueueRef.current
+        .catch(() => {})
+        .then(async () => {
+          await updatePrivateVaultContent(sessionSnapshot, sessionSnapshot.project, {
+            networkTimeoutMs,
+          });
         });
+      privateSaveQueueRef.current = run.catch(() => {});
+      return run;
+    },
+    []
+  );
+
+  const schedulePrivateVaultSave = useCallback(
+    (delayMs: number = 450) => {
+      if (privateSaveTimerRef.current) {
+        window.clearTimeout(privateSaveTimerRef.current);
+      }
+      setPrivateSaving(true);
+      privateSaveTimerRef.current = window.setTimeout(async () => {
+        privateSaveTimerRef.current = null;
+        const latest = privateSessionRef.current;
+        if (!latest || closingPrivateRef.current) {
+          setPrivateSaving(false);
+          return;
+        }
+        try {
+          await enqueuePrivateVaultSave(latest, 15000);
+          const collab = collabSessionRef.current;
+          const uid = collabIdentityRef.current?.uid;
+          if (collab && collab.vaultId === latest.vaultId && collab.canWriteMainVault) {
+            if (pendingReloadHintRef.current && uid) {
+              pendingReloadHintRef.current = false;
+              void publishVaultLiveOp({
+                vaultId: collab.vaultId,
+                uid,
+                sessionId: collab.sessionId,
+                liveKey: collab.liveKey,
+                change: { kind: 'reload' },
+              }).catch(() => {});
+            }
+            void pruneOldVaultLiveOps(latest.vaultId);
+          }
+        } catch {
+          // Keep in-memory state cleanly
+        } finally {
+          if (!closingPrivateRef.current) {
+            setPrivateSaving(false);
+          }
+        }
+      }, delayMs);
+    },
+    [enqueuePrivateVaultSave]
+  );
+
+  // Real-time presence & E2E-encrypted collaborative drawing sync for active remote vault
+  const activeVaultId = unlockedPrivateSession?.vaultId ?? null;
+  const activeUserUid = user?.uid ?? null;
+  useEffect(() => {
+    if (!activeVaultId || !activeUserUid || !emailVerified || !user) {
+      if (collabSessionRef.current) {
+        const prev = collabSessionRef.current;
+        collabSessionRef.current = null;
+        void prev.presence.leave();
+      }
+      remotePeersRef.current = [];
+      setRemotePeers([]);
+      pendingReloadHintRef.current = false;
+      return;
+    }
+
+    let cancelled = false;
+    let presenceCtrl: VaultPresenceController | null = null;
+    let unsubPresence: (() => void) | null = null;
+    let unsubOps: (() => void) | null = null;
+
+    (async () => {
+      const snapSession = privateSessionRef.current;
+      if (!snapSession || snapSession.vaultId !== activeVaultId) return;
+
+      const [liveKey, baseline] = await Promise.all([
+        resolveVaultLiveKey(snapSession),
+        checkVaultCloudBaseline(activeVaultId),
+      ]);
+      if (cancelled || !liveKey || !baseline.existsInCloud) return;
+
+      const sessionId = createCollabSessionId(activeUserUid);
+      const canWriteMainVault =
+        baseline.ownerUid === activeUserUid || isCreatorUser(user);
+      const initialIdentity: CollabIdentity = collabIdentityRef.current ?? {
+        uid: activeUserUid,
+        displayName: user.displayName || user.email?.split('@')[0] || 'Creador JD',
+        username: '',
+        avatarUrl: user.photoURL?.startsWith('https://') ? user.photoURL : '',
+        profileVersion: 0,
+      };
+
+      presenceCtrl = startVaultPresenceSession({
+        vaultId: activeVaultId,
+        sessionId,
+        liveKey,
+        initialIdentity,
       });
-    privateSaveQueueRef.current = run.catch(() => {});
-    return run;
-  };
+
+      collabSessionRef.current = {
+        vaultId: activeVaultId,
+        sessionId,
+        liveKey,
+        presence: presenceCtrl,
+        canWriteMainVault,
+      };
+
+      unsubPresence = subscribeVaultPresence({
+        vaultId: activeVaultId,
+        mySessionId: sessionId,
+        liveKey,
+        onPeersChange: (peers) => {
+          if (cancelled) return;
+          remotePeersRef.current = peers;
+          setRemotePeers(peers);
+        },
+      });
+
+      unsubOps = subscribeVaultLiveOps({
+        vaultId: activeVaultId,
+        mySessionId: sessionId,
+        liveKey,
+        baselineServerUpdatedAtMs: baseline.serverUpdatedAtMs,
+        onOps: async (ops) => {
+          if (cancelled || closingPrivateRef.current) return;
+          const curr = privateSessionRef.current;
+          if (!curr || curr.vaultId !== activeVaultId) return;
+
+          let nextProject = curr.project;
+          let hasNonReloadOp = false;
+          let lastReloadIdx = -1;
+          for (let i = 0; i < ops.length; i++) {
+            if (ops[i].kind === 'reload') lastReloadIdx = i;
+          }
+
+          if (lastReloadIdx >= 0) {
+            const reloaded = await reloadVaultProjectFromCloud(curr).catch(() => null);
+            if (cancelled || closingPrivateRef.current) return;
+            if (reloaded) {
+              nextProject = { ...reloaded.project, id: curr.project.id };
+            }
+          }
+
+          const startIdx = lastReloadIdx >= 0 ? lastReloadIdx + 1 : 0;
+          for (let i = startIdx; i < ops.length; i++) {
+            const op = ops[i];
+            if (op.kind === 'delta') {
+              nextProject = applyProjectLiveDelta(nextProject, op.payload);
+              hasNonReloadOp = true;
+            } else if (op.kind === 'snapshot') {
+              nextProject = { ...op.project, id: curr.project.id };
+              hasNonReloadOp = true;
+            }
+          }
+
+          const latestCurr = privateSessionRef.current;
+          if (!latestCurr || latestCurr.vaultId !== activeVaultId) return;
+          if (nextProject !== latestCurr.project) {
+            const nextPublicName =
+              nextProject.name?.trim().slice(0, 80) || latestCurr.publicName;
+            const nextSession: UnlockedPrivateSession = {
+              ...latestCurr,
+              publicName: nextPublicName,
+              project: nextProject,
+            };
+            privateSessionRef.current = nextSession;
+            setUnlockedPrivateSession(nextSession);
+
+            // Owner/creator persists merged collaborator drawings into the encrypted vault chunks
+            if (canWriteMainVault && hasNonReloadOp) {
+              schedulePrivateVaultSave(900);
+            }
+          }
+        },
+      });
+    })();
+
+    return () => {
+      cancelled = true;
+      unsubPresence?.();
+      unsubOps?.();
+      if (presenceCtrl) {
+        if (collabSessionRef.current?.presence === presenceCtrl) {
+          collabSessionRef.current = null;
+        }
+        void presenceCtrl.leave();
+      }
+      remotePeersRef.current = [];
+      setRemotePeers([]);
+      pendingReloadHintRef.current = false;
+    };
+  }, [activeVaultId, activeUserUid, emailVerified, user, schedulePrivateVaultSave]);
+
+  // Keep active presence doc synced if user's profile updates
+  useEffect(() => {
+    if (!myCollabIdentity) return;
+    collabSessionRef.current?.presence.updateIdentity(myCollabIdentity);
+  }, [myCollabIdentity]);
+
+  const handleLiveStrokeChange = useCallback((payload: LiveStrokePayload | null) => {
+    collabSessionRef.current?.presence.publishLiveStroke(payload);
+  }, []);
+
+  const handleActiveFrameChange = useCallback((frameIndex: number) => {
+    collabSessionRef.current?.presence.updateFrameIndex(frameIndex);
+  }, []);
 
   const handleUpdatePrivateProject = (updated: Project) => {
     const currentSession = privateSessionRef.current;
     if (!currentSession || closingPrivateRef.current) return;
+    const prevProject = currentSession.project;
     const nextPublicName = updated.name?.trim().slice(0, 80) || currentSession.publicName;
     const nextSession: UnlockedPrivateSession = {
       ...currentSession,
@@ -302,27 +567,35 @@ export default function App() {
     privateSessionRef.current = nextSession;
     setUnlockedPrivateSession(nextSession);
 
-    if (privateSaveTimerRef.current) {
-      window.clearTimeout(privateSaveTimerRef.current);
+    const collab = collabSessionRef.current;
+    const uid = collabIdentityRef.current?.uid;
+    if (
+      collab &&
+      uid &&
+      collab.vaultId === currentSession.vaultId &&
+      (remotePeersRef.current.length > 0 || !collab.canWriteMainVault)
+    ) {
+      const change = computeProjectLiveChange(prevProject, updated);
+      if (change) {
+        void publishVaultLiveOp({
+          vaultId: collab.vaultId,
+          uid,
+          sessionId: collab.sessionId,
+          liveKey: collab.liveKey,
+          change,
+        })
+          .then((res) => {
+            if (res.overshotLimit && collab.canWriteMainVault) {
+              pendingReloadHintRef.current = true;
+            }
+          })
+          .catch(() => {
+            // Keep editing smoothly offline/on transient error
+          });
+      }
     }
-    setPrivateSaving(true);
-    privateSaveTimerRef.current = window.setTimeout(async () => {
-      privateSaveTimerRef.current = null;
-      const latest = privateSessionRef.current;
-      if (!latest || closingPrivateRef.current) {
-        setPrivateSaving(false);
-        return;
-      }
-      try {
-        await enqueuePrivateVaultSave(latest, 15000);
-      } catch {
-        // Keep in-memory state cleanly
-      } finally {
-        if (!closingPrivateRef.current) {
-          setPrivateSaving(false);
-        }
-      }
-    }, 450);
+
+    schedulePrivateVaultSave(450);
   };
 
   const handleClosePrivateSession = async () => {
@@ -335,19 +608,31 @@ export default function App() {
       privateSaveTimerRef.current = null;
     }
 
+    const activeCollab = collabSessionRef.current;
+    collabSessionRef.current = null;
+    const leaveTask = activeCollab ? activeCollab.presence.leave() : Promise.resolve();
+
     const latest = privateSessionRef.current;
     try {
       if (latest) {
         setPrivateSaving(true);
         const saveTask = enqueuePrivateVaultSave(latest, 12000);
         await Promise.race([
-          saveTask,
+          Promise.allSettled([saveTask, leaveTask]),
           new Promise<void>((resolve) => window.setTimeout(resolve, 13000)),
+        ]);
+      } else {
+        await Promise.race([
+          leaveTask,
+          new Promise<void>((resolve) => window.setTimeout(resolve, 3000)),
         ]);
       }
     } catch {
       // Ignore network error; local encrypted copy still saved
     } finally {
+      remotePeersRef.current = [];
+      setRemotePeers([]);
+      pendingReloadHintRef.current = false;
       privateSessionRef.current = null;
       setUnlockedPrivateSession(null);
       setPrivateSaving(false);
@@ -498,6 +783,9 @@ export default function App() {
             isExiting: privateClosing,
             openedByCreator: unlockedPrivateSession.openedByCreator,
           }}
+          remoteCollaborators={remotePeers}
+          onLiveStrokeChange={handleLiveStrokeChange}
+          onActiveFrameChange={handleActiveFrameChange}
         />
         <CreatorThemePanels />
         <OfflineIndicator />

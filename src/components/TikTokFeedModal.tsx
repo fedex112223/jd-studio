@@ -55,6 +55,7 @@ import {
   fetchPublicProfile,
   fetchPublicProfilesBatch,
   resolveAuthorPresentation,
+  subscribeProfileCache,
   toggleFollowUser,
 } from '../utils/userProfileApi';
 import { isCreatorUser } from '../utils/themeTokens';
@@ -266,6 +267,16 @@ export const TikTokFeedModal: React.FC<TikTokFeedModalProps> = ({
       setLoadingFeed(false);
     }
   }, [uid, firebaseUser, mergeProfiles]);
+
+  useEffect(() => {
+    if (!uid) return;
+    return subscribeProfileCache(uid, (updated) => {
+      if (updated) {
+        setMyProfile(updated);
+        mergeProfiles({ [updated.uid]: updated });
+      }
+    });
+  }, [uid, mergeProfiles]);
 
   useEffect(() => {
     if (!isOpen || !authReady) return;

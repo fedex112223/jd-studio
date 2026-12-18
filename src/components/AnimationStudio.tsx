@@ -24,6 +24,15 @@ import {
   sliderPosToBrushSize,
 } from './EditableNumericBadge';
 import {
+  RemoteCollaboratorCursors,
+  RemoteCollaboratorsOverlay,
+} from './RemoteCollaboratorsOverlay';
+import {
+  LiveStrokePayload,
+  RemotePeerState,
+  sampleLiveStrokeForBroadcast,
+} from '../utils/vaultCollabApi';
+import {
   Win7AeroNavArrowIcon,
   Win7MediaPlayerIcon,
   Win7OrbFlagIcon,
@@ -695,6 +704,9 @@ interface AnimationStudioProps {
     isExiting?: boolean;
     openedByCreator?: boolean;
   };
+  remoteCollaborators?: RemotePeerState[];
+  onLiveStrokeChange?: (payload: LiveStrokePayload | null) => void;
+  onActiveFrameChange?: (frameIndex: number) => void;
 }
 
 export const AnimationStudio: React.FC<AnimationStudioProps> = ({
@@ -704,6 +716,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   savedProjects = [],
   onSaveProjectCopy,
   privateVaultInfo,
+  remoteCollaborators = [],
+  onLiveStrokeChange,
+  onActiveFrameChange,
 }) => {
   const screen = useScreenAdapter();
   const isDrawingOnly = project.mode === 'drawing';
@@ -1713,6 +1728,100 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setTimeout(() => setToast((curr) => (curr === msg ? '' : curr)), 2400);
   };
 
+  // Real-time remote collaboration hooks (throttled live stroke broadcast, frame sync, join toast)
+  const onLiveStrokeChangeRef = useRef(onLiveStrokeChange);
+  onLiveStrokeChangeRef.current = onLiveStrokeChange;
+  const onActiveFrameChangeRef = useRef(onActiveFrameChange);
+  onActiveFrameChangeRef.current = onActiveFrameChange;
+  const lastLiveStrokeSentAtRef = useRef<number>(0);
+  const liveStrokeTimerRef = useRef<number | null>(null);
+  const hadLiveStrokeSentRef = useRef<boolean>(false);
+  const knownPeerSessionsRef = useRef<Set<string>>(new Set());
+  const collabMountedAtRef = useRef<number>(Date.now());
+  const hasRemotePeers = Boolean(privateVaultInfo && remoteCollaborators.length > 0);
+
+  useEffect(() => {
+    return () => {
+      if (liveStrokeTimerRef.current !== null) {
+        window.clearTimeout(liveStrokeTimerRef.current);
+        liveStrokeTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const emitter = onLiveStrokeChangeRef.current;
+    if (!emitter) return;
+    if (!activeStroke || !hasRemotePeers) {
+      if (liveStrokeTimerRef.current !== null) {
+        window.clearTimeout(liveStrokeTimerRef.current);
+        liveStrokeTimerRef.current = null;
+      }
+      if (hadLiveStrokeSentRef.current) {
+        hadLiveStrokeSentRef.current = false;
+        emitter(null);
+      }
+      return;
+    }
+
+    const sendNow = () => {
+      liveStrokeTimerRef.current = null;
+      const sampled = sampleLiveStrokeForBroadcast(activeStroke, currentFrameIndex);
+      lastLiveStrokeSentAtRef.current = Date.now();
+      if (sampled) {
+        hadLiveStrokeSentRef.current = true;
+        onLiveStrokeChangeRef.current?.(sampled);
+      }
+    };
+
+    const elapsed = Date.now() - lastLiveStrokeSentAtRef.current;
+    if (!hadLiveStrokeSentRef.current || elapsed >= 220) {
+      if (liveStrokeTimerRef.current !== null) {
+        window.clearTimeout(liveStrokeTimerRef.current);
+        liveStrokeTimerRef.current = null;
+      }
+      sendNow();
+    } else if (liveStrokeTimerRef.current === null) {
+      liveStrokeTimerRef.current = window.setTimeout(sendNow, 220 - elapsed);
+    }
+  }, [activeStroke, currentFrameIndex, hasRemotePeers]);
+
+  useEffect(() => {
+    if (!privateVaultInfo) return;
+    onActiveFrameChangeRef.current?.(currentFrameIndex);
+  }, [privateVaultInfo, currentFrameIndex]);
+
+  useEffect(() => {
+    if (!privateVaultInfo) {
+      knownPeerSessionsRef.current.clear();
+      return;
+    }
+    const prev = knownPeerSessionsRef.current;
+    const next = new Set<string>();
+    const newlyJoined: RemotePeerState[] = [];
+    for (const peer of remoteCollaborators) {
+      next.add(peer.sessionId);
+      if (!prev.has(peer.sessionId)) {
+        newlyJoined.push(peer);
+      }
+    }
+    knownPeerSessionsRef.current = next;
+    if (newlyJoined.length > 0 && Date.now() - collabMountedAtRef.current > 1800) {
+      const first = newlyJoined[0];
+      showToastMsg(
+        newlyJoined.length === 1
+          ? `${first.displayName} se unió al proyecto`
+          : `${first.displayName} y ${newlyJoined.length - 1} más se unieron`
+      );
+    }
+  }, [privateVaultInfo, remoteCollaborators]);
+
+  useEffect(() => {
+    if (currentFrameIndex >= project.frames.length && project.frames.length > 0) {
+      setCurrentFrameIndex(project.frames.length - 1);
+    }
+  }, [project.frames.length, currentFrameIndex]);
+
   useEffect(() => {
     const urls: string[] = [];
     for (const f of project.frames) {
@@ -2559,7 +2668,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'perspective-grid' ||
       (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective');
 
-    const extraActiveStrokes =
+    const localExtraActiveStrokes =
       isSymmetryActive && activeStroke && activeStroke.points.length > 0
         ? computeSymmetryStrokes(
             activeStroke.points,
@@ -2592,6 +2701,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               pointWidths: activeStroke.pointWidths,
             }))
         : undefined;
+
+    const fallbackRemoteLayerId =
+      project.layers[project.layers.length - 1]?.id || project.layers[0]?.id || 'layer-1';
+    const remoteExtraActiveStrokes =
+      !isPlaying && remoteCollaborators.length > 0
+        ? remoteCollaborators
+            .filter(
+              (peer) =>
+                peer.isDrawing &&
+                peer.liveStroke &&
+                peer.liveStroke.frameIndex === currentFrameIndex &&
+                peer.liveStroke.stroke.points.length > 0
+            )
+            .map((peer) => {
+              const st = peer.liveStroke!.stroke;
+              const layerExists = project.layers.some((l) => l.id === st.layerId);
+              return layerExists ? st : { ...st, layerId: fallbackRemoteLayerId };
+            })
+        : [];
+    const extraActiveStrokes =
+      remoteExtraActiveStrokes.length > 0
+        ? [...(localExtraActiveStrokes ?? []), ...remoteExtraActiveStrokes]
+        : localExtraActiveStrokes;
 
     const hasCameraKeyframes = Boolean(
       project.cameraEnabled &&
@@ -3052,6 +3184,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     kaleidoscopeMirror,
     kaleidoscopeCenter,
     ribbonSpacing,
+    remoteCollaborators,
   ]);
 
   const pushHistorySnapshot = (
@@ -15151,13 +15284,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 }
               >
                 <Lock className="w-3 h-3 shrink-0" />
-                <span className="hidden sm:inline max-w-[115px] truncate">
+                <span className="hidden sm:inline max-w-[140px] truncate">
                   {privateVaultInfo.isExiting
                     ? 'Guardando...'
                     : privateVaultInfo.isSaving
                     ? 'Cifrando...'
                     : privateVaultInfo.openedByCreator
-                    ? 'Creador · Remoto'
+                    ? remoteCollaborators.length > 0
+                      ? `Creador · ${remoteCollaborators.length + 1} en vivo`
+                      : 'Creador · Remoto'
+                    : remoteCollaborators.length > 0
+                    ? `Remoto · ${remoteCollaborators.length + 1} en vivo`
                     : 'Remoto Cifrado'}
                 </span>
               </span>
@@ -15449,6 +15586,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         <CustomThemeBackgroundLayer glassMode={glassMode} inStudio />
         <SeasonalThemeOverlay glassMode={glassMode} inStudio />
 
+        {privateVaultInfo && remoteCollaborators.length > 0 && (
+          <RemoteCollaboratorsOverlay
+            peers={remoteCollaborators}
+            currentFrameIndex={currentFrameIndex}
+            showFrameHint={!isDrawingOnly}
+            onSelectPeer={(peer) => {
+              if (
+                !isDrawingOnly &&
+                peer.frameIndex >= 0 &&
+                peer.frameIndex < project.frames.length &&
+                peer.frameIndex !== currentFrameIndex
+              ) {
+                setCurrentFrameIndex(peer.frameIndex);
+              }
+            }}
+          />
+        )}
+
         {/* PROCREATE-STYLE COLLAPSIBLE LEFT VERTICAL SIZE & OPACITY SLIDER BAR IN DRAWING MODE */}
         {isDrawingOnly && selectedTool !== 'effects' && (
           <div
@@ -15581,6 +15736,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               src={spatterPreviewUrl}
               alt=""
               className="absolute inset-0 w-full h-full pointer-events-none"
+            />
+          )}
+
+          {!isPlaying && privateVaultInfo && remoteCollaborators.length > 0 && (
+            <RemoteCollaboratorCursors
+              peers={remoteCollaborators}
+              currentFrameIndex={currentFrameIndex}
+              canvasWidth={project.width}
+              canvasHeight={project.height}
+              zoom={zoom}
+              flipX={flipX}
+              rotation={rotation}
             />
           )}
 

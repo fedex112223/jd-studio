@@ -319,6 +319,81 @@ export async function decryptProjectWithDek(
   }
 }
 
+export async function encryptStringWithDek(
+  plaintext: string,
+  dekBase64: string
+): Promise<{ ivBase64: string; ciphertextBase64: string }> {
+  const webCrypto = getWebCrypto();
+  const iv = randomBytes(12);
+  const dekBytes = fromBase64(dekBase64);
+  const aesKey = await importRawAesGcmKey(dekBytes, ['encrypt']);
+  const bytes = new TextEncoder().encode(plaintext);
+  const encryptedBuf = await webCrypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+    aesKey,
+    bytes
+  );
+  return {
+    ivBase64: toBase64(iv),
+    ciphertextBase64: toBase64(new Uint8Array(encryptedBuf)),
+  };
+}
+
+export async function decryptStringWithDek(
+  ciphertextBase64: string,
+  ivBase64: string,
+  dekBase64: string
+): Promise<string> {
+  const webCrypto = getWebCrypto();
+  const iv = fromBase64(ivBase64);
+  const ciphertext = fromBase64(ciphertextBase64);
+  const dekBytes = fromBase64(dekBase64);
+  const aesKey = await importRawAesGcmKey(dekBytes, ['decrypt']);
+  const decryptedBuf = await webCrypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: toArrayBuffer(iv) },
+    aesKey,
+    toArrayBuffer(ciphertext)
+  );
+  return new TextDecoder().decode(decryptedBuf);
+}
+
+export async function encryptJsonWithDek<T>(
+  value: T,
+  dekBase64: string
+): Promise<{ ivBase64: string; ciphertextBase64: string }> {
+  return encryptStringWithDek(JSON.stringify(value), dekBase64);
+}
+
+export async function decryptJsonWithDek<T>(
+  ciphertextBase64: string,
+  ivBase64: string,
+  dekBase64: string
+): Promise<T> {
+  const text = await decryptStringWithDek(ciphertextBase64, ivBase64, dekBase64);
+  return JSON.parse(text) as T;
+}
+
+export async function deriveLegacyDekBase64(
+  password: string,
+  saltBase64: string,
+  iterations: number = PBKDF2_ITERATIONS
+): Promise<string> {
+  const baseKey = await importPasswordKey(password);
+  const salt = fromBase64(saltBase64);
+  const safeIterations = Math.max(10000, Number(iterations) || PBKDF2_ITERATIONS);
+  const bits = await getWebCrypto().subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: toArrayBuffer(salt),
+      iterations: safeIterations,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    256
+  );
+  return toBase64(new Uint8Array(bits));
+}
+
 /**
  * Encrypts the complete JD studio project using v2 DEK envelope AES-GCM-256.
  */

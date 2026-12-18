@@ -5,7 +5,7 @@ import {
   ExternalLink, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
   FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, RefreshCw,
   Folder, FolderPlus, FolderInput, FolderOpen, ArrowLeft, ChevronRight, Edit3,
-  Cloud, LogIn, LogOut, UploadCloud, Crown
+  Cloud, LogIn, LogOut, UploadCloud, Crown, User
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import {
@@ -41,6 +41,9 @@ import {
 } from '../utils/firebaseClient';
 import { UnauthorizedDomainNotice } from './UnauthorizedDomainNotice';
 import { TikTokFeedModal } from './TikTokFeedModal';
+import { CreatorAvatar } from './CreatorAvatar';
+import { AccountProfileSettingsPanel } from './AccountProfileSettingsPanel';
+import { useMyPublicProfile } from '../utils/userProfileApi';
 import {
   DeviceStorageDiagnostics,
   exportProjectToDeviceDocuments,
@@ -164,6 +167,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   // Private encrypted project folders & creator/unlocked themes state
   const { user: firebaseUser } = useFirebaseAuthState();
+  const { profile: myPublicProfile, loading: myProfileLoading } = useMyPublicProfile(firebaseUser, {
+    autoEnsure: false,
+  });
   const { creatorMode, isThemeUnlocked } = useUnlockedThemes(firebaseUser);
   const [publishedInvites, setPublishedInvites] = useState<CommunityInviteRecord[]>([]);
   const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
@@ -201,7 +207,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [dragOverTarget, setDragOverTarget] = useState<string | null>(null);
 
   // Real device storage & Native APK settings (inside Home Configuration modal)
-  const [settingsTab, setSettingsTab] = useState<'appearance' | 'storage'>('appearance');
+  const [settingsTab, setSettingsTab] = useState<'appearance' | 'account' | 'storage'>('appearance');
   const [storageDiagnostics, setStorageDiagnostics] = useState<DeviceStorageDiagnostics | null>(null);
   const [storageFeedback, setStorageFeedback] = useState<string>('');
   const [serverBaseInput, setServerBaseInput] = useState<string>(() => getApiBaseUrl());
@@ -650,46 +656,70 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={cloudAuthBusy}
-            onClick={handleToggleGoogleCloud}
-            className={`h-9 w-9 sm:h-11 sm:w-auto sm:px-3 border text-xs font-semibold rounded-xl flex items-center justify-center gap-1.5 shrink-0 studio-interactive ${
-              creatorMode
-                ? 'bg-amber-400/20 hover:bg-amber-400/30 border-amber-400/55 text-amber-200'
-                : firebaseUser && firebaseUser.emailVerified
-                  ? 'bg-neutral-900 hover:bg-neutral-800 border-emerald-500/40 text-emerald-200'
-                  : 'bg-neutral-900 hover:bg-neutral-800 border-sky-500/40 text-sky-200'
-            }`}
-            title={
-              firebaseUser && firebaseUser.emailVerified
-                ? `Conectado como ${firebaseUser.email} (clic para cerrar sesión)`
-                : 'Conectar cuenta Google (o cuenta creadora)'
-            }
-          >
-            {creatorMode ? (
-              <Crown className="w-4 h-4 text-amber-300 shrink-0" />
-            ) : glassMode === 'win7-aero' ? (
-              firebaseUser && firebaseUser.emailVerified ? (
-                <Win7GreenShieldIcon className="w-4 h-4 shrink-0" />
-              ) : (
-                <Win7GlobeIcon className="w-4 h-4 shrink-0" />
-              )
-            ) : firebaseUser && firebaseUser.emailVerified ? (
-              <Cloud className="w-4 h-4 text-emerald-400 shrink-0" />
-            ) : (
-              <LogIn className="w-4 h-4 text-sky-400 shrink-0" />
-            )}
-            <span className="hidden md:inline max-w-[130px] truncate">
-              {cloudAuthBusy
-                ? 'Conectando...'
-                : creatorMode
-                  ? 'Creador'
-                  : firebaseUser && firebaseUser.emailVerified
-                    ? firebaseUser.displayName || firebaseUser.email
-                    : 'Conectar Google'}
-            </span>
-          </button>
+          {(() => {
+            const isVerified = Boolean(firebaseUser && firebaseUser.emailVerified);
+            const accountDisplayName =
+              myPublicProfile?.displayName ||
+              (creatorMode
+                ? 'Creador'
+                : firebaseUser?.displayName || firebaseUser?.email || 'Cuenta');
+            const accountAvatarUrl =
+              myPublicProfile?.avatarUrl ||
+              (firebaseUser?.photoURL?.startsWith('https://') ? firebaseUser.photoURL : '');
+            return (
+              <button
+                type="button"
+                disabled={cloudAuthBusy}
+                onClick={() => {
+                  if (isVerified) {
+                    setSettingsTab('account');
+                    setGlassMenuOpen(true);
+                  } else {
+                    void handleToggleGoogleCloud();
+                  }
+                }}
+                className={`h-9 w-9 sm:h-11 sm:w-auto sm:px-2.5 border text-xs font-semibold rounded-xl flex items-center justify-center gap-2 shrink-0 studio-interactive ${
+                  creatorMode
+                    ? 'bg-amber-400/20 hover:bg-amber-400/30 border-amber-400/55 text-amber-200'
+                    : isVerified
+                      ? 'bg-neutral-900 hover:bg-neutral-800 border-[#93c5fd]/40 hover:border-[#f0489e]/60 text-neutral-100'
+                      : 'bg-neutral-900 hover:bg-neutral-800 border-sky-500/40 text-sky-200'
+                }`}
+                title={
+                  isVerified
+                    ? `Perfil de ${accountDisplayName} (${firebaseUser?.email}) — clic para personalizar`
+                    : 'Conectar cuenta'
+                }
+                aria-label={isVerified ? `Abrir perfil de ${accountDisplayName}` : 'Conectar cuenta'}
+              >
+                {isVerified ? (
+                  <span className="relative shrink-0 tiktok-feed-surface !bg-transparent">
+                    <CreatorAvatar
+                      name={accountDisplayName}
+                      photo={accountAvatarUrl}
+                      sizeClass="w-6 h-6 sm:w-7 sm:h-7"
+                      textClass="text-[11px]"
+                      ringClass={creatorMode ? 'border-amber-300' : 'border-[#93c5fd]/75'}
+                    />
+                    {creatorMode && (
+                      <Crown className="w-3 h-3 text-amber-300 fill-amber-300 absolute -top-1 -right-1 drop-shadow" />
+                    )}
+                  </span>
+                ) : glassMode === 'win7-aero' ? (
+                  <Win7GlobeIcon className="w-4 h-4 shrink-0" />
+                ) : (
+                  <LogIn className="w-4 h-4 text-sky-400 shrink-0" />
+                )}
+                <span className="hidden md:inline max-w-[130px] truncate">
+                  {cloudAuthBusy
+                    ? 'Conectando...'
+                    : isVerified
+                      ? accountDisplayName
+                      : 'Conectar'}
+                </span>
+              </button>
+            );
+          })()}
           <PWAInstallButton />
           <button
             type="button"
@@ -712,8 +742,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               setGlassMenuOpen(true);
             }}
             className="w-9 h-9 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
-            title="Configuración (Aspecto UI, Importar .jd / .json, Tokens y Almacenamiento)"
-            aria-label="Configuración (Aspecto UI, Importar .jd / .json, Tokens y Almacenamiento)"
+            title="Configuración (Aspecto UI, Perfil de cuenta, Tokens y Almacenamiento)"
+            aria-label="Configuración (Aspecto UI, Perfil de cuenta, Tokens y Almacenamiento)"
           >
             {glassMode === 'win7-aero' ? (
               <Win7GadgetClockIcon className="w-5 h-5" />
@@ -2183,7 +2213,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-white">Configuración de Inicio</h3>
                   <p className="text-[11px] text-neutral-300/80">
-                    Aspecto, importar .jd / .json, almacenamiento y servidor APK
+                    Aspecto UI, perfil de cuenta, almacenamiento y servidor APK
                   </p>
                 </div>
               </div>
@@ -2199,38 +2229,54 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             {/* Section Tabs */}
             <div className="px-4 pt-3 pb-2 border-b border-white/10 shrink-0">
-              <div className="grid grid-cols-2 gap-1.5 bg-black/35 p-1 rounded-2xl border border-white/10">
+              <div className="grid grid-cols-3 gap-1 bg-black/35 p-1 rounded-2xl border border-white/10">
                 <button
                   type="button"
                   onClick={() => setSettingsTab('appearance')}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  className={`py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                     settingsTab === 'appearance'
                       ? 'bg-neutral-200 text-neutral-950 shadow'
                       : 'text-neutral-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
                   {glassMode === 'win7-aero' ? (
-                    <Win7OrbFlagIcon className="w-4 h-4 shrink-0" />
+                    <Win7OrbFlagIcon className="w-3.5 h-3.5 shrink-0" />
                   ) : (
-                    <Palette className="w-3.5 h-3.5" />
+                    <Palette className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span>Aspecto UI</span>
+                  <span className="truncate">Aspecto</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsTab('account')}
+                  className={`py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                    settingsTab === 'account'
+                      ? 'bg-[#c92a7e] text-white border border-[#93c5fd]/55 shadow'
+                      : 'text-neutral-300 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  {glassMode === 'win7-aero' ? (
+                    <Win7UsersIcon className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <User className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="truncate">Perfil</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSettingsTab('storage')}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                  className={`py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                     settingsTab === 'storage'
                       ? 'bg-emerald-400 text-neutral-950 shadow'
                       : 'text-neutral-300 hover:text-white hover:bg-white/5'
                   }`}
                 >
                   {glassMode === 'win7-aero' ? (
-                    <Win7MonitorIcon className="w-4 h-4 shrink-0" />
+                    <Win7MonitorIcon className="w-3.5 h-3.5 shrink-0" />
                   ) : (
-                    <HardDrive className="w-3.5 h-3.5" />
+                    <HardDrive className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span>Almacenamiento y APK</span>
+                  <span className="truncate">Datos</span>
                 </button>
               </div>
             </div>
@@ -2470,6 +2516,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 </label>
               </div>
                 </>
+              ) : settingsTab === 'account' ? (
+                <AccountProfileSettingsPanel
+                  user={firebaseUser}
+                  profile={myPublicProfile}
+                  profileLoading={myProfileLoading}
+                  onConnectAccount={() => {
+                    setGlassMenuOpen(false);
+                    void handleToggleGoogleCloud();
+                  }}
+                  onSignOut={async () => {
+                    setGlassMenuOpen(false);
+                    await signOutFirebase();
+                  }}
+                />
               ) : (
                 <div className="space-y-4">
                   {/* Storage Backend Card */}

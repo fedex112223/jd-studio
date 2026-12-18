@@ -109,6 +109,7 @@ export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 export const FIREBASE_DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 export const FIREBASE_AUTH_SETTINGS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
 export const FIREBASE_AUTH_PROVIDERS_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/providers`;
+export const FIREBASE_RULES_CONSOLE_URL = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/rules`;
 
 export interface FormattedFirebaseAuthError {
   code: string;
@@ -357,6 +358,38 @@ export async function refreshCurrentUser(): Promise<User | null> {
   }
   notifyAuthListeners();
   return auth.currentUser;
+}
+
+export async function syncFirebaseAuthDisplayName(
+  displayName: string,
+  avatarUrl?: string
+): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) return;
+  const trimmedName = displayName.trim().slice(0, 40);
+  const payload: { displayName?: string; photoURL?: string } = {};
+  if (trimmedName && current.displayName !== trimmedName) {
+    payload.displayName = trimmedName;
+  }
+  if (typeof avatarUrl === 'string') {
+    const trimmedUrl = avatarUrl.trim();
+    if (trimmedUrl === '' && current.photoURL) {
+      payload.photoURL = '';
+    } else if (
+      trimmedUrl.startsWith('https://') &&
+      trimmedUrl.length <= 500 &&
+      current.photoURL !== trimmedUrl
+    ) {
+      payload.photoURL = trimmedUrl;
+    }
+  }
+  if (payload.displayName === undefined && payload.photoURL === undefined) return;
+  try {
+    await updateProfile(current, payload);
+    notifyAuthListeners();
+  } catch {
+    // Firestore public_profiles is already the authoritative profile record
+  }
 }
 
 export async function signOutFirebase(): Promise<void> {

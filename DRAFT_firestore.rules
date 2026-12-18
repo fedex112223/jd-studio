@@ -906,6 +906,105 @@ service cloud.firestore {
         );
     }
 
+    function isValidVaultPresence(data, vaultId, sessionId) {
+      return data.keys().hasAll([
+          'sessionId',
+          'vaultId',
+          'uid',
+          'roomMac',
+          'displayName',
+          'username',
+          'avatarHttpsUrl',
+          'profileVersion',
+          'accentColor',
+          'frameIndex',
+          'isDrawing',
+          'strokeIv',
+          'strokeCiphertext',
+          'active',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionId',
+          'vaultId',
+          'uid',
+          'roomMac',
+          'displayName',
+          'username',
+          'avatarHttpsUrl',
+          'profileVersion',
+          'accentColor',
+          'frameIndex',
+          'isDrawing',
+          'strokeIv',
+          'strokeCiphertext',
+          'active',
+          'joinedAt',
+          'lastSeenAt'
+        ])
+        && data.sessionId is string && data.sessionId == sessionId
+        && data.vaultId is string && data.vaultId == vaultId
+        && isValidUid(data.uid)
+        && data.roomMac is string && data.roomMac.size() >= 16 && data.roomMac.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40
+        && data.username is string && (data.username.size() == 0 || isValidUsername(data.username))
+        && data.avatarHttpsUrl is string && (
+          data.avatarHttpsUrl.size() == 0
+          || (
+            data.avatarHttpsUrl.size() > 8
+            && data.avatarHttpsUrl.size() <= 500
+            && data.avatarHttpsUrl[0:8] == 'https://'
+          )
+        )
+        && data.profileVersion is int && data.profileVersion >= 0 && data.profileVersion <= 9999999999999
+        && isValidHexColor(data.accentColor)
+        && data.frameIndex is int && data.frameIndex >= 0 && data.frameIndex <= 5000
+        && data.isDrawing is bool
+        && data.strokeIv is string && data.strokeIv.size() >= 0 && data.strokeIv.size() <= 64
+        && data.strokeCiphertext is string && data.strokeCiphertext.size() >= 0 && data.strokeCiphertext.size() <= 60000
+        && data.active is bool
+        && data.joinedAt is timestamp
+        && data.lastSeenAt is timestamp;
+    }
+
+    function isValidVaultLiveOp(data, vaultId, opId) {
+      return data.keys().hasAll([
+          'id',
+          'vaultId',
+          'uid',
+          'sessionId',
+          'roomMac',
+          'kind',
+          'encoding',
+          'ivBase64',
+          'ciphertextBase64',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'vaultId',
+          'uid',
+          'sessionId',
+          'roomMac',
+          'kind',
+          'encoding',
+          'ivBase64',
+          'ciphertextBase64',
+          'createdAt'
+        ])
+        && data.id is string && data.id == opId
+        && data.vaultId is string && data.vaultId == vaultId
+        && isValidUid(data.uid)
+        && isValidId(data.sessionId)
+        && data.roomMac is string && data.roomMac.size() >= 16 && data.roomMac.size() <= 128
+        && data.kind is string && data.kind in ['delta', 'snapshot', 'reload']
+        && data.encoding is string && data.encoding in ['json', 'gzip']
+        && data.ivBase64 is string && data.ivBase64.size() >= 12 && data.ivBase64.size() <= 64
+        && data.ciphertextBase64 is string && data.ciphertextBase64.size() >= 16 && data.ciphertextBase64.size() <= 550000
+        && data.createdAt is timestamp;
+    }
+
     match /private_vaults/{vaultId} {
       allow get: if isVerifiedUser()
         && isValidId(vaultId)
@@ -1059,6 +1158,142 @@ service cloud.firestore {
           && accessId == 'key'
           && (
             isCreator()
+            || (
+              exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+              && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            )
+          );
+      }
+
+      match /presence/{sessionId} {
+        allow get: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidId(sessionId)
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+          && (
+            get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+            || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            || isCreator()
+          );
+
+        allow list: if isVerifiedUser()
+          && (
+            isCreator()
+            || (
+              existing().vaultId == vaultId
+              && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+              && (
+                get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+                || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+              )
+            )
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidId(sessionId)
+          && isValidVaultPresence(incoming(), vaultId, sessionId)
+          && incoming().uid == request.auth.uid
+          && incoming().joinedAt == request.time
+          && incoming().lastSeenAt == request.time
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+          && (
+            get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+            || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            || isCreator()
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidId(sessionId)
+          && isValidVaultPresence(incoming(), vaultId, sessionId)
+          && existing().uid == request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().vaultId == existing().vaultId
+          && incoming().sessionId == existing().sessionId
+          && incoming().roomMac == existing().roomMac
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().lastSeenAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'username',
+            'avatarHttpsUrl',
+            'profileVersion',
+            'accentColor',
+            'frameIndex',
+            'isDrawing',
+            'strokeIv',
+            'strokeCiphertext',
+            'active',
+            'lastSeenAt'
+          ]);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidId(sessionId)
+          && (
+            isCreator()
+            || (
+              resource != null
+              && 'uid' in existing()
+              && existing().uid == request.auth.uid
+            )
+            || (
+              exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+              && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            )
+          );
+      }
+
+      match /live_ops/{opId} {
+        allow get: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidId(opId)
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+          && (
+            get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+            || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            || isCreator()
+          );
+
+        allow list: if isVerifiedUser()
+          && (
+            isCreator()
+            || (
+              existing().vaultId == vaultId
+              && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+              && (
+                get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+                || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+              )
+            )
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidId(opId)
+          && isValidVaultLiveOp(incoming(), vaultId, opId)
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/private_vaults/$(vaultId))
+          && (
+            get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.isSearchable == true
+            || get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid
+            || isCreator()
+          );
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(vaultId)
+          && isValidId(opId)
+          && (
+            isCreator()
+            || (
+              resource != null
+              && 'uid' in existing()
+              && existing().uid == request.auth.uid
+            )
             || (
               exists(/databases/$(database)/documents/private_vaults/$(vaultId))
               && get(/databases/$(database)/documents/private_vaults/$(vaultId)).data.ownerUid == request.auth.uid

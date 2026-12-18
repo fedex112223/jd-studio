@@ -875,6 +875,58 @@ async function fetchEncryptedPayloadFromFirestore(
   }
 }
 
+export async function reloadVaultProjectFromCloud(
+  session: UnlockedPrivateSession
+): Promise<{ project: Project; updatedAtMs: number } | null> {
+  if (!session.vaultId) return null;
+  const stub: PrivateProjectPublicSummary = {
+    id: session.vaultId,
+    publicName: session.publicName,
+    ownerAlias: session.ownerAlias,
+    ownerUid: session.ownerUid,
+    mode: session.project.mode || 'animation',
+    width: session.project.width,
+    height: session.project.height,
+    fps: session.project.fps,
+    frameCount: session.project.frames.length,
+    layerCount: session.project.layers.length,
+    authSalt: session.authSalt,
+    wrappedDek: session.wrappedDek,
+    saltBase64: session.saltBase64,
+    iterations: session.iterations,
+    keyVersion: session.keyVersion,
+    updatedAt: session.project.updatedAt,
+    createdAt: session.project.updatedAt,
+    source: 'cloud',
+  };
+  const fetched = await fetchEncryptedPayloadFromFirestore(stub);
+  if (!fetched) return null;
+  let decrypted: Project | null = null;
+  if (session.dekBase64 && fetched.crypto.keyVersion !== 1) {
+    try {
+      decrypted = await decryptProjectWithDek(
+        fetched.crypto.ciphertextBase64,
+        fetched.crypto.ivBase64,
+        session.dekBase64
+      );
+    } catch {
+      decrypted = null;
+    }
+  }
+  if (!decrypted && session.password) {
+    const res = await decryptProjectAndDekWithPassword(fetched.crypto, session.password);
+    decrypted = res.project;
+  }
+  if (!decrypted) return null;
+  return {
+    project: {
+      ...decrypted,
+      name: fetched.summary.publicName || decrypted.name,
+    },
+    updatedAtMs: fetched.summary.updatedAt || Date.now(),
+  };
+}
+
 async function fetchCreatorAccessDekFromFirestore(
   vaultId: string,
   knownParentOwnerUid?: string | null,

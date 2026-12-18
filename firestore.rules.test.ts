@@ -44,4 +44,10 @@ export const DIRTY_DOZEN_PAYLOAD_TESTS = [
   { id: 42, name: 'Unverified Email Read/List on /community_posts, /public_profiles, /followers, /following, or /usernames', expected: 'PERMISSION_DENIED' },
   { id: 43, name: 'Unverified Email Read/List on Own /private_vaults or /private_vaults/{id}/chunks', expected: 'PERMISSION_DENIED' },
   { id: 44, name: 'Unauthenticated or Unverified Email Get on /claimable_codes/{codeKey}', expected: 'PERMISSION_DENIED' },
+  { id: 45, name: 'Presence Identity Spoofing or Cross-User Update on /private_vaults/{id}/presence', expected: 'PERMISSION_DENIED' },
+  { id: 46, name: 'Base64/javascript Avatar or Oversized (>60KB) strokeCiphertext on /presence', expected: 'PERMISSION_DENIED' },
+  { id: 47, name: 'Orphan or Non-Searchable Vault Read/Write on /presence or /live_ops', expected: 'PERMISSION_DENIED' },
+  { id: 48, name: 'LiveOp uid Spoofing, Update Tampering, or Unauthorized Cross-User Delete', expected: 'PERMISSION_DENIED' },
+  { id: 49, name: 'Oversized (>550KB), Invalid Kind/Encoding, or Shadow Field on /live_ops', expected: 'PERMISSION_DENIED' },
+  { id: 50, name: 'Unauthenticated/Unverified or Unscoped List on /presence or /live_ops', expected: 'PERMISSION_DENIED' },
 ] as const;
