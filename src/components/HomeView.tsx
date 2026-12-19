@@ -19,6 +19,7 @@ import {
 import { renderProjectThumbnail } from '../utils/canvasRenderer';
 import { HowToGuideSection } from './HowToGuideSection';
 import { PWAInstallButton } from './PWAInstallButton';
+import { usePwaAutoFullscreen } from '../hooks/usePWAInstall';
 import {
   CreatePrivateVaultModal,
   EditPrivateVaultModal,
@@ -157,6 +158,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const screen = useScreenAdapter();
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [glassMenuOpen, setGlassMenuOpen] = useState(false);
+  const { autoFullscreen, setAutoFullscreen, enterFullscreenNow, exitFullscreenNow } =
+    usePwaAutoFullscreen();
   const [legalFullscreenOpen, setLegalFullscreenOpen] = useState(false);
   const [importError, setImportError] = useState('');
   const importFileInputRef = useRef<HTMLInputElement>(null);
@@ -2284,6 +2287,57 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <div className="p-4 space-y-4 touch-scroll-y flex-1 min-h-0">
               {settingsTab === 'appearance' ? (
                 <>
+              <div className="rounded-2xl bg-neutral-900/75 border border-white/10 p-3.5 space-y-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0 mt-0.5">
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white">
+                        Pantalla completa al abrir (PWA)
+                      </div>
+                      <p className="text-[11px] text-neutral-400 leading-snug mt-0.5">
+                        Al instalar JD studio en tu teléfono, se abre ocultando la barra del navegador y del sistema.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoFullscreen}
+                    onClick={() => setAutoFullscreen(!autoFullscreen)}
+                    className={`relative shrink-0 w-11 h-6 rounded-full transition-colors border ${
+                      autoFullscreen
+                        ? 'bg-emerald-500 border-emerald-400'
+                        : 'bg-neutral-800 border-neutral-600'
+                    }`}
+                    title={autoFullscreen ? 'Desactivar pantalla completa automática' : 'Activar pantalla completa automática'}
+                  >
+                    <span
+                      className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                        autoFullscreen ? 'translate-x-5.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (document.fullscreenElement) {
+                        void exitFullscreenNow();
+                      } else {
+                        void enterFullscreenNow();
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-semibold text-white transition-colors"
+                  >
+                    Probar pantalla completa ahora
+                  </button>
+                </div>
+              </div>
+
               <RedeemThemeTokenBox />
 
               <div className="space-y-2.5">

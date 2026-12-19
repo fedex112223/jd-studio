@@ -21,6 +21,7 @@ function detectStandalone(): boolean {
   const nav = window.navigator as Navigator & { standalone?: boolean };
   if (nav.standalone === true) return true;
   if (typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(display-mode: fullscreen)').matches) return true;
     if (window.matchMedia('(display-mode: standalone)').matches) return true;
     if (window.matchMedia('(display-mode: window-controls-overlay)').matches) return true;
   }
@@ -83,7 +84,7 @@ function bindGlobalPWAListeners() {
   });
 
   if (typeof window.matchMedia === 'function') {
-    const mq = window.matchMedia('(display-mode: standalone)');
+    const modes = ['(display-mode: fullscreen)', '(display-mode: standalone)'];
     const handleDisplayModeChange = (event: MediaQueryListEvent) => {
       if (event.matches && !sharedState.isInstalled) {
         sharedState = {
@@ -93,9 +94,12 @@ function bindGlobalPWAListeners() {
         emitSharedState();
       }
     };
-    if (typeof mq.addEventListener === 'function') {
-      mq.addEventListener('change', handleDisplayModeChange);
-    }
+    modes.forEach((query) => {
+      const mq = window.matchMedia(query);
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', handleDisplayModeChange);
+      }
+    });
   }
 }
 
@@ -167,5 +171,107 @@ export function usePWAInstall() {
     isInIframe,
     install,
     recheckInstalled,
+  };
+}
+
+const PWA_AUTO_FULLSCREEN_KEY = 'jdstudio_pwa_auto_fullscreen';
+const autoFsListeners = new Set<(enabled: boolean) => void>();
+
+export function getStoredPwaAutoFullscreen(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(PWA_AUTO_FULLSCREEN_KEY);
+    if (raw === null) return true;
+    return raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function setStoredPwaAutoFullscreen(enabled: boolean): void {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PWA_AUTO_FULLSCREEN_KEY, enabled ? 'true' : 'false');
+    } catch {
+      // ignore storage quota errors
+    }
+    document.documentElement.dataset.pwaAutoFullscreen = enabled ? 'true' : 'false';
+  }
+  autoFsListeners.forEach((cb) => cb(enabled));
+}
+
+export function requestBrowserFullscreenSafe(): Promise<boolean> {
+  if (typeof document === 'undefined') return Promise.resolve(false);
+  if (document.fullscreenElement) return Promise.resolve(true);
+  const el = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  if (typeof el.requestFullscreen === 'function') {
+    return el
+      .requestFullscreen({ navigationUI: 'hide' })
+      .then(() => true)
+      .catch(() =>
+        el
+          .requestFullscreen()
+          .then(() => true)
+          .catch(() => false)
+      );
+  }
+  if (typeof el.webkitRequestFullscreen === 'function') {
+    try {
+      const res = el.webkitRequestFullscreen();
+      if (res && typeof (res as Promise<void>).then === 'function') {
+        return (res as Promise<void>).then(() => true).catch(() => false);
+      }
+      return Promise.resolve(true);
+    } catch {
+      return Promise.resolve(false);
+    }
+  }
+  return Promise.resolve(false);
+}
+
+export function exitBrowserFullscreenSafe(): Promise<void> {
+  if (typeof document === 'undefined') return Promise.resolve();
+  const doc = document as Document & {
+    webkitExitFullscreen?: () => Promise<void> | void;
+  };
+  if (doc.fullscreenElement && typeof doc.exitFullscreen === 'function') {
+    return doc.exitFullscreen().catch(() => {});
+  }
+  if (typeof doc.webkitExitFullscreen === 'function') {
+    try {
+      const res = doc.webkitExitFullscreen();
+      if (res && typeof (res as Promise<void>).catch === 'function') {
+        return (res as Promise<void>).catch(() => {});
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return Promise.resolve();
+}
+
+export function usePwaAutoFullscreen() {
+  const [autoFullscreen, setAutoFullscreenState] = useState<boolean>(getStoredPwaAutoFullscreen);
+
+  useEffect(() => {
+    const sync = (next: boolean) => setAutoFullscreenState(next);
+    autoFsListeners.add(sync);
+    document.documentElement.dataset.pwaAutoFullscreen = getStoredPwaAutoFullscreen() ? 'true' : 'false';
+    return () => {
+      autoFsListeners.delete(sync);
+    };
+  }, []);
+
+  const setAutoFullscreen = useCallback((enabled: boolean) => {
+    setStoredPwaAutoFullscreen(enabled);
+  }, []);
+
+  return {
+    autoFullscreen,
+    setAutoFullscreen,
+    enterFullscreenNow: requestBrowserFullscreenSafe,
+    exitFullscreenNow: exitBrowserFullscreenSafe,
   };
 }

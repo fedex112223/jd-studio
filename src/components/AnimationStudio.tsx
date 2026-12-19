@@ -327,6 +327,7 @@ import {
   captureLayerPuppetMesh,
   captureMultiLayerPuppetMeshes,
   findNearestBone,
+  hitTestPuppetMesh,
   PuppetMeshData,
   slicePuppetMeshWithLine,
   solveBoneIK,
@@ -501,6 +502,10 @@ import {
   inferCategoryFromLayerName,
   replaceLayerMaterial,
 } from '../utils/materialManager';
+import {
+  computeAdaptiveStabilizedPoint,
+  computeDynamicStrokeWidth,
+} from '../utils/brushEngineHelpers';
 import {
   bakeWetMixerSession,
   buildFlippedSelectionElements,
@@ -814,6 +819,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   );
   const scissorCutRef = useRef<{ start: Point; end: Point } | null>(null);
   const [rigInterpreterOpen, setRigInterpreterOpen] = useState<boolean>(false);
+  const [rigMaterialPicker, setRigMaterialPicker] = useState<{
+    layerId: string;
+    category: MaterialCategory | 'Todos';
+    mode: 'replace' | 'insert';
+  } | null>(null);
   const [rigInterpreterPrompt, setRigInterpreterPrompt] = useState<string>(
     'Arrastra por el brazo derecho con inercia alta'
   );
@@ -11016,10 +11026,57 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const hitRadius = Math.max(24, 34 / (baseScale * zoom));
       const hit = bones.find((b) => Math.hypot(b.x - pt.x, b.y - pt.y) <= hitRadius);
 
+      const findHitRigLayerId = (): string | null => {
+        const hitPad = Math.max(4, 8 / Math.max(0.25, baseScale * zoom));
+        for (let i = project.layers.length - 1; i >= 0; i--) {
+          const layer = project.layers[i];
+          if (!layer.visible) continue;
+          const mesh = puppetMeshes.find((m) => m.layerId === layer.id);
+          if (mesh && hitTestPuppetMesh(mesh, pt.x, pt.y, bones, hitPad)) {
+            return layer.id;
+          }
+        }
+        // Fallback: check layer artwork bounds if no mesh exists yet for a visible layer
+        for (let i = project.layers.length - 1; i >= 0; i--) {
+          const layer = project.layers[i];
+          if (!layer.visible) continue;
+          const detected = detectLayerMaterial(project, currentFrameIndex, layer.id, materials);
+          if (!detected.hasArtwork) continue;
+          const b = detected.bounds;
+          if (
+            pt.x >= b.x - hitPad &&
+            pt.x <= b.x + b.width + hitPad &&
+            pt.y >= b.y - hitPad &&
+            pt.y <= b.y + b.height + hitPad
+          ) {
+            return layer.id;
+          }
+        }
+        return null;
+      };
+
+      const resolveAutoMaterialCategory = (layerId: string): MaterialCategory | 'Todos' => {
+        const detected = detectLayerMaterial(project, currentFrameIndex, layerId, materials);
+        const cat = detected.inferredCategory;
+        const hasMatch = materials.some((m) => m.category === cat);
+        return hasMatch ? cat : 'Todos';
+      };
+
       if (boneMode === 'animate') {
         if (hit) {
           setSelectedBoneId(hit.id);
           draggingBoneIdRef.current = hit.id;
+        } else {
+          const hitLayerId = findHitRigLayerId();
+          if (hitLayerId) {
+            setRigMaterialPicker({
+              layerId: hitLayerId,
+              category: resolveAutoMaterialCategory(hitLayerId),
+              mode: 'replace',
+            });
+          } else {
+            setRigMaterialPicker(null);
+          }
         }
         return;
       }
@@ -11029,6 +11086,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         setSelectedBoneId(hit.id);
         draggingBoneIdRef.current = hit.id;
       } else {
+        if (rigMaterialPicker) {
+          const hitLayerId = findHitRigLayerId() || activeLayerId;
+          setRigMaterialPicker((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  layerId: hitLayerId,
+                  category: resolveAutoMaterialCategory(hitLayerId),
+                }
+              : null
+          );
+        }
         const nearest = findNearestBone(bones, pt.x, pt.y);
         const newNode: BoneNode = {
           id: `bone-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -13142,53 +13211,113 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'ribbon-parallel-3'
     ) {
       const isEr = selectedTool === 'eraser';
-      const basePt = !isEr ? snapPtIfGrid(pt) : pt;
-      let nextPt = basePt;
       const perspOn =
         selectedTool === 'perspective-grid' ||
         (selectedTool === 'symmetry-perspective-guides' && guideComboMode === 'perspective');
-      if (ellipseGuide?.enabled && ellipseGuide.snapEnabled) {
-        nextPt = snapPointToEllipseGuide(pt, ellipseGuide);
-      } else if (
-        perspOn &&
-        perspectiveSession &&
-        perspectiveSnapOriginRef.current
-      ) {
-        nextPt = snapPointToPerspective(
-          perspectiveSnapOriginRef.current,
-          pt,
-          perspectiveSession
-        );
-      } else if (
-        selectedTool === 'parallel-hatch-ruler' &&
-        parallelOriginRef.current
-      ) {
-        nextPt = snapPointToParallelAngle(
-          parallelOriginRef.current,
-          pt,
-          parallelHatchAngle
-        );
-      } else if (
-        selectedTool === 'radial-focus-ruler' &&
-        radialOriginRef.current
-      ) {
-        nextPt = snapPointToRadialFocus(
-          radialOriginRef.current,
-          pt,
-          radialFocusPoint
-        );
-      } else if (stabilizer > 0 && smoothPointRef.current) {
-        const distStep = Math.hypot(basePt.x - smoothPointRef.current.x, basePt.y - smoothPointRef.current.y);
-        const velBoost = studioSettings.velocityDynamics ? Math.min(0.32, distStep / 95) : 0;
-        const alpha = Math.min(0.95, 1 - stabilizer / 11.4 + velBoost);
-        nextPt = {
-          x: smoothPointRef.current.x + (basePt.x - smoothPointRef.current.x) * alpha,
-          y: smoothPointRef.current.y + (basePt.y - smoothPointRef.current.y) * alpha,
-        };
-      }
-      smoothPointRef.current = nextPt;
+      const nativeEv = e.nativeEvent;
+      const coalesced =
+        typeof nativeEv.getCoalescedEvents === 'function'
+          ? nativeEv.getCoalescedEvents()
+          : [];
+      const subEvents = coalesced.length > 0 ? coalesced : [nativeEv];
 
-      const ringScreen = canvasToViewportOffset(nextPt, vpRect);
+      const isWetMixer =
+        !isEr &&
+        (selectedTool === 'pencil' || selectedTool === 'sublayer-art') &&
+        brushStyle === 'wet-mixer-brush' &&
+        Boolean(wetMixerSessionRef.current);
+
+      const baseW = selectedTool === 'invisible-stroke' ? 2 : activeToolSize;
+      const spacingMin = Math.max(0.5, studioSettings.brushSpacing);
+      let nextPts = drawPointsRef.current;
+      let nextWidths = drawPointWidthsRef.current;
+      let appended = false;
+      let latestPt = pt;
+      let latestWetMixerStepped = false;
+
+      for (const subEv of subEvents) {
+        const subCanvasPt =
+          subEvents.length === 1
+            ? pt
+            : screenToCanvas(
+                subEv.clientX,
+                subEv.clientY,
+                vpRect,
+                project.width,
+                project.height,
+                viewportTransform
+              );
+        const basePt = !isEr ? snapPtIfGrid(subCanvasPt) : subCanvasPt;
+        let nextPt = basePt;
+
+        if (ellipseGuide?.enabled && ellipseGuide.snapEnabled) {
+          nextPt = snapPointToEllipseGuide(subCanvasPt, ellipseGuide);
+        } else if (perspOn && perspectiveSession && perspectiveSnapOriginRef.current) {
+          nextPt = snapPointToPerspective(
+            perspectiveSnapOriginRef.current,
+            subCanvasPt,
+            perspectiveSession
+          );
+        } else if (selectedTool === 'parallel-hatch-ruler' && parallelOriginRef.current) {
+          nextPt = snapPointToParallelAngle(
+            parallelOriginRef.current,
+            subCanvasPt,
+            parallelHatchAngle
+          );
+        } else if (selectedTool === 'radial-focus-ruler' && radialOriginRef.current) {
+          nextPt = snapPointToRadialFocus(
+            radialOriginRef.current,
+            subCanvasPt,
+            radialFocusPoint
+          );
+        } else if (stabilizer > 0 && smoothPointRef.current) {
+          nextPt = computeAdaptiveStabilizedPoint(
+            smoothPointRef.current,
+            basePt,
+            stabilizer,
+            studioSettings.velocityDynamics
+          );
+        }
+        smoothPointRef.current = nextPt;
+        latestPt = nextPt;
+
+        if (isWetMixer && wetMixerSessionRef.current) {
+          const prevPt = wetMixerLastPtRef.current || nextPt;
+          stepWetMixerStroke(wetMixerSessionRef.current, prevPt, nextPt);
+          wetMixerLastPtRef.current = nextPt;
+          latestWetMixerStepped = true;
+          continue;
+        }
+
+        const last = nextPts[nextPts.length - 1];
+        const stepDist = last ? Math.hypot(nextPt.x - last.x, nextPt.y - last.y) : 0;
+        if (!last || stepDist >= spacingMin) {
+          if (!appended) {
+            nextPts = [...nextPts];
+            nextWidths = [...nextWidths];
+            appended = true;
+          }
+          nextPts.push(nextPt);
+          const subPressure =
+            typeof subEv.pressure === 'number' && subEv.pressure > 0 ? subEv.pressure : e.pressure;
+          const nextW = computeDynamicStrokeWidth({
+            baseWidth: baseW,
+            prevWidth: smoothWidthRef.current,
+            pointerType: subEv.pointerType || e.pointerType,
+            pressure: subPressure,
+            pressureSensitivity: studioSettings.pressureSensitivity,
+            velocityDynamics: studioSettings.velocityDynamics,
+            stepDist,
+            stabilizerLevel: stabilizer,
+            isEraser: isEr,
+            isInvisible: selectedTool === 'invisible-stroke',
+          });
+          smoothWidthRef.current = nextW;
+          nextWidths.push(nextW);
+        }
+      }
+
+      const ringScreen = canvasToViewportOffset(latestPt, vpRect);
       setPointerCircle({
         screenX: ringScreen.x,
         screenY: ringScreen.y,
@@ -13197,49 +13326,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         visible: true,
       });
 
-      if (
-        !isEr &&
-        (selectedTool === 'pencil' || selectedTool === 'sublayer-art') &&
-        brushStyle === 'wet-mixer-brush' &&
-        wetMixerSessionRef.current
-      ) {
-        const prevPt = wetMixerLastPtRef.current || nextPt;
-        stepWetMixerStroke(wetMixerSessionRef.current, prevPt, nextPt);
-        wetMixerLastPtRef.current = nextPt;
-        setWetMixerTick((t) => t + 1);
+      if (isWetMixer) {
+        if (latestWetMixerStepped) setWetMixerTick((t) => t + 1);
         return;
       }
 
-      const pts = drawPointsRef.current;
-      const last = pts[pts.length - 1];
-      const spacingMin = Math.max(0.5, studioSettings.brushSpacing);
-      const stepDist = last ? Math.hypot(nextPt.x - last.x, nextPt.y - last.y) : 0;
-      if (!last || stepDist >= spacingMin) {
-        const nextPts = [...pts, nextPt];
+      if (appended) {
         drawPointsRef.current = nextPts;
-        const baseW = selectedTool === 'invisible-stroke' ? 2 : activeToolSize;
-        let targetW = baseW;
-        if (e.pointerType === 'pen' && e.pressure > 0 && studioSettings.pressureSensitivity > 0) {
-          targetW = Math.max(
-            0.6,
-            baseW *
-              (1 -
-                studioSettings.pressureSensitivity * 0.55 +
-                studioSettings.pressureSensitivity * 1.05 * e.pressure)
-          );
-        } else if (
-          studioSettings.velocityDynamics &&
-          !isEr &&
-          selectedTool !== 'invisible-stroke' &&
-          last
-        ) {
-          const speedRatio = Math.min(1, stepDist / Math.max(18, baseW * 2.2 + 12));
-          const velFactor = Math.max(0.56, Math.min(1.14, 1.12 - speedRatio * 0.52));
-          targetW = Math.max(0.7, baseW * velFactor);
-        }
-        const damp = Math.min(0.84, 0.64 + stabilizer * 0.018);
-        smoothWidthRef.current = smoothWidthRef.current * damp + targetW * (1 - damp);
-        const nextWidths = [...drawPointWidthsRef.current, smoothWidthRef.current];
         drawPointWidthsRef.current = nextWidths;
         setActiveStroke((prev) =>
           prev
@@ -16469,6 +16562,34 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </>
               )}
               <button
+                onClick={() =>
+                  setRigMaterialPicker((prev) => {
+                    if (prev) return null;
+                    const detected = detectLayerMaterial(
+                      project,
+                      currentFrameIndex,
+                      activeLayerId,
+                      materials
+                    );
+                    const hasMatch = materials.some((m) => m.category === detected.inferredCategory);
+                    return {
+                      layerId: activeLayerId,
+                      category: hasMatch ? detected.inferredCategory : 'Todos',
+                      mode: 'replace',
+                    };
+                  })
+                }
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  rigMaterialPicker
+                    ? 'bg-emerald-500 text-black'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-200'
+                }`}
+                title="Abrir barra rápida de materiales (bocas, ojos, caras, cuerpos)"
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>Materiales</span>
+              </button>
+              <button
                 onClick={() => setRigInterpreterOpen((v) => !v)}
                 className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
                   rigInterpreterOpen
@@ -16764,6 +16885,34 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 </button>
               )}
               <button
+                onClick={() =>
+                  setRigMaterialPicker((prev) => {
+                    if (prev) return null;
+                    const detected = detectLayerMaterial(
+                      project,
+                      currentFrameIndex,
+                      activeLayerId,
+                      materials
+                    );
+                    const hasMatch = materials.some((m) => m.category === detected.inferredCategory);
+                    return {
+                      layerId: activeLayerId,
+                      category: hasMatch ? detected.inferredCategory : 'Todos',
+                      mode: 'replace',
+                    };
+                  })
+                }
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  rigMaterialPicker
+                    ? 'bg-emerald-500 text-black'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-200'
+                }`}
+                title="Abrir barra rápida de materiales (bocas, ojos, caras, cuerpos)"
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>Materiales</span>
+              </button>
+              <button
                 onClick={() => setRigInterpreterOpen((v) => !v)}
                 className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
                   rigInterpreterOpen
@@ -16811,6 +16960,212 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             </div>
           );
         })()}
+
+        {/* SMART RIGGING MATERIAL QUICK-PICKER BAR */}
+        {rigMaterialPicker &&
+          (selectedTool === 'bone-puppet' ||
+            selectedTool === 'bone-deformer' ||
+            selectedTool === 'inverse-kinematics' ||
+            selectedTool === 'mesh-scissor') &&
+          !isPlaying &&
+          (() => {
+            const targetLayer = project.layers.find((l) => l.id === rigMaterialPicker.layerId);
+            const targetLayerName = targetLayer?.name || 'Objeto 2D';
+            const quickCategories: Array<MaterialCategory | 'Todos'> = [
+              'Todos',
+              'Bocas',
+              'Ojos',
+              'Caras',
+              'Cuerpos',
+              'Otros',
+            ];
+            const filteredMaterials = materials.filter((m) => {
+              if (m.dynamicBackgroundId || m.customDynamicBackground) return false;
+              if (rigMaterialPicker.category === 'Todos') return true;
+              return m.category === rigMaterialPicker.category;
+            });
+
+            const applyQuickMaterial = (item: MaterialItem) => {
+              if (rigMaterialPicker.mode === 'insert') {
+                handleInsertMaterial(item);
+                return;
+              }
+              const targetLayerId = rigMaterialPicker.layerId || activeLayerId || project.layers[0]?.id;
+              if (!targetLayerId) {
+                handleInsertMaterial(item);
+                return;
+              }
+              const { nextProject, newElementId } = replaceLayerMaterial({
+                project,
+                targetFrameIndices: [currentFrameIndex],
+                layerId: targetLayerId,
+                newMaterial: item,
+                preserveBoundsScale: true,
+              });
+              commitProjectChange(nextProject);
+              setSelection(null);
+              setFloatingPasteId(null);
+
+              const refreshMesh = () => {
+                const updatedMesh = captureExactLayerPuppetMesh(
+                  nextProject,
+                  currentFrameIndex,
+                  targetLayerId
+                );
+                if (updatedMesh) {
+                  setPuppetMeshes((prev) => [
+                    ...prev.filter((m) => m.layerId !== targetLayerId),
+                    updatedMesh,
+                  ]);
+                  setPuppetMesh(updatedMesh);
+                }
+              };
+
+              refreshMesh();
+              if (item.dataUrl && newElementId) {
+                const img = new Image();
+                img.onload = () => {
+                  const c = document.createElement('canvas');
+                  c.width = img.naturalWidth || item.width;
+                  c.height = img.naturalHeight || item.height;
+                  const cCtx = c.getContext('2d');
+                  if (cCtx) {
+                    cCtx.drawImage(img, 0, 0, c.width, c.height);
+                    registerBitmapCanvas(newElementId, c);
+                  }
+                  refreshMesh();
+                };
+                img.src = item.dataUrl;
+              }
+
+              showToastMsg(`"${item.name}" aplicado en "${targetLayerName}"`);
+            };
+
+            return (
+              <div
+                data-testid="rig-material-picker-bar"
+                onPointerDown={(e) => e.stopPropagation()}
+                onWheel={(e) => e.stopPropagation()}
+                className="absolute bottom-20 left-1/2 -translate-x-1/2 w-[94vw] max-w-3xl bg-neutral-950/92 backdrop-blur-xl border border-emerald-400/45 rounded-2xl p-2.5 shadow-2xl z-30 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/35 text-emerald-200 text-[11px] font-semibold truncate max-w-[170px]">
+                      <Layers className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{targetLayerName}</span>
+                    </span>
+                    <div className="flex items-center bg-neutral-900 border border-neutral-800 rounded-lg p-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRigMaterialPicker((prev) =>
+                            prev ? { ...prev, mode: 'replace' } : null
+                          )
+                        }
+                        className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors ${
+                          rigMaterialPicker.mode === 'replace'
+                            ? 'bg-emerald-500 text-black'
+                            : 'text-neutral-300 hover:text-white'
+                        }`}
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Cambiar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRigMaterialPicker((prev) =>
+                            prev ? { ...prev, mode: 'insert' } : null
+                          )
+                        }
+                        className={`px-2 py-1 rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors ${
+                          rigMaterialPicker.mode === 'insert'
+                            ? 'bg-sky-500 text-black'
+                            : 'text-neutral-300 hover:text-white'
+                        }`}
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Insertar</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setMaterialsOpen(true)}
+                      className="px-2 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[10px] font-semibold flex items-center gap-1"
+                      title="Abrir biblioteca completa de materiales"
+                    >
+                      <Package className="w-3 h-3" />
+                      <span>Ver todos</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRigMaterialPicker(null)}
+                      className="p-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white"
+                      title="Cerrar selector rápido de materiales"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {quickCategories.map((cat) => {
+                    const active = rigMaterialPicker.category === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() =>
+                          setRigMaterialPicker((prev) =>
+                            prev ? { ...prev, category: cat } : null
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                          active
+                            ? 'bg-white text-black'
+                            : 'bg-neutral-900 border border-neutral-800 text-neutral-300 hover:bg-neutral-800'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-stretch gap-2 overflow-x-auto pb-1">
+                  {filteredMaterials.length === 0 ? (
+                    <div className="text-[11px] text-neutral-400 px-3 py-4">
+                      No hay materiales en la categoría &quot;{rigMaterialPicker.category}&quot;.
+                    </div>
+                  ) : (
+                    filteredMaterials.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => applyQuickMaterial(item)}
+                        className="group shrink-0 w-[84px] rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-700/70 hover:border-emerald-400/70 p-1.5 flex flex-col items-center gap-1 transition-all"
+                        title={`${rigMaterialPicker.mode === 'replace' ? 'Cambiar por' : 'Insertar'} ${item.name}`}
+                      >
+                        <div className="w-full h-12 rounded-lg bg-neutral-950/80 border border-neutral-800 flex items-center justify-center overflow-hidden p-1">
+                          <img
+                            src={item.dataUrl}
+                            alt={item.name}
+                            className="max-w-full max-h-full object-contain group-hover:scale-105 transition-transform"
+                            draggable={false}
+                          />
+                        </div>
+                        <span className="text-[10px] font-medium text-neutral-200 truncate w-full text-center">
+                          {item.name}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
         {/* FLOATING AUTOMATIC RIG & BONES INTERPRETER DRAWER */}
         {rigInterpreterOpen &&

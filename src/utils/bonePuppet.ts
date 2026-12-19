@@ -303,6 +303,187 @@ function computeMeshTopology(
   };
 }
 
+function detectEffectiveAlphaThreshold(
+  imgData: Uint8ClampedArray,
+  w: number,
+  h: number
+): number {
+  let hasSolid = false;
+  for (let i = 3; i < w * h * 4; i += 4) {
+    if (imgData[i] >= 12) {
+      hasSolid = true;
+      break;
+    }
+  }
+  return hasSolid ? 12 : 1;
+}
+
+/**
+ * Pure two-pass chamfer (3-4-scaled) Euclidean distance field from inked pixels inside a sub-rect.
+ * Distances are returned in canvas-pixel units on a compact grid (step >= 1) so even 4K layers run in ~1ms.
+ */
+export function computeAlphaDistanceField(
+  imgData: Uint8ClampedArray,
+  w: number,
+  h: number,
+  minX: number,
+  minY: number,
+  bw: number,
+  bh: number,
+  alphaThreshold = 12
+): {
+  step: number;
+  gw: number;
+  gh: number;
+  dist: Float32Array;
+  sample: (x: number, y: number) => number;
+  edgeCrossesInk: (ax: number, ay: number, bx: number, by: number, padPx?: number) => boolean;
+} {
+  const maxDim = Math.max(bw, bh);
+  const step = Math.max(1, Math.ceil(maxDim / 180));
+  const gw = Math.max(2, Math.ceil(bw / step));
+  const gh = Math.max(2, Math.ceil(bh / step));
+  const INF = 1e6;
+  const dist = new Float32Array(gw * gh);
+
+  for (let gy = 0; gy < gh; gy++) {
+    const py0 = Math.max(0, Math.floor(minY + gy * step));
+    const py1 = Math.min(h - 1, Math.ceil(minY + (gy + 1) * step - 1));
+    for (let gx = 0; gx < gw; gx++) {
+      const px0 = Math.max(0, Math.floor(minX + gx * step));
+      const px1 = Math.min(w - 1, Math.ceil(minX + (gx + 1) * step - 1));
+      let hit = false;
+      for (let py = py0; py <= py1 && !hit; py++) {
+        const rowOff = py * w;
+        for (let px = px0; px <= px1; px++) {
+          if (imgData[(rowOff + px) * 4 + 3] > alphaThreshold) {
+            hit = true;
+            break;
+          }
+        }
+      }
+      dist[gy * gw + gx] = hit ? 0 : INF;
+    }
+  }
+
+  const dDiag = 1.41421356 * step;
+  // Forward pass
+  for (let gy = 0; gy < gh; gy++) {
+    const row = gy * gw;
+    for (let gx = 0; gx < gw; gx++) {
+      const idx = row + gx;
+      let d = dist[idx];
+      if (d === 0) continue;
+      if (gx > 0) d = Math.min(d, dist[idx - 1] + step);
+      if (gy > 0) {
+        const up = idx - gw;
+        d = Math.min(d, dist[up] + step);
+        if (gx > 0) d = Math.min(d, dist[up - 1] + dDiag);
+        if (gx < gw - 1) d = Math.min(d, dist[up + 1] + dDiag);
+      }
+      dist[idx] = d;
+    }
+  }
+  // Backward pass
+  for (let gy = gh - 1; gy >= 0; gy--) {
+    const row = gy * gw;
+    for (let gx = gw - 1; gx >= 0; gx--) {
+      const idx = row + gx;
+      let d = dist[idx];
+      if (d === 0) continue;
+      if (gx < gw - 1) d = Math.min(d, dist[idx + 1] + step);
+      if (gy < gh - 1) {
+        const dn = idx + gw;
+        d = Math.min(d, dist[dn] + step);
+        if (gx < gw - 1) d = Math.min(d, dist[dn + 1] + dDiag);
+        if (gx > 0) d = Math.min(d, dist[dn - 1] + dDiag);
+      }
+      dist[idx] = d;
+    }
+  }
+
+  const sample = (x: number, y: number): number => {
+    const fx = (x - minX) / step;
+    const fy = (y - minY) / step;
+    const x0 = Math.max(0, Math.min(gw - 1, Math.floor(fx)));
+    const y0 = Math.max(0, Math.min(gh - 1, Math.floor(fy)));
+    const x1 = Math.min(gw - 1, x0 + 1);
+    const y1 = Math.min(gh - 1, y0 + 1);
+    const tx = Math.max(0, Math.min(1, fx - x0));
+    const ty = Math.max(0, Math.min(1, fy - y0));
+    const d00 = dist[y0 * gw + x0];
+    const d10 = dist[y0 * gw + x1];
+    const d01 = dist[y1 * gw + x0];
+    const d11 = dist[y1 * gw + x1];
+    return (d00 * (1 - tx) + d10 * tx) * (1 - ty) + (d01 * (1 - tx) + d11 * tx) * ty;
+  };
+
+  const edgeCrossesInk = (
+    ax: number,
+    ay: number,
+    bx: number,
+    by: number,
+    padPx = 1.2
+  ): boolean => {
+    const len = Math.hypot(bx - ax, by - ay);
+    const samples = Math.max(2, Math.ceil(len / Math.max(1.5, step)));
+    for (let i = 0; i <= samples; i++) {
+      const t = i / samples;
+      const px = ax + (bx - ax) * t;
+      const py = ay + (by - ay) * t;
+      if (sample(px, py) <= padPx) return true;
+    }
+    return false;
+  };
+
+  return { step, gw, gh, dist, sample, edgeCrossesInk };
+}
+
+/**
+ * Hit-tests a canvas point against a puppet mesh's actual triangulated geometry (optionally deformed by bones).
+ */
+export function hitTestPuppetMesh(
+  mesh: PuppetMeshData,
+  x: number,
+  y: number,
+  bones?: BoneNode[],
+  hitPadding = 4
+): boolean {
+  const tris = getEffectiveMeshTriangles(mesh);
+  if (tris.length === 0) return false;
+  const verts =
+    bones && bones.length > 0 && hasMovedBones(bones)
+      ? computeDeformedMeshVertices(mesh, bones)
+      : mesh.restVertices;
+
+  for (let t = 0; t < tris.length; t++) {
+    const [i0, i1, i2] = tris[t];
+    const p0 = verts[i0];
+    const p1 = verts[i1];
+    const p2 = verts[i2];
+    if (!p0 || !p1 || !p2) continue;
+
+    const minX = Math.min(p0.x, p1.x, p2.x) - hitPadding;
+    const maxX = Math.max(p0.x, p1.x, p2.x) + hitPadding;
+    if (x < minX || x > maxX) continue;
+    const minY = Math.min(p0.y, p1.y, p2.y) - hitPadding;
+    const maxY = Math.max(p0.y, p1.y, p2.y) + hitPadding;
+    if (y < minY || y > maxY) continue;
+
+    const area = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
+    if (Math.abs(area) < 1e-4) continue;
+    const sign = area < 0 ? -1 : 1;
+    const w0 = ((p2.x - p1.x) * (y - p1.y) - (p2.y - p1.y) * (x - p1.x)) * sign;
+    const w1 = ((p0.x - p2.x) * (y - p2.y) - (p0.y - p2.y) * (x - p2.x)) * sign;
+    const w2 = ((p1.x - p0.x) * (y - p0.y) - (p1.y - p0.y) * (x - p0.x)) * sign;
+    const edgeTol = -hitPadding * Math.sqrt(Math.abs(area));
+    if (w0 >= edgeTol && w1 >= edgeTol && w2 >= edgeTol) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function buildPuppetMeshFromCanvas(
   sourceCanvas: HTMLCanvasElement,
   layerId: string,
@@ -316,6 +497,8 @@ export function buildPuppetMeshFromCanvas(
   if (!sCtx) return null;
 
   const imgData = sCtx.getImageData(0, 0, w, h).data;
+  const alphaThreshold = detectEffectiveAlphaThreshold(imgData, w, h);
+
   let minX = w;
   let minY = h;
   let maxX = -1;
@@ -324,7 +507,7 @@ export function buildPuppetMeshFromCanvas(
   for (let y = 0; y < h; y++) {
     const rowOff = y * w;
     for (let x = 0; x < w; x++) {
-      if (imgData[(rowOff + x) * 4 + 3] > 1) {
+      if (imgData[(rowOff + x) * 4 + 3] >= alphaThreshold) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -335,19 +518,19 @@ export function buildPuppetMeshFromCanvas(
 
   if (maxX < minX || maxY < minY) return null;
 
-  const pad = 10;
+  const pad = 6;
   minX = Math.max(0, minX - pad);
   minY = Math.max(0, minY - pad);
   maxX = Math.min(w - 1, maxX + pad);
   maxY = Math.min(h - 1, maxY + pad);
 
-  const bw = Math.max(16, maxX - minX + 1);
-  const bh = Math.max(16, maxY - minY + 1);
+  const bw = Math.max(12, maxX - minX + 1);
+  const bh = Math.max(12, maxY - minY + 1);
 
-  // Aspect-balanced mesh density so triangles adapt cleanly to object proportions
+  // Higher-precision aspect-balanced mesh density so curves, fingers, faces, and limbs grip tightly
   const aspect = Math.max(0.25, Math.min(4, bw / bh));
-  const cols = Math.max(18, Math.min(38, Math.round(28 * Math.sqrt(aspect))));
-  const rows = Math.max(18, Math.min(38, Math.round(28 / Math.sqrt(aspect))));
+  const cols = Math.max(22, Math.min(46, Math.round(34 * Math.sqrt(aspect))));
+  const rows = Math.max(22, Math.min(46, Math.round(34 / Math.sqrt(aspect))));
   const stride = cols + 1;
   const cellW = bw / cols;
   const cellH = bh / rows;
@@ -362,21 +545,22 @@ export function buildPuppetMeshFromCanvas(
     }
   }
 
-  // Scan active cells with 2px ink halo margin
+  // Tighter triangle inclusion using adaptive ink halo margin so exterior dead space is pruned cleanly
   const activeCells: boolean[] = new Array(cols * rows).fill(false);
   const triangles: [number, number, number][] = [];
+  const triPad = Math.max(1.3, Math.min(2.2, Math.min(cellW, cellH) * 0.14));
 
   for (let r = 0; r < rows; r++) {
-    const y0 = Math.max(0, Math.floor(minY + (r / rows) * bh) - 2);
-    const y1 = Math.min(h - 1, Math.ceil(minY + ((r + 1) / rows) * bh) + 2);
+    const y0 = Math.max(0, Math.floor(minY + (r / rows) * bh) - 1);
+    const y1 = Math.min(h - 1, Math.ceil(minY + ((r + 1) / rows) * bh) + 1);
     for (let c = 0; c < cols; c++) {
-      const x0 = Math.max(0, Math.floor(minX + (c / cols) * bw) - 2);
-      const x1 = Math.min(w - 1, Math.ceil(minX + ((c + 1) / cols) * bw) + 2);
+      const x0 = Math.max(0, Math.floor(minX + (c / cols) * bw) - 1);
+      const x1 = Math.min(w - 1, Math.ceil(minX + ((c + 1) / cols) * bw) + 1);
       let hasInk = false;
       for (let py = y0; py <= y1 && !hasInk; py++) {
         const rowOff = py * w;
         for (let px = x0; px <= x1; px++) {
-          if (imgData[(rowOff + px) * 4 + 3] > 1) {
+          if (imgData[(rowOff + px) * 4 + 3] >= alphaThreshold) {
             hasInk = true;
             break;
           }
@@ -390,16 +574,27 @@ export function buildPuppetMeshFromCanvas(
       const i01 = i00 + stride;
       const i11 = i01 + 1;
 
-      const candTris: [number, number, number][] =
-        (r + c) % 2 === 0
-          ? [
-              [i00, i10, i11],
-              [i00, i11, i01],
-            ]
-          : [
-              [i00, i10, i01],
-              [i10, i11, i01],
-            ];
+      // Choose cell diagonal that aligns best with local silhouette contour (reduces sawtooth edges!)
+      const ink00 = pointNearInk(imgData, w, h, restVertices[i00].x, restVertices[i00].y, 2);
+      const ink10 = pointNearInk(imgData, w, h, restVertices[i10].x, restVertices[i10].y, 2);
+      const ink01 = pointNearInk(imgData, w, h, restVertices[i01].x, restVertices[i01].y, 2);
+      const ink11 = pointNearInk(imgData, w, h, restVertices[i11].x, restVertices[i11].y, 2);
+
+      let useMainDiag = (r + c) % 2 === 0;
+      if ((ink00 && ink11) && !(ink10 && ink01)) useMainDiag = true;
+      else if ((ink10 && ink01) && !(ink00 && ink11)) useMainDiag = false;
+      else if (ink00 !== ink11 && ink10 === ink01) useMainDiag = false;
+      else if (ink10 !== ink01 && ink00 === ink11) useMainDiag = true;
+
+      const candTris: [number, number, number][] = useMainDiag
+        ? [
+            [i00, i10, i11],
+            [i00, i11, i01],
+          ]
+        : [
+            [i00, i10, i01],
+            [i10, i11, i01],
+          ];
 
       for (const tri of candTris) {
         if (
@@ -410,7 +605,7 @@ export function buildPuppetMeshFromCanvas(
             restVertices[tri[0]],
             restVertices[tri[1]],
             restVertices[tri[2]],
-            3.2
+            triPad
           )
         ) {
           triangles.push(tri);
@@ -433,97 +628,126 @@ export function buildPuppetMeshFromCanvas(
     }
   }
 
-  // Silhouette shrink-wrap: hug boundary vertices closely to the object silhouette while keeping all ink safely covered
+  // Build exact distance field for precision multi-pass silhouette shrink-wrap
+  const sdf = computeAlphaDistanceField(
+    imgData,
+    w,
+    h,
+    minX,
+    minY,
+    bw,
+    bh,
+    Math.max(1, alphaThreshold - 2)
+  );
+
   const initialTopo = computeMeshTopology(restVertices.length, triangles, restVertices);
   const boundaryVertSet = new Set<number>();
+  const contourEdgeNeighbors = new Map<number, number[]>();
   for (const [a, b] of initialTopo.contourEdges) {
     boundaryVertSet.add(a);
     boundaryVertSet.add(b);
+    if (!contourEdgeNeighbors.has(a)) contourEdgeNeighbors.set(a, []);
+    if (!contourEdgeNeighbors.has(b)) contourEdgeNeighbors.set(b, []);
+    contourEdgeNeighbors.get(a)!.push(b);
+    contourEdgeNeighbors.get(b)!.push(a);
   }
 
-  const neighborMap = new Map<number, Set<number>>();
   const vertTris = new Map<number, number[]>();
+  const origTriAreas = new Float32Array(triangles.length);
   for (let t = 0; t < triangles.length; t++) {
     const tri = triangles[t];
+    const [a, b, c] = tri;
+    origTriAreas[t] =
+      (restVertices[b].x - restVertices[a].x) * (restVertices[c].y - restVertices[a].y) -
+      (restVertices[b].y - restVertices[a].y) * (restVertices[c].x - restVertices[a].x);
     for (let k = 0; k < 3; k++) {
       const v = tri[k];
       if (!vertTris.has(v)) vertTris.set(v, []);
       vertTris.get(v)!.push(t);
-      if (!neighborMap.has(v)) neighborMap.set(v, new Set());
-      neighborMap.get(v)!.add(tri[(k + 1) % 3]);
-      neighborMap.get(v)!.add(tri[(k + 2) % 3]);
     }
   }
 
-  const maxSnapStep = Math.min(cellW, cellH) * 0.72;
-  const safeMargin = 3.5;
+  const safeHalo = Math.max(1.5, Math.min(2.6, Math.min(cellW, cellH) * 0.16));
+  const maxStepPerPass = Math.min(cellW, cellH) * 0.55;
+  const gradEps = Math.max(1, sdf.step);
 
-  for (const vIdx of boundaryVertSet) {
-    const v = restVertices[vIdx];
-    // Never pull vertices that are already directly on or within 3.5px of object ink
-    if (pointNearInk(imgData, w, h, v.x, v.y, safeMargin)) continue;
-
-    const neighbors = Array.from(neighborMap.get(vIdx) || []);
-    if (neighbors.length === 0) continue;
-
-    // Aim inward toward inked neighbors (or neighbor average)
-    let targetX = 0;
-    let targetY = 0;
-    let inkWeight = 0;
-    for (const nbIdx of neighbors) {
-      const nb = restVertices[nbIdx];
-      const wNb = pointNearInk(imgData, w, h, nb.x, nb.y, 4) ? 2.5 : 0.6;
-      targetX += nb.x * wNb;
-      targetY += nb.y * wNb;
-      inkWeight += wNb;
-    }
-    if (inkWeight <= 0) continue;
-    targetX /= inkWeight;
-    targetY /= inkWeight;
-
-    const dx = targetX - v.x;
-    const dy = targetY - v.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 1.5) continue;
-    const dirX = dx / dist;
-    const dirY = dy / dist;
-
-    // March inward carefully until right before hitting ink, ensuring zero triangle inversion
-    let bestT = 0;
+  const isVertexMoveSafe = (vIdx: number, candX: number, candY: number): boolean => {
     const incTris = vertTris.get(vIdx) || [];
-    const stepLen = 2;
-    const limit = Math.min(maxSnapStep, dist * 0.68);
-    for (let s = stepLen; s <= limit; s += stepLen) {
-      const candX = v.x + dirX * s;
-      const candY = v.y + dirY * s;
-      if (pointNearInk(imgData, w, h, candX, candY, safeMargin)) {
-        break;
+    for (const tIdx of incTris) {
+      const [a, b, c] = triangles[tIdx];
+      const pa = a === vIdx ? { x: candX, y: candY } : restVertices[a];
+      const pb = b === vIdx ? { x: candX, y: candY } : restVertices[b];
+      const pc = c === vIdx ? { x: candX, y: candY } : restVertices[c];
+      const newArea = (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
+      if (origTriAreas[tIdx] * newArea <= 0 || Math.abs(newArea) < Math.abs(origTriAreas[tIdx]) * 0.18) {
+        return false;
       }
-      // Verify all incident triangles stay positive-area & non-degenerate
-      let validArea = true;
-      for (const tIdx of incTris) {
-        const [a, b, c] = triangles[tIdx];
-        const pa = a === vIdx ? { x: candX, y: candY } : restVertices[a];
-        const pb = b === vIdx ? { x: candX, y: candY } : restVertices[b];
-        const pc = c === vIdx ? { x: candX, y: candY } : restVertices[c];
-        const origArea =
-          (restVertices[b].x - restVertices[a].x) * (restVertices[c].y - restVertices[a].y) -
-          (restVertices[b].y - restVertices[a].y) * (restVertices[c].x - restVertices[a].x);
-        const newArea = (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
-        if (origArea * newArea <= 0 || Math.abs(newArea) < Math.abs(origArea) * 0.25) {
-          validArea = false;
+    }
+    // Guarantee no silhouette boundary edge cuts through actual object ink
+    const cNbs = contourEdgeNeighbors.get(vIdx) || [];
+    for (const nbIdx of cNbs) {
+      const nb = restVertices[nbIdx];
+      if (sdf.edgeCrossesInk(candX, candY, nb.x, nb.y, Math.max(0.8, safeHalo * 0.55))) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // 3 passes of SDF gradient shrink-wrap so the mesh hugs tight curves, fingers, & corners seamlessly
+  for (let pass = 0; pass < 3; pass++) {
+    for (const vIdx of boundaryVertSet) {
+      const v = restVertices[vIdx];
+      const d = sdf.sample(v.x, v.y);
+      if (d <= safeHalo + 0.35) continue;
+
+      // Central difference gradient points away from ink; negate to march directly toward nearest contour
+      const gx = sdf.sample(v.x + gradEps, v.y) - sdf.sample(v.x - gradEps, v.y);
+      const gy = sdf.sample(v.x, v.y + gradEps) - sdf.sample(v.x, v.y - gradEps);
+      const gLen = Math.hypot(gx, gy);
+      if (gLen < 1e-4) continue;
+
+      const dirX = -gx / gLen;
+      const dirY = -gy / gLen;
+      const targetTravel = Math.min(maxStepPerPass, Math.max(0, d - safeHalo));
+      if (targetTravel < 0.5) continue;
+
+      // Binary/stepped backoff for sharpest safe snap distance
+      let moved = false;
+      for (const frac of [1, 0.72, 0.48, 0.28]) {
+        const travel = targetTravel * frac;
+        const candX = Math.max(minX, Math.min(maxX, v.x + dirX * travel));
+        const candY = Math.max(minY, Math.min(maxY, v.y + dirY * travel));
+        if (sdf.sample(candX, candY) < safeHalo) continue;
+        if (isVertexMoveSafe(vIdx, candX, candY)) {
+          restVertices[vIdx] = { x: candX, y: candY };
+          moved = true;
           break;
         }
       }
-      if (!validArea) break;
-      bestT = s;
+      if (!moved) continue;
     }
-    if (bestT > 0) {
-      restVertices[vIdx] = {
-        x: v.x + dirX * bestT,
-        y: v.y + dirY * bestT,
-      };
+  }
+
+  // Gentle contour fairing pass to eliminate jagged stair-stepping along curved silhouettes
+  const smoothedUpdates = new Map<number, Point>();
+  for (const vIdx of boundaryVertSet) {
+    const cNbs = contourEdgeNeighbors.get(vIdx);
+    if (!cNbs || cNbs.length !== 2) continue;
+    const v = restVertices[vIdx];
+    const pA = restVertices[cNbs[0]];
+    const pB = restVertices[cNbs[1]];
+    const midX = (pA.x + pB.x) * 0.5;
+    const midY = (pA.y + pB.y) * 0.5;
+    const candX = v.x + (midX - v.x) * 0.32;
+    const candY = v.y + (midY - v.y) * 0.32;
+    if (sdf.sample(candX, candY) < safeHalo) continue;
+    if (isVertexMoveSafe(vIdx, candX, candY)) {
+      smoothedUpdates.set(vIdx, { x: candX, y: candY });
     }
+  }
+  for (const [vIdx, pt] of smoothedUpdates) {
+    restVertices[vIdx] = pt;
   }
 
   const bounds = { x: minX, y: minY, width: bw, height: bh };
@@ -1924,6 +2148,7 @@ export function drawBoneMeshOverlay(
       for (let r = 0; r < regCount; r++) {
         const style = REGION_MESH_PALETTE[r % REGION_MESH_PALETTE.length];
         ctx.beginPath();
+        const contourVerts = new Set<number>();
         for (let eIdx = 0; eIdx < mesh.contourEdges.length; eIdx++) {
           const [a, b] = mesh.contourEdges[eIdx];
           if (regCount > 1 && (mesh.vertexRegionIds[a] ?? 0) !== r) continue;
@@ -1931,11 +2156,29 @@ export function drawBoneMeshOverlay(
           const pb = verts[b];
           ctx.moveTo(pa.x, pa.y);
           ctx.lineTo(pb.x, pb.y);
+          contourVerts.add(a);
+          contourVerts.add(b);
         }
-        ctx.lineWidth = 1.9 * scaleFactor;
+        ctx.lineWidth = 2.0 * scaleFactor;
         ctx.lineCap = 'round';
         ctx.strokeStyle = style.edge;
         ctx.stroke();
+
+        // Subtle contour grip nodes so artists can see precision snapping around the 2D silhouette
+        if (contourVerts.size <= 320) {
+          ctx.beginPath();
+          const dotR = 1.65 * scaleFactor;
+          for (const vIdx of contourVerts) {
+            const pv = verts[vIdx];
+            if (!pv) continue;
+            ctx.moveTo(pv.x + dotR, pv.y);
+            ctx.arc(pv.x, pv.y, dotR, 0, Math.PI * 2);
+          }
+          ctx.fillStyle = style.edge;
+          ctx.globalAlpha = 0.85;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
       }
     }
 

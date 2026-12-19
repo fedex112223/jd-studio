@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   WATERCOLOR_TEXTURE_BRUSH_IDS,
   WATERCOLOR_TEXTURE_PRESETS,
+  computeAdaptiveStabilizedPoint,
+  computeDynamicStrokeWidth,
   computeLocalStrokeWidth,
   isWatercolorTextureBrush,
   sampleArcLengthStamps,
@@ -162,3 +164,77 @@ test('10 watercolor texture brush presets are properly registered under Pintura 
   assert.equal(isWatercolorTextureBrush('gpen'), false);
   assert.equal(isWatercolorTextureBrush('watercolor'), false);
 });
+
+test('computeAdaptiveStabilizedPoint suppresses slow jitter and catches up on fast sweeps', () => {
+  const rawPass = computeAdaptiveStabilizedPoint({ x: 10, y: 10 }, { x: 25, y: 30 }, 0, true);
+  assert.deepEqual(rawPass, { x: 25, y: 30 });
+
+  const slowStep = computeAdaptiveStabilizedPoint({ x: 0, y: 0 }, { x: 2, y: 0 }, 8, true);
+  const fastStep = computeAdaptiveStabilizedPoint({ x: 0, y: 0 }, { x: 50, y: 0 }, 8, true);
+
+  const slowRatio = slowStep.x / 2;
+  const fastRatio = fastStep.x / 50;
+  assert.ok(slowRatio < 0.4, `expected strong jitter damping for tiny move, got ratio=${slowRatio}`);
+  assert.ok(fastRatio > 0.75, `expected low-lag catch-up for fast sweep, got ratio=${fastRatio}`);
+  assert.ok(fastRatio > slowRatio);
+});
+
+test('computeDynamicStrokeWidth responds smoothly to stylus pressure and stroke velocity', () => {
+  const lightPen = computeDynamicStrokeWidth({
+    baseWidth: 12,
+    prevWidth: 12,
+    pointerType: 'pen',
+    pressure: 0.1,
+    pressureSensitivity: 0.9,
+    velocityDynamics: true,
+    stepDist: 4,
+    stabilizerLevel: 2,
+  });
+  const heavyPen = computeDynamicStrokeWidth({
+    baseWidth: 12,
+    prevWidth: 12,
+    pointerType: 'pen',
+    pressure: 0.95,
+    pressureSensitivity: 0.9,
+    velocityDynamics: true,
+    stepDist: 4,
+    stabilizerLevel: 2,
+  });
+  assert.ok(lightPen < heavyPen, `expected light pen (${lightPen}) < heavy pen (${heavyPen})`);
+
+  const slowMouse = computeDynamicStrokeWidth({
+    baseWidth: 10,
+    prevWidth: 10,
+    pointerType: 'mouse',
+    pressure: 0,
+    pressureSensitivity: 0.8,
+    velocityDynamics: true,
+    stepDist: 1,
+    stabilizerLevel: 1,
+  });
+  const fastMouse = computeDynamicStrokeWidth({
+    baseWidth: 10,
+    prevWidth: 10,
+    pointerType: 'mouse',
+    pressure: 0,
+    pressureSensitivity: 0.8,
+    velocityDynamics: true,
+    stepDist: 40,
+    stabilizerLevel: 1,
+  });
+  assert.ok(fastMouse < slowMouse, `expected fast stroke (${fastMouse}) thinner than slow (${slowMouse})`);
+
+  const invisible = computeDynamicStrokeWidth({
+    baseWidth: 18,
+    prevWidth: 18,
+    pointerType: 'pen',
+    pressure: 1,
+    pressureSensitivity: 1,
+    velocityDynamics: true,
+    stepDist: 2,
+    stabilizerLevel: 0,
+    isInvisible: true,
+  });
+  assert.equal(invisible, 2);
+});
+

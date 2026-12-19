@@ -5009,5 +5009,244 @@ button:hover .icon-anim-redo {
   }
 }
 
+/* Effects Panel: Refined scrollbar & animated effect preview icons */
+.effects-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) rgba(255, 255, 255, 0.05);
+}
+
+.effects-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.effects-scrollbar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 9999px;
+}
+
+.effects-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.26);
+  border-radius: 9999px;
+}
+
+.effects-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.42);
+}
+
+@keyframes fxPulseGlow {
+  0%, 100% { transform: scale(0.92); opacity: 0.8; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+@keyframes fxElectric {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.92; filter: brightness(1); }
+  25% { transform: scale(1.06) rotate(-3deg); opacity: 1; filter: brightness(1.35); }
+  55% { transform: scale(0.96) rotate(2deg); opacity: 0.78; filter: brightness(1.1); }
+  75% { transform: scale(1.08) rotate(-1deg); opacity: 1; filter: brightness(1.4); }
+}
+@keyframes fxFlame {
+  0%, 100% { transform: scaleY(0.9) scaleX(1.04) translateY(1px); }
+  50% { transform: scaleY(1.14) scaleX(0.92) translateY(-1.5px); }
+}
+@keyframes fxKaioken {
+  0%, 100% { transform: scale(0.88); opacity: 0.55; }
+  50% { transform: scale(1.25); opacity: 0.95; }
+}
+@keyframes fxInnerGlow {
+  0%, 100% { opacity: 0.7; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.04); }
+}
+@keyframes fxFloatObj {
+  0%, 100% { transform: translate(-1px, -1px); }
+  50% { transform: translate(-2px, -3.5px); }
+}
+@keyframes fxFloatShadow {
+  0%, 100% { transform: translate(4px, 4px) scale(0.95); opacity: 0.75; }
+  50% { transform: translate(6px, 6px) scale(0.86); opacity: 0.45; }
+}
+@keyframes fxPerspShadow {
+  0%, 100% { transform: skewX(38deg) scaleX(1); }
+  50% { transform: skewX(48deg) scaleX(1.15); }
+}
+@keyframes fxOutlinePulse {
+  0%, 100% { transform: scale(0.94); }
+  50% { transform: scale(1.08); }
+}
+@keyframes fxBevel {
+  0%, 100% { filter: brightness(0.95) contrast(1.05); }
+  50% { filter: brightness(1.22) contrast(1.15); }
+}
+@keyframes fxPanGradient {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+@keyframes fxBloom {
+  0%, 100% { transform: scale(0.82); opacity: 0.75; }
+  50% { transform: scale(1.22); opacity: 1; }
+}
+@keyframes fxTwinkle {
+  0%, 100% { transform: scale(0.72) rotate(0deg); opacity: 0.65; }
+  50% { transform: scale(1.12) rotate(22deg); opacity: 1; }
+}
+@keyframes fxDash {
+  0% { transform: translateX(-14px); }
+  100% { transform: translateX(34px); }
+}
+@keyframes fxSpeedZoom {
+  0%, 100% { transform: scale(0.94); opacity: 0.75; }
+  50% { transform: scale(1.14); opacity: 1; }
+}
+@keyframes fxGlitchA {
+  0%, 82%, 100% { transform: translateX(0); opacity: 0.9; }
+  86% { transform: translateX(6px); opacity: 1; }
+  92% { transform: translateX(-4px); opacity: 0.65; }
+}
+@keyframes fxGlitchB {
+  0%, 74%, 100% { transform: translateX(0); opacity: 0.85; }
+  80% { transform: translateX(-5px); opacity: 1; }
+  88% { transform: translateX(5px); opacity: 0.75; }
+}
+@keyframes fxScanline {
+  0% { transform: translateY(-10px); }
+  100% { transform: translateY(34px); }
+}
+@keyframes fxRgbL {
+  0%, 100% { transform: translateX(-2px); }
+  50% { transform: translateX(-5px); }
+}
+@keyframes fxRgbR {
+  0%, 100% { transform: translateX(2px); }
+  50% { transform: translateX(5px); }
+}
+@keyframes fxHalftone {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.14); }
+}
+@keyframes fxBandShift {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+@keyframes fxShimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+@keyframes fxSketch {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  33% { transform: translate(0.6px, -0.5px) rotate(-1.5deg); }
+  66% { transform: translate(-0.6px, 0.5px) rotate(1.5deg); }
+}
+@keyframes fxSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes fxWave {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-18px); }
+}
+@keyframes fxHeatRise {
+  0% { transform: translateY(3px); opacity: 0.7; }
+  50% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(3px); opacity: 0.7; }
+}
+@keyframes fxBlurBreathe {
+  0%, 100% { filter: blur(0px); transform: scale(0.95); }
+  50% { filter: blur(3.5px); transform: scale(1.15); }
+}
+@keyframes fxEchoA {
+  0%, 100% { transform: translateX(-4px); opacity: 0.25; }
+  50% { transform: translateX(-10px); opacity: 0.45; }
+}
+@keyframes fxEchoB {
+  0%, 100% { transform: translateX(-2px); opacity: 0.45; }
+  50% { transform: translateX(-5px); opacity: 0.75; }
+}
+@keyframes fxMarchingDash {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -28; }
+}
+@keyframes fxVignette {
+  0%, 100% { transform: scale(1); opacity: 0.85; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+@keyframes fxGrain {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-2px, 1px); }
+  50% { transform: translate(2px, -2px); }
+  75% { transform: translate(-1px, -1px); }
+  100% { transform: translate(0, 0); }
+}
+@keyframes fxInvert {
+  0%, 60%, 100% { filter: invert(0); }
+  75%, 90% { filter: invert(1); }
+}
+@keyframes fxRain {
+  0% { transform: translateY(-10px) translateX(4px); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(24px) translateX(-4px); opacity: 0; }
+}
+@keyframes fxSnow {
+  0% { transform: translateY(-8px) translateX(-2px); opacity: 0; }
+  25% { opacity: 1; }
+  100% { transform: translateY(26px) translateX(3px); opacity: 0; }
+}
+@keyframes fxRays {
+  0%, 100% { transform: translateX(-4px) rotate(-4deg); opacity: 0.55; }
+  50% { transform: translateX(4px) rotate(4deg); opacity: 0.9; }
+}
+@keyframes fxAtmoSun {
+  0%, 100% { transform: translateY(5px) scale(0.92); }
+  50% { transform: translateY(-4px) scale(1.08); }
+}
+
+.fx-anim-pulse-glow { animation: fxPulseGlow 1.9s ease-in-out infinite; }
+.fx-anim-electric { animation: fxElectric 0.9s steps(2, end) infinite; }
+.fx-anim-flame { animation: fxFlame 0.75s ease-in-out infinite; }
+.fx-anim-flame-delay { animation: fxFlame 0.65s ease-in-out infinite 0.25s; }
+.fx-anim-kaioken { animation: fxKaioken 1.1s ease-in-out infinite; }
+.fx-anim-aura-spin { animation: fxSpin 3.4s linear infinite; }
+.fx-anim-inner-glow { animation: fxInnerGlow 1.8s ease-in-out infinite; }
+.fx-anim-float-obj { animation: fxFloatObj 1.8s ease-in-out infinite; }
+.fx-anim-float-shadow-bg { animation: fxFloatShadow 1.8s ease-in-out infinite; }
+.fx-anim-persp-shadow { animation: fxPerspShadow 2s ease-in-out infinite; }
+.fx-anim-outline { animation: fxOutlinePulse 1.6s ease-in-out infinite; }
+.fx-anim-bevel { animation: fxBevel 2s ease-in-out infinite; }
+.fx-anim-pan-gradient { animation: fxPanGradient 2.6s ease-in-out infinite; }
+.fx-anim-bloom { animation: fxBloom 1.7s ease-in-out infinite; }
+.fx-anim-twinkle { animation: fxTwinkle 1.4s ease-in-out infinite; }
+.fx-anim-twinkle-delay { animation: fxTwinkle 1.6s ease-in-out infinite 0.55s; }
+.fx-anim-dash { animation: fxDash 1.2s ease-in-out infinite; }
+.fx-anim-speed-zoom { animation: fxSpeedZoom 1s ease-in-out infinite; }
+.fx-anim-glitch-a { animation: fxGlitchA 1.5s linear infinite; }
+.fx-anim-glitch-b { animation: fxGlitchB 1.2s linear infinite; }
+.fx-anim-scanline { animation: fxScanline 1.6s linear infinite; }
+.fx-anim-rgb-l { animation: fxRgbL 1.2s ease-in-out infinite; }
+.fx-anim-rgb-r { animation: fxRgbR 1.2s ease-in-out infinite; }
+.fx-anim-halftone { animation: fxHalftone 2s ease-in-out infinite; }
+.fx-anim-band-shift { animation: fxBandShift 1.8s ease-in-out infinite; }
+.fx-anim-shimmer { animation: fxShimmer 2.1s ease-in-out infinite; }
+.fx-anim-sketch { animation: fxSketch 1.1s steps(3, end) infinite; }
+.fx-anim-spin { animation: fxSpin 3.6s linear infinite; }
+.fx-anim-wave { animation: fxWave 1.6s linear infinite; }
+.fx-anim-heat-rise { animation: fxHeatRise 1.4s ease-in-out infinite; }
+.fx-anim-blur-breathe { animation: fxBlurBreathe 2s ease-in-out infinite; }
+.fx-anim-echo-a { animation: fxEchoA 1.7s ease-in-out infinite; }
+.fx-anim-echo-b { animation: fxEchoB 1.7s ease-in-out infinite; }
+.fx-anim-marching-dash { animation: fxMarchingDash 1.2s linear infinite; }
+.fx-anim-vignette { animation: fxVignette 2.4s ease-in-out infinite; }
+.fx-anim-grain { animation: fxGrain 0.45s steps(2, end) infinite; }
+.fx-anim-invert { animation: fxInvert 2.2s steps(1, end) infinite; }
+.fx-anim-rain { animation: fxRain 0.9s linear infinite; }
+.fx-anim-snow { animation: fxSnow 2.1s linear infinite; }
+.fx-anim-rays { animation: fxRays 2.8s ease-in-out infinite; }
+.fx-anim-atmo-sun { animation: fxAtmoSun 2.6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  [class*="fx-anim-"] {
+    animation: none !important;
+  }
+}
+
+
 
 

@@ -476,3 +476,81 @@ export function sampleArcLengthStamps(
 
   return stamps;
 }
+
+/**
+ * Adaptive low-latency pointer stabilizer (inspired by One-Euro / Lazy-Nezumi filtering).
+ * Slow micro-movements get extra jitter suppression while fast sweeps catch up immediately with near-zero lag.
+ */
+export function computeAdaptiveStabilizedPoint(
+  prev: Point,
+  raw: Point,
+  stabilizerLevel: number,
+  velocityDynamics = true
+): Point {
+  const s = Math.max(0, Math.min(10, stabilizerLevel));
+  if (s <= 0) return { x: raw.x, y: raw.y };
+  const dx = raw.x - prev.x;
+  const dy = raw.y - prev.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 1e-4) return { x: prev.x, y: prev.y };
+
+  // Base responsiveness decreases as stabilizer rises, while speed dynamically opens the filter
+  const baseAlpha = Math.max(0.09, Math.min(0.92, 1 - s / 11.2));
+  const speedBoost = velocityDynamics
+    ? Math.min(0.68, Math.pow(dist / 36, 1.15) * (0.28 + s * 0.04))
+    : Math.min(0.3, dist / 95);
+  const alpha = Math.min(0.98, baseAlpha + speedBoost);
+  return {
+    x: prev.x + dx * alpha,
+    y: prev.y + dy * alpha,
+  };
+}
+
+/**
+ * Computes responsive calligraphic stroke width from stylus pressure (with eased S-curve) or stroke velocity.
+ */
+export function computeDynamicStrokeWidth(opts: {
+  baseWidth: number;
+  prevWidth: number;
+  pointerType: string;
+  pressure: number;
+  pressureSensitivity: number;
+  velocityDynamics: boolean;
+  stepDist: number;
+  stabilizerLevel: number;
+  isEraser?: boolean;
+  isInvisible?: boolean;
+}): number {
+  const {
+    baseWidth,
+    prevWidth,
+    pointerType,
+    pressure,
+    pressureSensitivity,
+    velocityDynamics,
+    stepDist,
+    stabilizerLevel,
+    isEraser,
+    isInvisible,
+  } = opts;
+
+  if (isInvisible) return 2;
+  let targetW = baseWidth;
+
+  if (pointerType === 'pen' && pressure > 0 && pressureSensitivity > 0) {
+    // Soft perceptual S-curve so light taps produce crisp hairlines and firm strokes swell effortlessly
+    const clampedP = Math.max(0.01, Math.min(1, pressure));
+    const curvedP = Math.pow(clampedP, 0.86);
+    const minScale = Math.max(0.18, 1 - pressureSensitivity * 0.72);
+    const maxScale = 1 + pressureSensitivity * 0.42;
+    targetW = Math.max(0.55, baseWidth * (minScale + (maxScale - minScale) * curvedP));
+  } else if (velocityDynamics && !isEraser) {
+    const speedRatio = Math.min(1, stepDist / Math.max(16, baseWidth * 2.0 + 10));
+    const velFactor = Math.max(0.52, Math.min(1.18, 1.14 - speedRatio * 0.56));
+    targetW = Math.max(0.65, baseWidth * velFactor);
+  }
+
+  const damp = Math.min(0.82, 0.56 + Math.max(0, Math.min(10, stabilizerLevel)) * 0.02);
+  return prevWidth * damp + targetW * (1 - damp);
+}
+

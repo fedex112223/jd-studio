@@ -49,6 +49,9 @@ import {
   hasAnyLoopingEffect,
 } from '../utils/layerEffects';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
+import { EffectPreviewBadge } from './EffectPreviewBadge';
+
+type EffectCategoryId = 'all' | 'auras' | 'depth' | 'glitch' | 'style' | 'weather';
 
 const GLOW_SWATCHES = ['#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#a78bfa', '#ef4444', '#ffffff', '#0f172a'];
 
@@ -142,6 +145,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 }) => {
   const screen = useScreenAdapter();
   const [activeTab, setActiveTab] = useState<EffectTabId>('outerGlow');
+  const [effectCategory, setEffectCategory] = useState<EffectCategoryId>('all');
   const [collapsed, setCollapsed] = useState(false);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -197,59 +201,75 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
   const effectTabs: {
     id: EffectTabId;
     label: string;
+    category: Exclude<EffectCategoryId, 'all'>;
     enabled: boolean;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'atmosphereFilter', label: 'Filtros', enabled: Boolean(config.atmosphereFilter?.enabled), icon: Moon },
-    { id: 'outerGlow', label: 'Resp. Exterior', enabled: config.outerGlow.enabled, icon: Sun },
-    { id: 'electricAura', label: 'Borde Eléctrico', enabled: config.electricAura.enabled, icon: Zap },
-    { id: 'fireAura', label: 'Aura de Fuego', enabled: config.fireAura.enabled, icon: Flame },
-    { id: 'kaiokenAura', label: 'Dual Carmesí', enabled: config.kaiokenAura.enabled, icon: Flame },
-    { id: 'roseFlameAura', label: 'Llama Estilizada', enabled: config.roseFlameAura.enabled, icon: Flame },
-    { id: 'ultraInstinctAura', label: 'Aura Astral', enabled: config.ultraInstinctAura.enabled, icon: Sparkles },
-    { id: 'innerGlow', label: 'Resp. Interior', enabled: config.innerGlow.enabled, icon: Sparkles },
-    { id: 'dropShadow', label: 'Sombra', enabled: config.dropShadow.enabled, icon: Layers },
+    { id: 'atmosphereFilter', label: 'Filtros', category: 'weather', enabled: Boolean(config.atmosphereFilter?.enabled), icon: Moon },
+    { id: 'outerGlow', label: 'Resp. Exterior', category: 'auras', enabled: config.outerGlow.enabled, icon: Sun },
+    { id: 'electricAura', label: 'Borde Eléctrico', category: 'auras', enabled: config.electricAura.enabled, icon: Zap },
+    { id: 'fireAura', label: 'Aura de Fuego', category: 'auras', enabled: config.fireAura.enabled, icon: Flame },
+    { id: 'kaiokenAura', label: 'Dual Carmesí', category: 'auras', enabled: config.kaiokenAura.enabled, icon: Flame },
+    { id: 'roseFlameAura', label: 'Llama Estilizada', category: 'auras', enabled: config.roseFlameAura.enabled, icon: Flame },
+    { id: 'ultraInstinctAura', label: 'Aura Astral', category: 'auras', enabled: config.ultraInstinctAura.enabled, icon: Sparkles },
+    { id: 'innerGlow', label: 'Resp. Interior', category: 'auras', enabled: config.innerGlow.enabled, icon: Sparkles },
+    { id: 'bloom', label: 'Neón / Bloom', category: 'auras', enabled: config.bloom.enabled, icon: Zap },
+    { id: 'neonEdgeTrace', label: 'Trazo Neón', category: 'auras', enabled: config.neonEdgeTrace.enabled, icon: Zap },
+    { id: 'starSparkle', label: 'Destellos', category: 'auras', enabled: config.starSparkle.enabled, icon: Sparkles },
+    { id: 'dropShadow', label: 'Sombra', category: 'depth', enabled: config.dropShadow.enabled, icon: Layers },
     {
       id: 'perspectiveShadow',
       label: 'Sombra Persp.',
+      category: 'depth',
       enabled: Boolean(config.perspectiveShadow?.enabled),
       icon: MoveRight,
     },
-    { id: 'outline', label: 'Contorno', enabled: config.outline.enabled, icon: Square },
-    { id: 'bevelEmboss', label: 'Relieve 3D', enabled: config.bevelEmboss.enabled, icon: Box },
-    { id: 'gradientOverlay', label: 'Degradado', enabled: config.gradientOverlay.enabled, icon: Sliders },
-    { id: 'bloom', label: 'Neón / Bloom', enabled: config.bloom.enabled, icon: Zap },
-    { id: 'starSparkle', label: 'Destellos', enabled: config.starSparkle.enabled, icon: Sparkles },
-    { id: 'motionBlur', label: 'Des. Movimiento', enabled: config.motionBlur.enabled, icon: MoveRight },
-    { id: 'radialSpeed', label: 'Zoom Velocidad', enabled: config.radialSpeed.enabled, icon: Wind },
-    { id: 'glitchScan', label: 'Cyber Glitch', enabled: config.glitchScan.enabled, icon: Tv },
-    { id: 'crtRetro', label: 'TV Retro CRT', enabled: config.crtRetro.enabled, icon: Monitor },
-    { id: 'chromatic', label: 'Glitch RGB', enabled: config.chromatic.enabled, icon: Film },
-    { id: 'halftone', label: 'Semitono Cómic', enabled: config.halftone.enabled, icon: CircleDot },
-    { id: 'posterize', label: 'Cel-Shade', enabled: config.posterize.enabled, icon: Palette },
-    { id: 'duotone', label: 'Duotono', enabled: config.duotone.enabled, icon: Contrast },
-    { id: 'sketchContour', label: 'Tinta Boceto', enabled: config.sketchContour.enabled, icon: PenTool },
-    { id: 'vortexSwirl', label: 'Vórtice', enabled: config.vortexSwirl.enabled, icon: RefreshCw },
-    { id: 'waveDistort', label: 'Ondas Agua', enabled: config.waveDistort.enabled, icon: Waves },
-    { id: 'heatWave', label: 'Onda Calor / Fuego', enabled: config.heatWave.enabled, icon: Flame },
-    { id: 'frostedGlass', label: 'Cristal Hielo', enabled: config.frostedGlass.enabled, icon: Snowflake },
-    { id: 'blur', label: 'Desenfoque', enabled: config.blur.enabled, icon: Droplet },
-    { id: 'pixelate', label: 'Pixelado', enabled: config.pixelate.enabled, icon: Grid },
-    { id: 'glitchRgbBlocks', label: 'Bloques Glitch', enabled: config.glitchRgbBlocks.enabled, icon: Tv },
-    { id: 'prismRefraction', label: 'Prisma Arcoíris', enabled: config.prismRefraction.enabled, icon: Rainbow },
-    { id: 'mirrorEcho', label: 'Eco Ghost', enabled: config.mirrorEcho.enabled, icon: Copy },
-    { id: 'neonEdgeTrace', label: 'Trazo Neón', enabled: config.neonEdgeTrace.enabled, icon: Zap },
-    { id: 'vignetteDramatic', label: 'Viñeta Cine', enabled: config.vignetteDramatic.enabled, icon: Moon },
-    { id: 'filmGrainCinema', label: 'Grano 35mm', enabled: config.filmGrainCinema.enabled, icon: Film },
-    { id: 'sepiaVintage', label: 'Sepia Clásico', enabled: config.sepiaVintage.enabled, icon: Award },
-    { id: 'thermalVision', label: 'Visión Térmica', enabled: config.thermalVision.enabled, icon: Thermometer },
-    { id: 'negativeInvert', label: 'Negativo Impacto', enabled: config.negativeInvert.enabled, icon: ShieldAlert },
-    { id: 'rainStreaks', label: 'Lluvia Cinética', enabled: config.rainStreaks.enabled, icon: CloudRain },
-    { id: 'snowfallSoft', label: 'Nieve Suave', enabled: config.snowfallSoft.enabled, icon: CloudSnow },
-    { id: 'godRays', label: 'Rayos de Luz', enabled: config.godRays.enabled, icon: Sun },
-    { id: 'watercolorEdge', label: 'Borde Acuarela', enabled: config.watercolorEdge.enabled, icon: Droplet },
-    { id: 'goldFoil', label: 'Oro Metálico', enabled: config.goldFoil.enabled, icon: Sparkles },
-    { id: 'kaleidoMirror', label: 'Caleidoscopio', enabled: config.kaleidoMirror.enabled, icon: Aperture },
+    { id: 'outline', label: 'Contorno', category: 'depth', enabled: config.outline.enabled, icon: Square },
+    { id: 'bevelEmboss', label: 'Relieve 3D', category: 'depth', enabled: config.bevelEmboss.enabled, icon: Box },
+    { id: 'gradientOverlay', label: 'Degradado', category: 'depth', enabled: config.gradientOverlay.enabled, icon: Sliders },
+    { id: 'goldFoil', label: 'Oro Metálico', category: 'depth', enabled: config.goldFoil.enabled, icon: Sparkles },
+    { id: 'mirrorEcho', label: 'Eco Ghost', category: 'depth', enabled: config.mirrorEcho.enabled, icon: Copy },
+    { id: 'motionBlur', label: 'Des. Movimiento', category: 'weather', enabled: config.motionBlur.enabled, icon: MoveRight },
+    { id: 'radialSpeed', label: 'Zoom Velocidad', category: 'weather', enabled: config.radialSpeed.enabled, icon: Wind },
+    { id: 'glitchScan', label: 'Cyber Glitch', category: 'glitch', enabled: config.glitchScan.enabled, icon: Tv },
+    { id: 'glitchRgbBlocks', label: 'Bloques Glitch', category: 'glitch', enabled: config.glitchRgbBlocks.enabled, icon: Tv },
+    { id: 'crtRetro', label: 'TV Retro CRT', category: 'glitch', enabled: config.crtRetro.enabled, icon: Monitor },
+    { id: 'chromatic', label: 'Glitch RGB', category: 'glitch', enabled: config.chromatic.enabled, icon: Film },
+    { id: 'pixelate', label: 'Pixelado', category: 'glitch', enabled: config.pixelate.enabled, icon: Grid },
+    { id: 'filmGrainCinema', label: 'Grano 35mm', category: 'glitch', enabled: config.filmGrainCinema.enabled, icon: Film },
+    { id: 'halftone', label: 'Semitono Cómic', category: 'style', enabled: config.halftone.enabled, icon: CircleDot },
+    { id: 'posterize', label: 'Cel-Shade', category: 'style', enabled: config.posterize.enabled, icon: Palette },
+    { id: 'duotone', label: 'Duotono', category: 'style', enabled: config.duotone.enabled, icon: Contrast },
+    { id: 'sketchContour', label: 'Tinta Boceto', category: 'style', enabled: config.sketchContour.enabled, icon: PenTool },
+    { id: 'watercolorEdge', label: 'Borde Acuarela', category: 'style', enabled: config.watercolorEdge.enabled, icon: Droplet },
+    { id: 'sepiaVintage', label: 'Sepia Clásico', category: 'style', enabled: config.sepiaVintage.enabled, icon: Award },
+    { id: 'thermalVision', label: 'Visión Térmica', category: 'style', enabled: config.thermalVision.enabled, icon: Thermometer },
+    { id: 'negativeInvert', label: 'Negativo Impacto', category: 'style', enabled: config.negativeInvert.enabled, icon: ShieldAlert },
+    { id: 'vortexSwirl', label: 'Vórtice', category: 'style', enabled: config.vortexSwirl.enabled, icon: RefreshCw },
+    { id: 'waveDistort', label: 'Ondas Agua', category: 'weather', enabled: config.waveDistort.enabled, icon: Waves },
+    { id: 'heatWave', label: 'Onda Calor', category: 'weather', enabled: config.heatWave.enabled, icon: Flame },
+    { id: 'frostedGlass', label: 'Cristal Hielo', category: 'weather', enabled: config.frostedGlass.enabled, icon: Snowflake },
+    { id: 'blur', label: 'Desenfoque', category: 'depth', enabled: config.blur.enabled, icon: Droplet },
+    { id: 'prismRefraction', label: 'Prisma Arcoíris', category: 'auras', enabled: config.prismRefraction.enabled, icon: Rainbow },
+    { id: 'vignetteDramatic', label: 'Viñeta Cine', category: 'weather', enabled: config.vignetteDramatic.enabled, icon: Moon },
+    { id: 'rainStreaks', label: 'Lluvia Cinética', category: 'weather', enabled: config.rainStreaks.enabled, icon: CloudRain },
+    { id: 'snowfallSoft', label: 'Nieve Suave', category: 'weather', enabled: config.snowfallSoft.enabled, icon: CloudSnow },
+    { id: 'godRays', label: 'Rayos de Luz', category: 'weather', enabled: config.godRays.enabled, icon: Sun },
+    { id: 'kaleidoMirror', label: 'Caleidoscopio', category: 'style', enabled: config.kaleidoMirror.enabled, icon: Aperture },
+  ];
+
+  const activeEffectsCount = effectTabs.filter((t) => t.enabled).length;
+  const visibleEffectTabs =
+    effectCategory === 'all'
+      ? effectTabs
+      : effectTabs.filter((t) => t.category === effectCategory);
+  const categoryLabels: { id: EffectCategoryId; label: string }[] = [
+    { id: 'all', label: `Todos (${effectTabs.length})` },
+    { id: 'auras', label: 'Auras' },
+    { id: 'depth', label: '3D / Sombra' },
+    { id: 'glitch', label: 'Glitch' },
+    { id: 'style', label: 'Estilo' },
+    { id: 'weather', label: 'Clima / Luz' },
   ];
 
   const applyPreset = (
@@ -574,6 +594,11 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap truncate">
             Efectos
           </span>
+          {activeEffectsCount > 0 && (
+            <span className="text-[11px] font-mono tabular-nums text-emerald-300 whitespace-nowrap shrink-0">
+              · {activeEffectsCount} activos
+            </span>
+          )}
           <button
             onClick={() => setCollapsed((c) => !c)}
             className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center studio-interactive"
@@ -618,7 +643,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
           {onActivateLive && (
             <button
               onClick={onActivateLive}
-              className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-black/40 studio-sheen-btn"
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-200 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap shadow-lg shadow-black/30 studio-sheen-btn"
               title={`Aplicar En Vivo en: ${scopeSummary()}`}
             >
               <InfinityIcon className="w-3.5 h-3.5 icon-anim-spark" />
@@ -628,7 +653,7 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
 
           <button
             onClick={onApply}
-            className="px-2.5 py-1.5 rounded-xl bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap studio-interactive"
+            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-neutral-200 text-neutral-950 text-xs font-semibold min-h-[38px] flex items-center gap-1 whitespace-nowrap studio-interactive"
             title={`Hornear efecto estático en: ${scopeSummary()}`}
           >
             <Check className="w-3.5 h-3.5" />
@@ -814,46 +839,115 @@ export const EffectsPanel: React.FC<EffectsPanelProps> = ({
             </button>
           </div>
 
-          {/* Effect Selector Tabs */}
-          <div className="flex items-center gap-1.5 touch-scroll-x pb-1">
-            {effectTabs.map((t) => {
-              const Icon = t.icon;
-              const isSelected = activeTab === t.id;
-              const isLoop = Boolean(config[t.id]?.loop?.enabled);
+          {/* Category Filter Bar */}
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 effects-scrollbar">
+            {categoryLabels.map((cat) => {
+              const isActiveCat = effectCategory === cat.id;
               return (
                 <button
-                  key={t.id}
-                  onClick={() => {
-                    setActiveTab(t.id);
-                    if (!t.enabled) toggleTabEnabled(t.id);
-                  }}
-                  className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 min-h-[38px] studio-interactive ${
-                    isSelected
-                      ? 'bg-neutral-700 border-neutral-400 text-white'
-                      : t.enabled
-                      ? 'bg-neutral-800/20 border-neutral-500/50 text-neutral-200'
-                      : 'bg-neutral-950 border-neutral-800 text-neutral-400 hover:text-white'
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setEffectCategory(cat.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    isActiveCat
+                      ? 'bg-white text-neutral-950 shadow-sm'
+                      : 'bg-neutral-900/90 text-neutral-400 hover:text-white hover:bg-neutral-800 border border-white/5'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 icon-anim-spark" />
-                  <span>{t.label}</span>
-                  {t.enabled && (
-                    <span className="text-[10px] font-mono text-neutral-300">ON</span>
-                  )}
-                  {t.enabled && isLoop && (
-                    <InfinityIcon className="w-3 h-3 text-neutral-300" />
-                  )}
+                  {cat.label}
                 </button>
               );
             })}
           </div>
 
+          {/* Scrollable Effect Rectangles with Live Animated Preview Icons */}
+          <div
+            data-testid="effects-rect-scrollbar"
+            className="max-h-[214px] sm:max-h-[246px] overflow-y-auto effects-scrollbar pr-1 grid grid-cols-1 xs:grid-cols-2 gap-1.5"
+          >
+            {visibleEffectTabs.map((t) => {
+              const isSelected = activeTab === t.id;
+              const isLoop = Boolean(config[t.id]?.loop?.enabled);
+              return (
+                <div
+                  key={t.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    setActiveTab(t.id);
+                    if (!t.enabled) toggleTabEnabled(t.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setActiveTab(t.id);
+                      if (!t.enabled) toggleTabEnabled(t.id);
+                    }
+                  }}
+                  className={`group min-h-[50px] px-2 py-1.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer select-none transition-all ${
+                    isSelected
+                      ? 'bg-neutral-800/95 border-white/45 shadow-[0_6px_18px_-8px_rgba(0,0,0,0.85)]'
+                      : t.enabled
+                      ? 'bg-emerald-950/35 border-emerald-400/40 hover:bg-emerald-950/55'
+                      : 'bg-neutral-950/85 border-white/10 hover:bg-neutral-900 hover:border-white/25'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <EffectPreviewBadge effectId={t.id} active={t.enabled} />
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className={`text-[11px] sm:text-xs font-semibold truncate leading-tight ${
+                          isSelected || t.enabled ? 'text-white' : 'text-neutral-200 group-hover:text-white'
+                        }`}
+                      >
+                        {t.label}
+                      </div>
+                      <div className="flex items-center gap-1 text-[10px] leading-tight mt-0.5 truncate">
+                        {t.enabled ? (
+                          <span className="text-emerald-300 font-medium">
+                            Activo{isLoop ? ' · Bucle' : ''}
+                          </span>
+                        ) : (
+                          <span className="text-neutral-500 group-hover:text-neutral-400">
+                            Tocar para activar
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleTabEnabled(t.id);
+                    }}
+                    title={t.enabled ? `Desactivar ${t.label}` : `Activar ${t.label}`}
+                    aria-label={t.enabled ? `Desactivar ${t.label}` : `Activar ${t.label}`}
+                    className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center border transition-colors ${
+                      t.enabled
+                        ? 'bg-emerald-500/20 border-emerald-400/55 text-emerald-300 hover:bg-emerald-500/35'
+                        : 'bg-neutral-900 border-white/10 text-neutral-500 hover:text-white hover:border-white/30'
+                    }`}
+                  >
+                    <Check className={`w-3.5 h-3.5 ${t.enabled ? 'opacity-100' : 'opacity-25'}`} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
           {/* Active Effect Controls */}
-          <div className="bg-neutral-950 border border-neutral-800 rounded-xl p-3 space-y-2.5">
+          <div className="bg-neutral-950/95 border border-white/12 rounded-xl p-3 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-white truncate">
-                {effectTabs.find((t) => t.id === activeTab)?.label}
-              </span>
+              <div className="flex items-center gap-2 min-w-0">
+                <EffectPreviewBadge
+                  effectId={activeTab}
+                  active={Boolean(getTabEntry(activeTab).enabled)}
+                />
+                <span className="text-xs font-bold text-white truncate">
+                  {effectTabs.find((t) => t.id === activeTab)?.label}
+                </span>
+              </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={() =>

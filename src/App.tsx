@@ -14,7 +14,7 @@ import { AccessOnboardingGate } from './components/AccessOnboardingGate';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalThemeOverlay } from './components/SeasonalThemeOverlay';
 import { CreatorThemePanels } from './components/CreatorThemePanels';
-import { usePWAInstall } from './hooks/usePWAInstall';
+import { usePwaAutoFullscreen, usePWAInstall } from './hooks/usePWAInstall';
 import { useFirebaseAuthState } from './utils/firebaseClient';
 import { useUiGlassMode } from './utils/uiGlassTheme';
 import { isCreatorUser } from './utils/themeTokens';
@@ -110,6 +110,7 @@ export default function App() {
     install,
     recheckInstalled,
   } = usePWAInstall();
+  const { autoFullscreen, enterFullscreenNow } = usePwaAutoFullscreen();
   const [installAckUid, setInstallAckUid] = useState<string | null>(() =>
     readInstallStepAcknowledged(user?.uid) ? (user?.uid ?? null) : null
   );
@@ -220,6 +221,24 @@ export default function App() {
       }
     };
   }, []);
+
+  // Automatically enter fullscreen on first user gesture when installed as PWA or on mobile with auto-fullscreen enabled
+  useEffect(() => {
+    if (!autoFullscreen || isInIframe || typeof window === 'undefined') return;
+    if (Capacitor.isNativePlatform()) return;
+    const isTouchPhone =
+      window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+    if (!isInstalled && !isTouchPhone) return;
+    if (document.fullscreenElement) return;
+
+    const handleFirstGesture = () => {
+      void enterFullscreenNow();
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+    };
+  }, [autoFullscreen, isInstalled, isInIframe, enterFullscreenNow]);
 
   useEffect(() => {
     return () => {

@@ -62,6 +62,7 @@ function measureScreen(): ScreenMetrics {
     window.matchMedia?.('(pointer: coarse)').matches ||
     (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
   const isStandalone =
+    window.matchMedia?.('(display-mode: fullscreen)').matches ||
     window.matchMedia?.('(display-mode: standalone)').matches ||
     Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
 
@@ -170,6 +171,8 @@ function ensureGlobalScreenListeners() {
   pointerMq?.addEventListener?.('change', scheduleMeasure);
   const displayMq = window.matchMedia?.('(display-mode: standalone)');
   displayMq?.addEventListener?.('change', scheduleMeasure);
+  const fullscreenMq = window.matchMedia?.('(display-mode: fullscreen)');
+  fullscreenMq?.addEventListener?.('change', scheduleMeasure);
 }
 
 export function useScreenAdapter(): ScreenMetrics {
