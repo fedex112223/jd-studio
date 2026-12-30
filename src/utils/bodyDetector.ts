@@ -58,35 +58,91 @@ function makeBone(id: string, parentId: string | null, x: number, y: number): Bo
   return { id, parentId, restX: x, restY: y, x, y };
 }
 
-/**
- * Analyzes the alpha silhouette on the active layer (or first visible non-empty layer)
- * to detect a drawn human body or stickman and fit an articulated 13-joint skeleton rig.
- */
-export function detectDrawnBody(
-  project: Project,
-  frameIndex: number,
-  preferredLayerId: string
-): DetectedBodyRig | null {
-  const mesh = captureLayerPuppetMesh(project, frameIndex, preferredLayerId);
-  if (!mesh) return null;
+function snapPointToInk(
+  rgba: Uint8ClampedArray,
+  w: number,
+  h: number,
+  pt: Point,
+  maxRadius: number,
+  sideConstraint?: { centerX: number; sideSign: -1 | 1; minOffset?: number }
+): Point {
+  const px = clamp(Math.round(pt.x), 0, w - 1);
+  const py = clamp(Math.round(pt.y), 0, h - 1);
+  const sideOk = (x: number): boolean => {
+    if (!sideConstraint) return true;
+    return (x - sideConstraint.centerX) * sideConstraint.sideSign >= (sideConstraint.minOffset ?? 0);
+  };
+  if (rgba[(py * w + px) * 4 + 3] > 24 && sideOk(px)) {
+    return pt;
+  }
 
-  const w = project.width;
-  const h = project.height;
-  const ctx = mesh.sourceCanvas.getContext('2d');
-  if (!ctx) return null;
-  const rgba = ctx.getImageData(0, 0, w, h).data;
+  let bestX = pt.x;
+  let bestY = pt.y;
+  let bestD2 = Infinity;
+  const r = Math.max(2, Math.ceil(maxRadius));
+  const x0 = Math.max(0, px - r);
+  const x1 = Math.min(w - 1, px + r);
+  const y0 = Math.max(0, py - r);
+  const y1 = Math.min(h - 1, py + r);
 
-  // Tight ink bounds (without puppet padding)
+  for (let y = y0; y <= y1; y++) {
+    const dy = y - pt.y;
+    const row = y * w;
+    for (let x = x0; x <= x1; x++) {
+      if (!sideOk(x)) continue;
+      if (rgba[(row + x) * 4 + 3] > 24) {
+        const dx = x - pt.x;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestX = x;
+          bestY = y;
+        }
+      }
+    }
+  }
+
+  if (bestD2 < Infinity) {
+    // Nudge 1.5px deeper along snap vector so joint sits comfortably inside limb ink rather than grazing edge
+    const len = Math.sqrt(bestD2) || 1;
+    const nx = bestX + ((bestX - pt.x) / len) * Math.min(2, len * 0.25);
+    const ny = bestY + ((bestY - pt.y) / len) * Math.min(2, len * 0.25);
+    const ix = clamp(Math.round(nx), 0, w - 1);
+    const iy = clamp(Math.round(ny), 0, h - 1);
+    if (rgba[(iy * w + ix) * 4 + 3] > 24 && sideOk(ix)) {
+      return { x: nx, y: ny };
+    }
+    return { x: bestX, y: bestY };
+  }
+  return pt;
+}
+
+export interface DetectedBodyAnalysis {
+  detected: boolean;
+  bodyKind: 'stickman' | 'character' | 'silhouette';
+  confidence: number;
+  summary: string;
+  bodyHeight: number;
+  bodyWidth: number;
+  restBones: BoneNode[];
+}
+
+export function detectBodyBonesFromRgba(
+  rgba: Uint8ClampedArray,
+  w: number,
+  h: number,
+  boundsHint?: { x: number; y: number; width: number; height: number }
+): DetectedBodyAnalysis | null {
   let minX = w;
   let minY = h;
   let maxX = -1;
   let maxY = -1;
   let inkPixels = 0;
 
-  const bx0 = Math.max(0, Math.floor(mesh.bounds.x));
-  const by0 = Math.max(0, Math.floor(mesh.bounds.y));
-  const bx1 = Math.min(w - 1, Math.ceil(mesh.bounds.x + mesh.bounds.width));
-  const by1 = Math.min(h - 1, Math.ceil(mesh.bounds.y + mesh.bounds.height));
+  const bx0 = boundsHint ? Math.max(0, Math.floor(boundsHint.x)) : 0;
+  const by0 = boundsHint ? Math.max(0, Math.floor(boundsHint.y)) : 0;
+  const bx1 = boundsHint ? Math.min(w - 1, Math.ceil(boundsHint.x + boundsHint.width)) : w - 1;
+  const by1 = boundsHint ? Math.min(h - 1, Math.ceil(boundsHint.y + boundsHint.height)) : h - 1;
 
   for (let y = by0; y <= by1; y++) {
     const row = y * w;
@@ -107,21 +163,31 @@ export function detectDrawnBody(
   const bh = maxY - minY + 1;
   const inkDensity = inkPixels / Math.max(1, bw * bh);
 
-  // Build row stats
   const rowMass = new Float32Array(bh);
   const rowMinX = new Int32Array(bh).fill(-1);
   const rowMaxX = new Int32Array(bh).fill(-1);
   const rowSumX = new Float32Array(bh);
   const rowClusters = new Uint8Array(bh);
+  const rowCentralLeft = new Int32Array(bh).fill(-1);
+  const rowCentralRight = new Int32Array(bh).fill(-1);
+
+  const approxCenterX = minX + bw * 0.5;
+  const runGapThresh = Math.max(3, Math.round(bw * 0.035));
 
   for (let ry = 0; ry < bh; ry++) {
     const y = minY + ry;
     const row = y * w;
     let inRun = false;
+    let runStart = -1;
     let gap = 0;
     let clusters = 0;
     let mass = 0;
     let sx = 0;
+
+    let bestRunDist = Infinity;
+    let bestRunL = -1;
+    let bestRunR = -1;
+    let lastInkInRun = -1;
 
     for (let x = minX; x <= maxX; x++) {
       const solid = rgba[(row + x) * 4 + 3] > 20;
@@ -133,21 +199,46 @@ export function detectDrawnBody(
         if (!inRun) {
           clusters++;
           inRun = true;
+          runStart = x;
         }
+        lastInkInRun = x;
         gap = 0;
       } else if (inRun) {
         gap++;
-        if (gap >= Math.max(3, Math.round(bw * 0.04))) {
+        if (gap >= runGapThresh) {
+          const mid = (runStart + lastInkInRun) * 0.5;
+          const d =
+            approxCenterX >= runStart && approxCenterX <= lastInkInRun
+              ? 0
+              : Math.abs(mid - approxCenterX);
+          if (d < bestRunDist) {
+            bestRunDist = d;
+            bestRunL = runStart;
+            bestRunR = lastInkInRun;
+          }
           inRun = false;
         }
+      }
+    }
+    if (inRun && lastInkInRun >= runStart) {
+      const mid = (runStart + lastInkInRun) * 0.5;
+      const d =
+        approxCenterX >= runStart && approxCenterX <= lastInkInRun
+          ? 0
+          : Math.abs(mid - approxCenterX);
+      if (d < bestRunDist) {
+        bestRunL = runStart;
+        bestRunR = lastInkInRun;
       }
     }
     rowMass[ry] = mass;
     rowSumX[ry] = sx;
     rowClusters[ry] = clusters;
+    rowCentralLeft[ry] = bestRunL;
+    rowCentralRight[ry] = bestRunR;
   }
 
-  // 1. Head region (top 0%..26%)
+  // 1. Head region (top 0%..25%)
   const headEndRy = Math.max(4, Math.round(bh * 0.25));
   let headSumX = 0;
   let headSumY = 0;
@@ -159,16 +250,19 @@ export function detectDrawnBody(
       headCount += rowMass[ry];
     }
   }
-  const headX = headCount > 0 ? headSumX / headCount : minX + bw * 0.5;
-  const headY = headCount > 0 ? headSumY / headCount : minY + bh * 0.13;
+  const rawHeadX = headCount > 0 ? headSumX / headCount : minX + bw * 0.5;
+  const rawHeadY = headCount > 0 ? headSumY / headCount : minY + bh * 0.14;
 
-  // Locate neck constriction around 16%..32%
-  let neckRy = Math.round(bh * 0.24);
+  // Locate neck constriction around 16%..34% (using central connected width, so raised arms don't widen neck)
+  let neckRy = Math.round(bh * 0.25);
   let bestNeckScore = Infinity;
-  for (let ry = Math.round(bh * 0.15); ry <= Math.round(bh * 0.32); ry++) {
+  for (let ry = Math.round(bh * 0.16); ry <= Math.round(bh * 0.34); ry++) {
     if (ry < 0 || ry >= bh || rowMass[ry] === 0) continue;
-    const span = rowMaxX[ry] - rowMinX[ry] + 1;
-    const score = span + rowMass[ry] * 0.6;
+    const span =
+      rowCentralRight[ry] >= rowCentralLeft[ry] && rowCentralLeft[ry] >= 0
+        ? rowCentralRight[ry] - rowCentralLeft[ry] + 1
+        : rowMaxX[ry] - rowMinX[ry] + 1;
+    const score = span + rowMass[ry] * 0.45;
     if (score < bestNeckScore) {
       bestNeckScore = score;
       neckRy = ry;
@@ -177,27 +271,26 @@ export function detectDrawnBody(
   const neckY = minY + neckRy;
 
   // 2. Central torso axis (26%..58%) within central corridor around headX
-  const corridor = Math.max(12, bw * 0.28);
+  const corridor = Math.max(12, bw * 0.26);
   let torsoSumX = 0;
   let torsoCount = 0;
   for (let ry = Math.round(bh * 0.26); ry <= Math.round(bh * 0.56); ry++) {
     const y = minY + ry;
     const row = y * w;
     for (let x = minX; x <= maxX; x++) {
-      if (Math.abs(x - headX) <= corridor && rgba[(row + x) * 4 + 3] > 20) {
+      if (Math.abs(x - rawHeadX) <= corridor && rgba[(row + x) * 4 + 3] > 20) {
         torsoSumX += x;
         torsoCount++;
       }
     }
   }
-  const torsoX = torsoCount > 0 ? torsoSumX / torsoCount : headX;
+  const torsoX = torsoCount > 0 ? torsoSumX / torsoCount : rawHeadX;
 
   // 3. Hip / leg-split detection (44%..72%)
   let hipRy = Math.round(bh * 0.54);
   let foundSplit = false;
   for (let ry = Math.round(bh * 0.44); ry <= Math.round(bh * 0.72); ry++) {
     if (ry >= bh) break;
-    // Check if there is an empty central gap separating left and right legs
     const cx = Math.round(torsoX);
     let hasLeft = false;
     let hasRight = false;
@@ -217,21 +310,23 @@ export function detectDrawnBody(
       break;
     }
   }
-  const hipY = clamp(minY + hipRy, minY + bh * 0.42, minY + bh * 0.68);
+  const rawHipY = clamp(minY + hipRy, minY + bh * 0.42, minY + bh * 0.68);
   const hipX = torsoX;
 
-  const shoulderY = clamp(neckY + (hipY - neckY) * 0.2, minY + bh * 0.22, hipY - 12);
-  const chestY = clamp(neckY + (hipY - neckY) * 0.32, shoulderY, hipY - 8);
-  const chestX = (torsoX + headX) * 0.5;
+  const shoulderY = clamp(neckY + (rawHipY - neckY) * 0.18, minY + bh * 0.22, rawHipY - 12);
+  const chestY = clamp(neckY + (rawHipY - neckY) * 0.3, shoulderY, rawHipY - 8);
+  const chestX = (torsoX + rawHeadX) * 0.5;
 
-  // Shoulder width estimate from ink near shoulderY
   const shoulderHalfW = clamp(
     (() => {
       const ry = clamp(Math.round(shoulderY - minY), 0, bh - 1);
+      if (rowCentralLeft[ry] >= 0 && rowCentralRight[ry] >= 0) {
+        const centralHalf = (rowCentralRight[ry] - rowCentralLeft[ry]) * 0.5;
+        return Math.min(bh * 0.14, Math.max(bh * 0.055, centralHalf * 0.62));
+      }
       if (rowMinX[ry] >= 0 && rowMaxX[ry] >= 0) {
         const halfSpan = (rowMaxX[ry] - rowMinX[ry]) * 0.5;
-        // For T-pose stickman, halfSpan includes full arm; clamp shoulder width anatomically
-        return Math.min(bh * 0.14, Math.max(bh * 0.06, halfSpan * 0.42));
+        return Math.min(bh * 0.14, Math.max(bh * 0.055, halfSpan * 0.42));
       }
       return bh * 0.09;
     })(),
@@ -239,13 +334,39 @@ export function detectDrawnBody(
     bw * 0.26
   );
 
-  const lShoulderPos: Point = { x: chestX - shoulderHalfW, y: shoulderY };
-  const rShoulderPos: Point = { x: chestX + shoulderHalfW, y: shoulderY };
+  const lShoulderPos = snapPointToInk(
+    rgba,
+    w,
+    h,
+    { x: chestX - shoulderHalfW, y: shoulderY },
+    Math.max(8, bh * 0.05),
+    { centerX: chestX, sideSign: -1, minOffset: 3 }
+  );
+  const rShoulderPos = snapPointToInk(
+    rgba,
+    w,
+    h,
+    { x: chestX + shoulderHalfW, y: shoulderY },
+    Math.max(8, bh * 0.05),
+    { centerX: chestX, sideSign: 1, minOffset: 3 }
+  );
 
-  // 4. Arms detection (scan 14%..64% outside central torso corridor)
-  const armExcludeHalf = Math.max(shoulderHalfW * 1.18, bw * 0.12);
-  const armTopY = Math.round(minY + bh * 0.12);
-  const armBotY = Math.round(minY + bh * 0.65);
+  // 4. Arms detection: exclude contiguous central hair/head span above neckY so wide hair is NEVER treated as an arm
+  const armExcludeHalf = Math.max(shoulderHalfW * 1.12, bw * 0.11);
+  const armTopY = Math.round(minY + bh * 0.08);
+  const armBotY = Math.round(minY + bh * 0.66);
+
+  const isHairOrHeadPixel = (x: number, y: number): boolean => {
+    if (y >= neckY) return false;
+    const ry = y - minY;
+    if (ry < 0 || ry >= bh) return true;
+    const cL = rowCentralLeft[ry];
+    const cR = rowCentralRight[ry];
+    if (cL >= 0 && cR >= 0 && x >= cL - 2 && x <= cR + 2) {
+      return true;
+    }
+    return false;
+  };
 
   const detectArmSide = (
     shoulder: Point,
@@ -255,9 +376,13 @@ export function detectDrawnBody(
     let bestDist = 0;
 
     for (let y = armTopY; y <= armBotY; y++) {
+      if (isHairOrHeadPixel(chestX, y) && rowClusters[y - minY] <= 1) {
+        continue;
+      }
       const row = y * w;
       for (let x = minX; x <= maxX; x++) {
         if (rgba[(row + x) * 4 + 3] <= 20) continue;
+        if (isHairOrHeadPixel(x, y)) continue;
         const dxCenter = (x - chestX) * sideSign;
         if (dxCenter < armExcludeHalf) continue;
         const d = Math.hypot(x - shoulder.x, y - shoulder.y);
@@ -268,28 +393,51 @@ export function detectDrawnBody(
       }
     }
 
-    if (!bestPt || bestDist < bh * 0.12) {
-      // Natural resting arm beside torso
+    if (!bestPt || bestDist < bh * 0.11) {
       const armLen = bh * 0.3;
-      const hand: Point = {
-        x: shoulder.x + sideSign * bh * 0.11,
-        y: shoulder.y + armLen * 0.94,
-      };
-      const elbow: Point = {
-        x: (shoulder.x + hand.x) * 0.5 + sideSign * bh * 0.02,
-        y: (shoulder.y + hand.y) * 0.5,
-      };
+      const hand = snapPointToInk(
+        rgba,
+        w,
+        h,
+        {
+          x: shoulder.x + sideSign * bh * 0.11,
+          y: shoulder.y + armLen * 0.94,
+        },
+        Math.max(8, bh * 0.06),
+        { centerX: chestX, sideSign, minOffset: 4 }
+      );
+      const elbow = snapPointToInk(
+        rgba,
+        w,
+        h,
+        {
+          x: (shoulder.x + hand.x) * 0.5 + sideSign * bh * 0.02,
+          y: (shoulder.y + hand.y) * 0.5,
+        },
+        Math.max(8, bh * 0.06),
+        { centerX: chestX, sideSign, minOffset: 3 }
+      );
       return { elbow, hand, foundArm: false };
     }
 
-    // Refine hand as average of ink pixels near farthest point
+    // Pull hand tip slightly inward from outermost fingertip silhouette toward wrist/palm center
     let hx = 0;
     let hy = 0;
     let hc = 0;
     const snapR = Math.max(6, bh * 0.05);
-    for (let y = Math.max(minY, Math.round(bestPt.y - snapR)); y <= Math.min(maxY, Math.round(bestPt.y + snapR)); y++) {
+    for (
+      let y = Math.max(minY, Math.round(bestPt.y - snapR));
+      y <= Math.min(maxY, Math.round(bestPt.y + snapR));
+      y++
+    ) {
       const row = y * w;
-      for (let x = Math.max(minX, Math.round(bestPt.x - snapR)); x <= Math.min(maxX, Math.round(bestPt.x + snapR)); x++) {
+      for (
+        let x = Math.max(minX, Math.round(bestPt.x - snapR));
+        x <= Math.min(maxX, Math.round(bestPt.x + snapR));
+        x++
+      ) {
+        if (isHairOrHeadPixel(x, y)) continue;
+        if ((x - chestX) * sideSign < armExcludeHalf * 0.75) continue;
         if (rgba[(row + x) * 4 + 3] > 20) {
           hx += x;
           hy += y;
@@ -297,27 +445,69 @@ export function detectDrawnBody(
         }
       }
     }
-    const hand: Point = hc > 0 ? { x: hx / hc, y: hy / hc } : bestPt;
+    const rawHand: Point = hc > 0 ? { x: hx / hc, y: hy / hc } : bestPt;
+    const hand = snapPointToInk(rgba, w, h, rawHand, Math.max(8, bh * 0.06), {
+      centerX: chestX,
+      sideSign,
+      minOffset: armExcludeHalf * 0.65,
+    });
 
-    // Locate elbow around midpoint between shoulder & hand snapped to nearest ink band
-    const midX = (shoulder.x + hand.x) * 0.5;
-    const midY = (shoulder.y + hand.y) * 0.5;
-    let ex = 0;
-    let ey = 0;
-    let ec = 0;
-    const midR = Math.max(8, bestDist * 0.24);
-    for (let y = Math.max(minY, Math.round(midY - midR)); y <= Math.min(maxY, Math.round(midY + midR)); y++) {
-      const row = y * w;
-      for (let x = Math.max(minX, Math.round(midX - midR)); x <= Math.min(maxX, Math.round(midX + midR)); x++) {
-        if ((x - chestX) * sideSign < armExcludeHalf * 0.65) continue;
-        if (rgba[(row + x) * 4 + 3] > 20) {
-          ex += x;
-          ey += y;
-          ec++;
+    // Trace bent elbow centerline along perpendicular slices from chord shoulder -> hand
+    const chordX = hand.x - shoulder.x;
+    const chordY = hand.y - shoulder.y;
+    const chordLen = Math.hypot(chordX, chordY) || 1;
+    const ux = chordX / chordLen;
+    const uy = chordY / chordLen;
+    const nx = -uy;
+    const ny = ux;
+    const maxPerp = Math.max(12, chordLen * 0.55);
+
+    let bestElbow: Point | null = null;
+    let bestScore = -Infinity;
+
+    for (const u of [0.3, 0.38, 0.45, 0.52, 0.6, 0.68]) {
+      const cx = shoulder.x + ux * (chordLen * u);
+      const cy = shoulder.y + uy * (chordLen * u);
+
+      // Walk outward in both perpendicular directions and collect inked spans
+      let sx = 0;
+      let sy = 0;
+      let sc = 0;
+      let maxAbsOff = 0;
+      for (let p = -maxPerp; p <= maxPerp; p += 2) {
+        const px = Math.round(cx + nx * p);
+        const py = Math.round(cy + ny * p);
+        if (px < minX || px > maxX || py < minY || py > maxY) continue;
+        if ((px - chestX) * sideSign < armExcludeHalf * 0.55) continue;
+        if (isHairOrHeadPixel(px, py)) continue;
+        if (rgba[(py * w + px) * 4 + 3] > 20) {
+          sx += px;
+          sy += py;
+          sc++;
+          if (Math.abs(p) > maxAbsOff) maxAbsOff = Math.abs(p);
+        }
+      }
+      if (sc > 0) {
+        const cand = { x: sx / sc, y: sy / sc };
+        // Prefer balanced middle slices plus actual bend curvature off the chord line
+        const bendDist = Math.abs((cand.x - cx) * nx + (cand.y - cy) * ny);
+        const centerBalance = 1 - Math.abs(u - 0.5) * 1.4;
+        const score = centerBalance * 18 + bendDist * 0.9;
+        if (score > bestScore) {
+          bestScore = score;
+          bestElbow = cand;
         }
       }
     }
-    const elbow: Point = ec > 0 ? { x: ex / ec, y: ey / ec } : { x: midX, y: midY };
+
+    const elbow = snapPointToInk(
+      rgba,
+      w,
+      h,
+      bestElbow || { x: (shoulder.x + hand.x) * 0.5, y: (shoulder.y + hand.y) * 0.5 },
+      Math.max(10, chordLen * 0.25),
+      { centerX: chestX, sideSign, minOffset: armExcludeHalf * 0.5 }
+    );
     return { elbow, hand, foundArm: true };
   };
 
@@ -326,7 +516,7 @@ export function detectDrawnBody(
 
   // 5. Legs detection (hipY .. maxY split by hipX)
   const detectLegSide = (sideSign: -1 | 1): { knee: Point; foot: Point; foundLeg: boolean } => {
-    const legTop = Math.round(hipY + 4);
+    const legTop = Math.round(rawHipY + 4);
     const footBandTop = Math.round(minY + bh * 0.84);
 
     let fx = 0;
@@ -354,40 +544,55 @@ export function detectDrawnBody(
       y: maxY - Math.max(3, bh * 0.02),
     };
 
-    const foot: Point =
+    const rawFoot: Point =
       fc > 0
         ? { x: fx / fc, y: Math.max(lowestY - 4, fy / fc) }
         : defaultFoot;
+    const foot = snapPointToInk(rgba, w, h, rawFoot, Math.max(8, bh * 0.05), {
+      centerX: hipX,
+      sideSign,
+      minOffset: 1,
+    });
 
     const legOriginX = hipX + sideSign * Math.min(shoulderHalfW * 0.48, bw * 0.08);
-    const midY = (hipY + foot.y) * 0.5;
-    const kneeBand = Math.max(8, (foot.y - hipY) * 0.18);
+    const midY = (rawHipY + foot.y) * 0.5;
+    const kneeBand = Math.max(8, (foot.y - rawHipY) * 0.18);
     let kx = 0;
+    let ky = 0;
     let kc = 0;
     for (let y = Math.round(midY - kneeBand); y <= Math.round(midY + kneeBand); y++) {
       if (y < minY || y > maxY) continue;
       const row = y * w;
       for (let x = minX; x <= maxX; x++) {
-        if ((x - hipX) * sideSign < 0) continue;
+        if ((x - hipX) * sideSign < 1) continue;
         if (rgba[(row + x) * 4 + 3] > 20) {
           kx += x;
+          ky += y;
           kc++;
         }
       }
     }
 
-    const knee: Point = {
+    const rawKnee: Point = {
       x: kc > 0 ? kx / kc : (legOriginX + foot.x) * 0.5,
-      y: midY,
+      y: kc > 0 ? ky / kc : midY,
     };
+    const knee = snapPointToInk(rgba, w, h, rawKnee, Math.max(10, bh * 0.08), {
+      centerX: hipX,
+      sideSign,
+      minOffset: 2,
+    });
 
-    return { knee, foot, foundLeg: fc > 0 || lowestY > hipY + bh * 0.18 };
+    return { knee, foot, foundLeg: fc > 0 || lowestY > rawHipY + bh * 0.18 };
   };
 
   const leftLeg = detectLegSide(-1);
   const rightLeg = detectLegSide(1);
 
-  // Confidence & classification
+  const head = snapPointToInk(rgba, w, h, { x: rawHeadX, y: rawHeadY }, Math.max(8, bh * 0.06));
+  const chest = snapPointToInk(rgba, w, h, { x: chestX, y: chestY }, Math.max(8, bh * 0.05));
+  const hip = snapPointToInk(rgba, w, h, { x: hipX, y: rawHipY }, Math.max(10, bh * 0.06));
+
   const hasArms = leftArm.foundArm || rightArm.foundArm;
   const hasLegs = leftLeg.foundLeg && rightLeg.foundLeg;
   const aspectOk = bh >= 32 && bw >= 16 && bh / Math.max(1, bw) >= 0.45;
@@ -414,9 +619,9 @@ export function detectDrawnBody(
       : `Silueta adaptada (${confidence}%)`;
 
   const restBones: BoneNode[] = [
-    makeBone('hip', null, hipX, hipY),
-    makeBone('chest', 'hip', chestX, chestY),
-    makeBone('head', 'chest', headX, headY),
+    makeBone('hip', null, hip.x, hip.y),
+    makeBone('chest', 'hip', chest.x, chest.y),
+    makeBone('head', 'chest', head.x, head.y),
     makeBone('lShoulder', 'chest', lShoulderPos.x, lShoulderPos.y),
     makeBone('lElbow', 'lShoulder', leftArm.elbow.x, leftArm.elbow.y),
     makeBone('lHand', 'lElbow', leftArm.hand.x, leftArm.hand.y),
@@ -436,8 +641,34 @@ export function detectDrawnBody(
     summary,
     bodyHeight: bh,
     bodyWidth: bw,
-    mesh,
     restBones,
+  };
+}
+
+/**
+ * Analyzes the alpha silhouette on the active layer (or first visible non-empty layer)
+ * to detect a drawn human body or stickman and fit an articulated 13-joint skeleton rig.
+ */
+export function detectDrawnBody(
+  project: Project,
+  frameIndex: number,
+  preferredLayerId: string
+): DetectedBodyRig | null {
+  const mesh = captureLayerPuppetMesh(project, frameIndex, preferredLayerId);
+  if (!mesh) return null;
+
+  const w = project.width;
+  const h = project.height;
+  const ctx = mesh.sourceCanvas.getContext('2d');
+  if (!ctx) return null;
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+
+  const analysis = detectBodyBonesFromRgba(rgba, w, h, mesh.bounds);
+  if (!analysis) return null;
+
+  return {
+    ...analysis,
+    mesh,
   };
 }
 

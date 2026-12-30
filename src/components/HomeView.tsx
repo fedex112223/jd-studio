@@ -5,7 +5,7 @@ import {
   ExternalLink, Sparkles, Users, Layers, Settings, Upload, CopyPlus, Palette, RotateCcw,
   FolderLock, Lock, Search, KeyRound, ShieldCheck, HardDrive, Smartphone, FolderOutput, RefreshCw,
   Folder, FolderPlus, FolderInput, FolderOpen, ArrowLeft, ChevronRight, Edit3,
-  Cloud, LogIn, LogOut, UploadCloud, Crown, User
+  Cloud, LogIn, LogOut, UploadCloud, Crown, User, BookOpen, LayoutGrid, ChevronsDownUp, ChevronsUpDown
 } from 'lucide-react';
 import { CANVAS_PRESETS, PAPER_COLORS } from '../data/presets';
 import {
@@ -18,6 +18,20 @@ import {
 } from '../types/animation';
 import { renderProjectThumbnail } from '../utils/canvasRenderer';
 import { HowToGuideSection } from './HowToGuideSection';
+import { HomeSectionBox } from './HomeSectionBox';
+import { GUIDE_CATALOG_ITEMS } from '../data/guideCatalog';
+import {
+  HomeOrganizerState,
+  HomeOrganizerTab,
+  HomeSectionId,
+  areAllHomeSectionsExpanded,
+  isHomeSectionExpanded,
+  isHomeSectionVisibleForTab,
+  loadHomeOrganizerState,
+  saveHomeOrganizerState,
+  setAllHomeSections,
+  toggleHomeSection,
+} from '../utils/homeSectionOrganizer';
 import { PWAInstallButton } from './PWAInstallButton';
 import { usePwaAutoFullscreen } from '../hooks/usePWAInstall';
 import {
@@ -75,7 +89,8 @@ import {
   useUiGlassColor,
   useUiGlassMode,
 } from '../utils/uiGlassTheme';
-import { useUnlockedThemes } from '../utils/themeTokens';
+import { useUnlockedFonts, useUnlockedThemes } from '../utils/themeTokens';
+import { JdArtworkMaterialsCarousel } from './JdArtworkMaterialsCarousel';
 import {
   CommunityInviteRecord,
   DEFAULT_COMMUNITY_INVITE_DRAFT,
@@ -86,6 +101,7 @@ import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
 import { UnlockedFontsShowcase } from './UnlockedFontsShowcase';
 import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
 import { CustomThemeImageControl } from './CustomThemeImageControl';
+import { LiquidGlassAquaticPreview } from './LiquidGlassAquaticPreview';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 import {
   Win7FolderIcon,
@@ -167,13 +183,47 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [glassColor, setGlassColor] = useUiGlassColor();
   const [glassBlur, setGlassBlur] = useUiGlassBlur();
   const [tiktokFeedOpen, setTikTokFeedOpen] = useState(false);
+  const [homeOrganizer, setHomeOrganizer] = useState<HomeOrganizerState>(() =>
+    loadHomeOrganizerState()
+  );
+
+  useEffect(() => {
+    saveHomeOrganizerState(homeOrganizer);
+  }, [homeOrganizer]);
+
+  const allHomeSectionsExpanded = areAllHomeSectionsExpanded(homeOrganizer.openSections);
+
+  const handleSelectHomeTab = (tab: HomeOrganizerTab) => {
+    setHomeOrganizer((prev) => ({ ...prev, activeTab: tab }));
+  };
+
+  const handleToggleHomeBox = (sectionId: HomeSectionId) => {
+    setHomeOrganizer((prev) => toggleHomeSection(prev, sectionId));
+  };
+
+  const handleOpenGuideFromHero = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    setHomeOrganizer((prev) => ({
+      ...prev,
+      activeTab: prev.activeTab === 'all' ? 'all' : 'guide',
+      openSections: {
+        ...prev.openSections,
+        guide: true,
+      },
+    }));
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById('home-section-guide');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   // Private encrypted project folders & creator/unlocked themes state
   const { user: firebaseUser } = useFirebaseAuthState();
   const { profile: myPublicProfile, loading: myProfileLoading } = useMyPublicProfile(firebaseUser, {
     autoEnsure: false,
   });
-  const { creatorMode, isThemeUnlocked } = useUnlockedThemes(firebaseUser);
+  const { creatorMode, isThemeUnlocked, unlockedIds } = useUnlockedThemes(firebaseUser);
+  const { unlockedFontIds } = useUnlockedFonts(firebaseUser);
   const [publishedInvites, setPublishedInvites] = useState<CommunityInviteRecord[]>([]);
   const [inviteDrawerOpen, setInviteDrawerOpen] = useState(false);
   const [cloudAuthBusy, setCloudAuthBusy] = useState(false);
@@ -571,8 +621,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* User-uploaded custom image background layer */}
       <CustomThemeBackgroundLayer glassMode={glassMode} />
 
-      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat, custom-image, frutiger-aero, & win7-aero modes) */}
-      {glassMode !== 'flat' && glassMode !== 'custom-image' && glassMode !== 'frutiger-aero' && glassMode !== 'win7-aero' && (() => {
+      {/* Ambient lighting / thematic backdrop so Glass & Signature themes visibly shine (hidden in flat, custom-image, frutiger-aero, win7-aero, aqua-gloss-nature, vampyre-darth & cinema modes) */}
+      {glassMode !== 'flat' && glassMode !== 'custom-image' && glassMode !== 'frutiger-aero' && glassMode !== 'win7-aero' && glassMode !== 'aqua-gloss-nature' && glassMode !== 'vampyre-darth' && glassMode !== 'cinema' && (() => {
         const orbs = getHomeBackdropOrbs(glassMode);
         return (
           <div
@@ -745,8 +795,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               setGlassMenuOpen(true);
             }}
             className="w-9 h-9 sm:w-11 sm:h-11 bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 rounded-xl flex items-center justify-center shrink-0 studio-interactive"
-            title="Configuración (Aspecto UI, Perfil de cuenta, Tokens y Almacenamiento)"
-            aria-label="Configuración (Aspecto UI, Perfil de cuenta, Tokens y Almacenamiento)"
+            title="Configuración"
+            aria-label="Configuración de aspecto, perfil y datos"
           >
             {glassMode === 'win7-aero' ? (
               <Win7GadgetClockIcon className="w-5 h-5" />
@@ -772,9 +822,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </header>
 
       {/* Top-Left Circular "!" Invitation Trigger directly below Home top bar */}
-      <div className="sticky top-[62px] sm:top-[70px] z-[45] w-full px-3 sm:px-5 pt-2.5 pointer-events-none flex items-center justify-start">
+      <div
+        data-lg-skip="1"
+        className="sticky top-[62px] sm:top-[70px] z-[45] w-full px-3 sm:px-5 pt-2.5 pointer-events-none flex items-center justify-start"
+      >
         <button
           type="button"
+          data-testid="home-invite-trigger-btn"
           onClick={() => setInviteDrawerOpen((prev) => !prev)}
           aria-expanded={inviteDrawerOpen}
           aria-label={
@@ -783,17 +837,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
               : 'Ver tarjeta de invitación del servidor'
           }
           title="Ver tarjetas de invitación"
-          className="pointer-events-auto relative w-11 h-11 rounded-full bg-gradient-to-br from-blue-600 via-blue-500 to-sky-400 hover:brightness-110 active:scale-95 border-2 border-white/85 text-white shadow-[0_6px_22px_rgba(37,99,235,0.68)] flex items-center justify-center transition-transform studio-interactive"
+          className="pointer-events-auto relative isolate z-10 liquid-glass-surface w-11 h-11 rounded-full bg-gradient-to-br from-blue-600 via-blue-500 to-sky-400 hover:brightness-110 active:scale-95 border-2 border-white/85 text-white shadow-[0_6px_22px_rgba(37,99,235,0.68)] flex items-center justify-center transition-transform studio-interactive"
         >
           {glassMode === 'win7-aero' ? (
-            <Win7InfoOrbIcon className="w-7 h-7" />
+            <Win7InfoOrbIcon className="w-7 h-7 relative z-10" />
           ) : (
-            <span className="text-xl font-black leading-none select-none" aria-hidden="true">
+            <span className="relative z-10 text-xl font-black leading-none select-none" aria-hidden="true">
               !
             </span>
           )}
           {publishedInvites.length > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 border border-neutral-950 text-neutral-950 text-[10px] font-black leading-none flex items-center justify-center shadow">
+            <span className="absolute z-20 -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 border border-neutral-950 text-neutral-950 text-[10px] font-black leading-none flex items-center justify-center shadow">
               {publishedInvites.length}
             </span>
           )}
@@ -803,7 +857,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* Main Home Content */}
       <main
         className={`relative z-10 max-w-6xl w-full mx-auto ${
-          screen.isCompactWidth ? 'px-3 pt-2.5 pb-6 space-y-7' : 'px-4 sm:px-6 md:px-10 pt-3 sm:pt-4 pb-8 space-y-9 sm:space-y-10'
+          screen.isCompactWidth ? 'px-3 pt-2.5 pb-6 space-y-4' : 'px-4 sm:px-6 md:px-10 pt-3 sm:pt-4 pb-8 space-y-4 sm:space-y-5'
         } ${glassMode === 'win7-aero' ? 'pb-14 sm:pb-16' : ''} flex-1 safe-pb`}
       >
         {importError && (
@@ -834,6 +888,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </p>
             <a
               href="#como-usar-guia"
+              onClick={handleOpenGuideFromHero}
               className="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold text-neutral-300 hover:text-white transition-colors pt-1"
             >
               {glassMode === 'win7-aero' ? (
@@ -894,12 +949,89 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </section>
 
-        {/* Quick Presets Row */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base md:text-lg font-semibold text-neutral-100">Tamaños Rápidos</h2>
-            <span className="text-xs text-neutral-400">Toca para iniciar al instante</span>
+        {/* Home Section Organizer Bar */}
+        <nav
+          aria-label="Organizador de secciones de inicio"
+          data-testid="home-section-organizer"
+          className="bg-neutral-900/85 border border-neutral-800/90 rounded-2xl p-2 sm:p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+        >
+          <div
+            role="tablist"
+            aria-label="Filtrar secciones de inicio"
+            className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5"
+          >
+            {(
+              [
+                { id: 'all', label: 'Todo', icon: LayoutGrid },
+                { id: 'projects', label: 'Proyectos', icon: Folder },
+                { id: 'remote', label: 'Remotos', icon: FolderLock },
+                { id: 'materials', label: 'Materiales', icon: Sparkles },
+                { id: 'guide', label: 'Guía', icon: BookOpen },
+                { id: 'community', label: 'Comunidad', icon: Users },
+              ] as const
+            ).map(({ id, label, icon: TabIcon }) => {
+              const isActive = homeOrganizer.activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  data-testid={`home-tab-${id}`}
+                  onClick={() => handleSelectHomeTab(id)}
+                  className={`px-2.5 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors min-h-[38px] ${
+                    isActive
+                      ? 'bg-neutral-100 text-neutral-950 border border-white shadow-sm'
+                      : 'bg-neutral-800/75 hover:bg-neutral-800 border border-neutral-700/70 text-neutral-300 hover:text-white'
+                  }`}
+                >
+                  <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
+              );
+            })}
           </div>
+
+          {homeOrganizer.activeTab === 'all' && (
+            <button
+              type="button"
+              data-testid="home-organizer-toggle-all"
+              onClick={() =>
+                setHomeOrganizer((prev) =>
+                  setAllHomeSections(prev, !allHomeSectionsExpanded)
+                )
+              }
+              className="px-3 py-2 rounded-xl bg-neutral-800/80 hover:bg-neutral-700 border border-neutral-700 text-[11px] sm:text-xs font-semibold text-neutral-200 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 min-h-[38px]"
+            >
+              {allHomeSectionsExpanded ? (
+                <>
+                  <ChevronsDownUp className="w-3.5 h-3.5 shrink-0" />
+                  <span>Contraer todo</span>
+                </>
+              ) : (
+                <>
+                  <ChevronsUpDown className="w-3.5 h-3.5 shrink-0" />
+                  <span>Expandir todo</span>
+                </>
+              )}
+            </button>
+          )}
+        </nav>
+
+        {/* Quick Presets Row */}
+        {isHomeSectionVisibleForTab(homeOrganizer.activeTab, 'presets') && (
+          <HomeSectionBox
+            id="home-section-presets"
+            testId="home-section-presets"
+            icon={<LayoutGrid className="w-4 h-4 text-sky-300" />}
+            title="Tamaños Rápidos"
+            subtitle="Toca para iniciar al instante"
+            badgeText={`${CANVAS_PRESETS.length} tamaños`}
+            collapsible={homeOrganizer.activeTab === 'all'}
+            expanded={isHomeSectionExpanded(homeOrganizer, 'presets')}
+            onToggle={() => handleToggleHomeBox('presets')}
+          >
+            <div className="space-y-3">
 
           <div
             className={`grid gap-2.5 sm:gap-3 ${
@@ -931,21 +1063,42 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </button>
             ))}
           </div>
-        </section>
+            </div>
+          </HomeSectionBox>
+        )}
 
         {/* Saved Projects & Folders Gallery */}
-        <section className="space-y-4">
+        {isHomeSectionVisibleForTab(homeOrganizer.activeTab, 'projects') && (
+          <HomeSectionBox
+            id="home-section-projects"
+            testId="home-section-projects"
+            icon={
+              glassMode === 'win7-aero' ? (
+                <Win7FolderIcon className="w-4 h-4 shrink-0" />
+              ) : (
+                <Folder className="w-4 h-4 text-sky-300" />
+              )
+            }
+            title="Tus Proyectos"
+            subtitle={
+              folders.length > 0
+                ? `${folders.length} ${folders.length === 1 ? 'carpeta' : 'carpetas'} · ${displayedProjects.length} en inicio`
+                : 'Guardados en este dispositivo'
+            }
+            badgeText={`${projects.length} ${projects.length === 1 ? 'proyecto' : 'proyectos'}`}
+            collapsible={homeOrganizer.activeTab === 'all'}
+            expanded={isHomeSectionExpanded(homeOrganizer, 'projects')}
+            onToggle={() => handleToggleHomeBox('projects')}
+          >
+            <div className="space-y-4">
           {/* Header / Breadcrumb Bar */}
           {!activeFolder ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base md:text-lg font-semibold text-neutral-100">Tus Proyectos</h2>
-                <p className="text-xs text-neutral-400 tabular-nums">
-                  {folders.length > 0
-                    ? `${folders.length} ${folders.length === 1 ? 'carpeta' : 'carpetas'} · ${displayedProjects.length} en inicio (${projects.length} total)`
-                    : `${projects.length} ${projects.length === 1 ? 'proyecto' : 'proyectos'}`}
-                </p>
-              </div>
+              <p className="text-xs text-neutral-400 tabular-nums">
+                {folders.length > 0
+                  ? `${folders.length} ${folders.length === 1 ? 'carpeta' : 'carpetas'} · ${displayedProjects.length} en inicio (${projects.length} total)`
+                  : `${projects.length} ${projects.length === 1 ? 'proyecto' : 'proyectos'}`}
+              </p>
               <button
                 type="button"
                 onClick={openCreateFolderModal}
@@ -1379,26 +1532,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
               ))}
             </div>
           )}
-        </section>
+            </div>
+          </HomeSectionBox>
+        )}
 
         {/* Private Encrypted Project Folders & Public Name Search */}
-        <section className="space-y-4">
+        {isHomeSectionVisibleForTab(homeOrganizer.activeTab, 'remote') && (
+          <HomeSectionBox
+            id="home-section-remote"
+            testId="home-section-remote"
+            icon={
+              glassMode === 'win7-aero' ? (
+                <Win7GreenShieldIcon className="w-4 h-4 shrink-0" />
+              ) : (
+                <FolderLock className="w-4 h-4 text-emerald-400" />
+              )
+            }
+            title="Proyectos Remotos Cifrados"
+            subtitle={
+              creatorMode
+                ? 'Sesión de creador activa'
+                : 'Busca por nombre público o dueño y accede con contraseña'
+            }
+            badgeText={privateVaults.length > 0 ? `${privateVaults.length} en nube` : 'Nube'}
+            collapsible={homeOrganizer.activeTab === 'all'}
+            expanded={isHomeSectionExpanded(homeOrganizer, 'remote')}
+            onToggle={() => handleToggleHomeBox('remote')}
+          >
+            <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2 className="text-base md:text-lg font-semibold text-neutral-100 flex items-center gap-2">
-                {glassMode === 'win7-aero' ? (
-                  <Win7GreenShieldIcon className="w-5 h-5 shrink-0" />
-                ) : (
-                  <FolderLock className="w-5 h-5 text-emerald-400" />
-                )}
-                Proyectos Remotos Cifrados
-              </h2>
-              <p className="text-xs text-neutral-400">
-                {creatorMode
-                  ? 'Sesión de creador activa: puedes abrir proyectos remotos sin contraseña, cambiar nombres/claves y editar su contenido.'
-                  : 'Busca cualquier proyecto remoto cifrado de la nube por su nombre público o dueño e ingresa su contraseña para abrirlo'}
-              </p>
-            </div>
+            <p className="text-xs text-neutral-400">
+              {creatorMode
+                ? 'Sesión de creador activa: puedes abrir proyectos remotos sin contraseña, cambiar nombres/claves y editar su contenido.'
+                : 'Busca cualquier proyecto remoto cifrado de la nube por su nombre público o dueño e ingresa su contraseña para abrirlo'}
+            </p>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {firebaseUser && firebaseUser.emailVerified ? (
                 <button
@@ -1686,21 +1853,71 @@ export const HomeView: React.FC<HomeViewProps> = ({
               })}
             </div>
           )}
-        </section>
+            </div>
+          </HomeSectionBox>
+        )}
+
+        {/* JD Artwork Materials Carousel */}
+        {isHomeSectionVisibleForTab(homeOrganizer.activeTab, 'materials') && (
+          <HomeSectionBox
+            id="home-section-materials"
+            testId="home-section-materials"
+            icon={<Sparkles className="w-4 h-4 text-sky-300" />}
+            title="Materiales de JD Artwork"
+            subtitle="Guarda materiales directo en la herramienta de Materiales del lienzo"
+            badgeText="JD Artwork"
+            collapsible={homeOrganizer.activeTab === 'all'}
+            expanded={isHomeSectionExpanded(homeOrganizer, 'materials')}
+            onToggle={() => handleToggleHomeBox('materials')}
+          >
+            <JdArtworkMaterialsCarousel
+              firebaseUser={firebaseUser}
+              creatorMode={creatorMode}
+              unlockedThemesCount={unlockedIds.length}
+              unlockedFontsCount={unlockedFontIds.length}
+              glassMode={glassMode}
+              embedded={true}
+            />
+          </HomeSectionBox>
+        )}
 
         {/* How to Use Tools & Effects Visual Guide */}
-        <HowToGuideSection onOpenCreator={() => setCreatorOpen(true)} />
+        {isHomeSectionVisibleForTab(homeOrganizer.activeTab, 'guide') && (
+          <HomeSectionBox
+            id="home-section-guide"
+            testId="home-section-guide"
+            icon={<BookOpen className="w-4 h-4 text-amber-300" />}
+            title="Cómo usar herramientas y efectos"
+            subtitle="Guía visual paso a paso de dibujo, rig, animación y efectos"
+            badgeText={`${GUIDE_CATALOG_ITEMS.length} guías`}
+            collapsible={homeOrganizer.activeTab === 'all'}
+            expanded={isHomeSectionExpanded(homeOrganizer, 'guide')}
+            onToggle={() => handleToggleHomeBox('guide')}
+          >
+            <HowToGuideSection onOpenCreator={() => setCreatorOpen(true)} />
+          </HomeSectionBox>
+        )}
 
         {/* Suggested Community & Studio Resources */}
-        <section className="space-y-4 pb-8">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base md:text-lg font-semibold text-neutral-100">Comunidad y Sugerencias</h2>
-              <p className="text-xs text-neutral-400">
-                Sugerencias rápidas y recursos para tus escenas en el estudio
-              </p>
-            </div>
-          </div>
+        {isHomeSectionVisibleForTab(homeOrganizer.activeTab, 'community') && (
+          <HomeSectionBox
+            id="home-section-community"
+            testId="home-section-community"
+            icon={
+              glassMode === 'win7-aero' ? (
+                <Win7UsersIcon className="w-4 h-4 shrink-0" />
+              ) : (
+                <Users className="w-4 h-4 text-sky-300" />
+              )
+            }
+            title="Comunidad y Sugerencias"
+            subtitle="Sugerencias rápidas y recursos para tus escenas en el estudio"
+            badgeText="2 recursos"
+            collapsible={homeOrganizer.activeTab === 'all'}
+            expanded={isHomeSectionExpanded(homeOrganizer, 'community')}
+            onToggle={() => handleToggleHomeBox('community')}
+          >
+            <div className="space-y-4">
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Suggestion Card 1: Feedback & Animation Challenges */}
@@ -1766,7 +1983,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </button>
             </div>
           </div>
-        </section>
+            </div>
+          </HomeSectionBox>
+        )}
       </main>
 
       {/* Deployed Creator Invitation Cards Overlay triggered by top-left "!" button */}
@@ -2216,7 +2435,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <div>
                   <h3 className="text-sm font-bold text-white">Configuración de Inicio</h3>
                   <p className="text-[11px] text-neutral-300/80">
-                    Aspecto UI, perfil de cuenta, almacenamiento y servidor APK
+                    Apariencia, cuenta y almacenamiento
                   </p>
                 </div>
               </div>
@@ -2295,7 +2514,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white">
-                        Pantalla completa al abrir (PWA)
+                        Abrir en pantalla completa
                       </div>
                       <p className="text-[11px] text-neutral-400 leading-snug mt-0.5">
                         Al instalar JD studio en tu teléfono, se abre ocultando la barra del navegador y del sistema.
@@ -2411,11 +2630,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
               <UnlockedFontsShowcase />
 
+              {glassMode === 'frosted' && <LiquidGlassAquaticPreview blurPx={glassBlur} />}
+
               {/* Glass Blur Intensity */}
               <div className="pt-3 border-t border-white/10 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-white">
-                    Nivel de difuminado (Blur)
+                    Nivel de desenfoque
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] font-mono text-neutral-200 bg-black/30 px-2 py-0.5 rounded-md border border-white/10 tabular-nums">
@@ -2430,7 +2651,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                         type="button"
                         onClick={() => setGlassBlur(DEFAULT_UI_GLASS_BLUR)}
                         className="text-[11px] text-neutral-200 hover:text-white bg-white/10 hover:bg-white/20 border border-white/15 px-2 py-0.5 rounded-lg flex items-center gap-1 studio-interactive"
-                        title="Restaurar difuminado por defecto"
+                        title="Restaurar desenfoque"
                       >
                         <RotateCcw className="w-3 h-3" />
                         24px
@@ -2442,7 +2663,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 {isFlatUiGlassMode(glassMode) ? (
                   <p className="text-[11px] text-neutral-400 leading-snug">
                     {glassMode === 'nocturnal'
-                      ? 'El tema Nocturno Pastel usa una UI plana y oscura con estrellitas, lunitas y resplandores azul pastel (sin blur).'
+                      ? 'El tema Nocturno Pastel usa un fondo oscuro y plano sin desenfoque.'
                       : 'El modo Clásico Plano usa superficies sólidas sin desenfoque ni efectos de vidrio.'}
                   </p>
                 ) : (
@@ -2455,7 +2676,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       value={glassBlur}
                       onChange={(e) => setGlassBlur(Number(e.target.value))}
                       className="w-full studio-slider"
-                      aria-label="Nivel de difuminado del vidrio"
+                      aria-label="Nivel de desenfoque"
                     />
                     <div className="grid grid-cols-3 gap-1.5">
                       {[

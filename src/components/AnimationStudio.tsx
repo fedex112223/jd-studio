@@ -16,7 +16,7 @@ import {
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon,
   Rotate3d, Lock, Unlock, CopyPlus, Volume2, Download, GripHorizontal, Crosshair, Route, Loader2,
-  Triangle, ArrowUpRight, Cloud, CircleDot, Link2, Gauge
+  Triangle, ArrowUpRight, Cloud, CircleDot, Link2, Gauge, Radio
 } from 'lucide-react';
 import {
   EditableNumericBadge,
@@ -69,6 +69,7 @@ import {
   FrameScopeMode,
   GradientMode,
   GuideOverlayType,
+  LayerAttachmentConfig,
   LayerBlendMode,
   LayerEffectsConfig,
   LayerLiveTransform,
@@ -334,6 +335,15 @@ import {
   splitBonesAcrossCutLine,
 } from '../utils/bonePuppet';
 import {
+  appendLiveRigSample,
+  buildFramesFromLiveRigCapture,
+  createLiveRigCaptureBuffer,
+  LiveRigCaptureBuffer,
+  LiveRigCaptureMode,
+  LiveRigCaptureWriteMode,
+  trimTrailingStaticTail,
+} from '../utils/liveRigCapture';
+import {
   applyAffine2DPoint,
   clearAllBitmapCaches,
   computeLayerElementsBounds,
@@ -344,6 +354,7 @@ import {
   exportFramePng,
   exportFrameSvg,
   exportSpriteSheetPng,
+  getCachedBitmap,
   getEffectiveLayerPeg,
   getLayerDefaultPivot,
   getLayerWorldPegInfo,
@@ -440,6 +451,7 @@ import {
   createInitialQuad,
   createInitialWarpPoints,
   createTransformSession,
+  cropCanvasToContentBounds,
   getMotionFramePositions,
   getQuadCenter,
   getRotateHandlePos,
@@ -476,6 +488,7 @@ import {
   autoCloseGapsOnLayer,
   bakeCurveDeformerSession,
   bakeEnvelopeDeformerSession,
+  computeMultiplaneLayerTransform,
   createColorArtFromLineArt,
   createCurveDeformerSession,
   createEnvelopeDeformerSession,
@@ -496,12 +509,38 @@ import { MaterialsModal } from './MaterialsModal';
 import { RiggingProModal } from './RiggingProModal';
 import { AnimationSpeedEditorModal } from './AnimationSpeedEditorModal';
 import { TikTokFeedModal } from './TikTokFeedModal';
+import { SimpleModeBottomDock, SimpleModeTopBar } from './SimpleModeHud';
+import {
+  PINCH_RELEASE_COOLDOWN_MS,
+  TouchPinchGuardState,
+  clearExpiredPinchLatch,
+  createTouchPinchGuardState,
+  isSinglePointerBlockedByPinch,
+  updateTouchPinchGuardOnCount,
+} from '../utils/touchGestureGuard';
 
 import {
   detectLayerMaterial,
   inferCategoryFromLayerName,
   replaceLayerMaterial,
 } from '../utils/materialManager';
+import {
+  AttachmentAffine2D,
+  clearBrokenAttachmentsOnLayerDelete,
+  computeAttachmentGroupWorldBounds,
+  computeLayerAttachmentMatrix,
+  computeLayerParentTransformMatrix,
+  computeLayerRenderTransformMatrix,
+  computeMaterialLocalPlacement,
+  computeTransformSessionDelta,
+  createLayerAttachmentConfig,
+  getEffectiveLayerElementsForFrame,
+  layerLocalToWorldPoint,
+  LayerRigContext,
+  resolveAttachmentGroupRoot,
+  worldToLayerLocalPoint,
+  wouldCreateAttachmentCycle,
+} from '../utils/layerAttachment';
 import {
   computeAdaptiveStabilizedPoint,
   computeDynamicStrokeWidth,
@@ -569,6 +608,9 @@ import { StudioFontPickerPopover } from './StudioFontPickerPopover';
 import { useScreenAdapter } from '../hooks/useScreenAdapter';
 import { SeasonalThemeOverlay } from './SeasonalThemeOverlay';
 import { CustomThemeBackgroundLayer } from './CustomThemeBackgroundLayer';
+import { LiquidGlassAquaticPreview } from './LiquidGlassAquaticPreview';
+import { FloatingDropletsLiquidGlass } from './FloatingDropletsLiquidGlass';
+import { computeAquaticBeadTiming } from '../utils/liquidGlassPure';
 import { detectSmartShape } from '../utils/smartShapeDetector';
 import {
   applyCelHighlightBandToLayer,
@@ -829,6 +871,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   );
   const bonePhysicsMemRef = useRef<BonePhysicsMemory>(createBonePhysicsMemory());
   const boneInertiaRafRef = useRef<number | null>(null);
+  const [liveRigCaptureMode, setLiveRigCaptureMode] = useState<LiveRigCaptureMode>('auto-drag');
+  const [liveRigWriteMode, setLiveRigWriteMode] = useState<LiveRigCaptureWriteMode>('insert');
+  const [liveRigFps, setLiveRigFps] = useState<number>(() =>
+    Math.max(6, Math.min(60, project.fps || 12))
+  );
+  const [liveRigSyncTimelineFps, setLiveRigSyncTimelineFps] = useState<boolean>(true);
+  const [liveRigRecording, setLiveRigRecording] = useState<boolean>(false);
+  const [liveRigRecordedCount, setLiveRigRecordedCount] = useState<number>(0);
+  const [liveRigElapsedMs, setLiveRigElapsedMs] = useState<number>(0);
+  const liveRigCaptureModeRef = useRef<LiveRigCaptureMode>(liveRigCaptureMode);
+  liveRigCaptureModeRef.current = liveRigCaptureMode;
+  const liveRigWriteModeRef = useRef<LiveRigCaptureWriteMode>(liveRigWriteMode);
+  liveRigWriteModeRef.current = liveRigWriteMode;
+  const liveRigFpsRef = useRef<number>(liveRigFps);
+  liveRigFpsRef.current = liveRigFps;
+  const liveRigSyncTimelineFpsRef = useRef<boolean>(liveRigSyncTimelineFps);
+  liveRigSyncTimelineFpsRef.current = liveRigSyncTimelineFps;
+  const liveRigBufferRef = useRef<LiveRigCaptureBuffer | null>(null);
+  const liveRigRafRef = useRef<number | null>(null);
+  const liveRigWaitingSettleRef = useRef<boolean>(false);
+  const liveRigSettleTimeoutAtRef = useRef<number>(0);
   const chainConfigRef = useRef<ChainInertiaConfig>({
     enabled: boneChainMode,
     inertia: boneInertiaStrength,
@@ -858,6 +921,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     invWorldMatrix: [number, number, number, number, number, number];
     worldPivot: Point;
     startAngleRad: number;
+  } | null>(null);
+  const pinDragRef = useRef<{
+    layerId: string;
+    startPt: Point;
+    initOffsetX: number;
+    initOffsetY: number;
+    invLin: [number, number, number, number];
   } | null>(null);
 
   // Selection, Clipboard & Floating Paste
@@ -1586,6 +1656,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     corners: [Point, Point, Point, Point];
     edgeMidpoints: [Point, Point, Point, Point];
     bounds: { x: number; y: number; width: number; height: number };
+    parentMatrix: AttachmentAffine2D;
   } | null>(null);
   const [moveObjectLoopOpen, setMoveObjectLoopOpen] = useState<boolean>(false);
   const [moveObjectPinned, setMoveObjectPinned] = useState<boolean>(false);
@@ -1695,6 +1766,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   });
 
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const touchPinchGuardRef = useRef<TouchPinchGuardState>(createTouchPinchGuardState());
+  const pinchCooldownTimerRef = useRef<number | null>(null);
+  const [isMultiTouchPinching, setIsMultiTouchPinching] = useState<boolean>(false);
+  const [simpleSlidersOpen, setSimpleSlidersOpen] = useState<boolean>(true);
+  const [simpleBarsCollapsed, setSimpleBarsCollapsed] = useState<boolean>(false);
   const gestureRef = useRef<{
     active: boolean;
     startMid: { x: number; y: number };
@@ -1737,6 +1813,143 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? '' : curr)), 2400);
   };
+
+  const cancelAllActiveCanvasInteractions = () => {
+    isDrawingRef.current = false;
+    draggingBoneIdRef.current = null;
+    handLastRef.current = null;
+    pasteDragLastRef.current = null;
+    eyedropperDraggingRef.current = false;
+    setEyedropperLoupe(null);
+    liveFillSessionRef.current = null;
+    setLiveFillTolerance(null);
+    rotate3DDragRef.current = null;
+    moveObjectHandleRef.current = null;
+    moveObjectLastPtRef.current = null;
+    moveObjectDragStartRef.current = null;
+    setMoveObjectHandle(null);
+    activeTransformHandleRef.current = null;
+    transformDragLastRef.current = null;
+    setActiveTransformHandle(null);
+    activeMotionHandleRef.current = null;
+    setActiveMotionHandle(null);
+    activeLightHandleRef.current = null;
+    setActiveLightHandle(null);
+    activeMeshVertexRef.current = null;
+    meshLastPtRef.current = null;
+    setActiveMeshVertex(null);
+    setMeshPushCursor(null);
+    bodyDraggingJointRef.current = null;
+    pegDragRef.current = null;
+    pegActiveHandleRef.current = null;
+    setPegActiveHandle(null);
+    scissorCutRef.current = null;
+    setScissorCutPreview(null);
+    activeCurveHandleRef.current = null;
+    setActiveCurveHandle(null);
+    activeEnvelopeHandleRef.current = null;
+    setActiveEnvelopeHandle(null);
+    multiplaneDragLastRef.current = null;
+    pencilEditorDragRef.current = null;
+    activeGradientHandleRef.current = null;
+    setActiveGradientHandle(null);
+    textDragModeRef.current = null;
+    textDragLastRef.current = null;
+    ellipseDragLastRef.current = null;
+    wetMixerSessionRef.current = null;
+    wetMixerLastPtRef.current = null;
+    spatterSessionRef.current = null;
+    setSpatterPreviewUrl(null);
+    closeGapStartRef.current = null;
+    speedlinesDraggingRef.current = false;
+    celShadeLastPtRef.current = null;
+    shiftDragLastRef.current = null;
+    squashDragStartRef.current = null;
+    halftoneLastPtRef.current = null;
+    splitWipeDraggingRef.current = false;
+    cutoutStartRef.current = null;
+    smearDraggingRef.current = false;
+    drawPointsRef.current = [];
+    smoothPointRef.current = null;
+    shapeStartRef.current = null;
+    perspectiveSnapOriginRef.current = null;
+    cameraDragLastRef.current = null;
+    bezierDragIdxRef.current = null;
+    draggingSymmetryCenterRef.current = false;
+    liquifyLastPtRef.current = null;
+    smudgeLastPtRef.current = null;
+    cropDragLastRef.current = null;
+    pixelCellsSetRef.current.clear();
+    mosaicCellsSetRef.current.clear();
+    mosaicCellsRef.current = [];
+    setMosaicPreviewCells([]);
+    setActiveStroke(null);
+    setPreviewShape(null);
+    setShapeDragPreview(null);
+    setLassoPreviewPoints(null);
+    setLassoFillPreview(null);
+    trajectoryDrawPtsRef.current = [];
+    setTrajectoryActiveStroke(null);
+    setMarqueePreview(null);
+    setPolygonPreview(null);
+    setPixelStrokePreview(null);
+    setScatterCursor(null);
+    setPointerCircle(null);
+    setColorDropDrag(null);
+  };
+
+  const syncTouchPinchGuard = (pointerCount: number) => {
+    const now = performance.now();
+    const nextState = updateTouchPinchGuardOnCount(touchPinchGuardRef.current, pointerCount, now);
+    touchPinchGuardRef.current = nextState;
+
+    if (pinchCooldownTimerRef.current !== null) {
+      window.clearTimeout(pinchCooldownTimerRef.current);
+      pinchCooldownTimerRef.current = null;
+    }
+
+    const blocked = isSinglePointerBlockedByPinch(nextState, now);
+    setIsMultiTouchPinching(blocked);
+
+    if (nextState.pinchLatched && nextState.activePointerCount === 0) {
+      pinchCooldownTimerRef.current = window.setTimeout(() => {
+        pinchCooldownTimerRef.current = null;
+        touchPinchGuardRef.current = clearExpiredPinchLatch(
+          touchPinchGuardRef.current,
+          performance.now()
+        );
+        setIsMultiTouchPinching(
+          isSinglePointerBlockedByPinch(touchPinchGuardRef.current, performance.now())
+        );
+      }, PINCH_RELEASE_COOLDOWN_MS + 10);
+    }
+  };
+
+  useEffect(() => {
+    const onGlobalTouch = (ev: TouchEvent) => {
+      const touchesCount = ev.touches ? ev.touches.length : 0;
+      if (touchesCount >= 2) {
+        cancelAllActiveCanvasInteractions();
+        syncTouchPinchGuard(Math.max(touchesCount, activePointersRef.current.size));
+      } else if (touchPinchGuardRef.current.pinchLatched) {
+        syncTouchPinchGuard(Math.max(touchesCount, activePointersRef.current.size));
+      }
+    };
+    window.addEventListener('touchstart', onGlobalTouch, { passive: true, capture: true });
+    window.addEventListener('touchmove', onGlobalTouch, { passive: true, capture: true });
+    window.addEventListener('touchend', onGlobalTouch, { passive: true, capture: true });
+    window.addEventListener('touchcancel', onGlobalTouch, { passive: true, capture: true });
+    return () => {
+      window.removeEventListener('touchstart', onGlobalTouch, { capture: true });
+      window.removeEventListener('touchmove', onGlobalTouch, { capture: true });
+      window.removeEventListener('touchend', onGlobalTouch, { capture: true });
+      window.removeEventListener('touchcancel', onGlobalTouch, { capture: true });
+      if (pinchCooldownTimerRef.current !== null) {
+        window.clearTimeout(pinchCooldownTimerRef.current);
+        pinchCooldownTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Real-time remote collaboration hooks (throttled live stroke broadcast, frame sync, join toast)
   const onLiveStrokeChangeRef = useRef(onLiveStrokeChange);
@@ -1859,16 +2072,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   useEffect(() => {
     let active = true;
-    (async () => {
+    const hydrateMaterials = async () => {
       const loaded = await loadMaterialsFromDevice();
       if (!active) return;
       if (loaded && loaded.length > 0) {
         setMaterials(mergeBuiltInDynamicBackgroundMaterials(loaded));
       }
       materialsHydratedRef.current = true;
-    })();
+    };
+    void hydrateMaterials();
+    const handleMaterialsUpdated = () => {
+      void hydrateMaterials();
+    };
+    window.addEventListener('jdstudio-materials-updated', handleMaterialsUpdated);
     return () => {
       active = false;
+      window.removeEventListener('jdstudio-materials-updated', handleMaterialsUpdated);
     };
   }, []);
 
@@ -2113,11 +2332,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'transform') {
+      const effTransformLayerId = resolveAttachmentGroupRoot(activeLayerId, projectRef.current.layers);
       const nextTransform = createTransformSession(
         projectRef.current,
         currentFrameIndex,
-        activeLayerId,
-        selection,
+        effTransformLayerId,
+        effTransformLayerId === activeLayerId ? selection : null,
         lastTransformModeRef.current || 'warp'
       );
       setTransformSession(nextTransform);
@@ -2223,6 +2443,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   // Restore saved multi-layer bones whenever switching/copying/undoing frames or re-entering Bone/IK tools
   useEffect(() => {
+    if (liveRigBufferRef.current?.active) {
+      return;
+    }
     if (boneInertiaRafRef.current !== null) {
       window.cancelAnimationFrame(boneInertiaRafRef.current);
       boneInertiaRafRef.current = null;
@@ -2248,6 +2471,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         selectedTool === 'bone-puppet' ||
         selectedTool === 'bone-deformer' ||
         selectedTool === 'inverse-kinematics' ||
+        selectedTool === 'live-rig-capture' ||
         selectedTool === 'mesh-scissor';
       if (isBoneTool) {
         let meshes = captureMultiLayerPuppetMeshes(
@@ -2279,6 +2503,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         selectedTool === 'bone-puppet' ||
         selectedTool === 'bone-deformer' ||
         selectedTool === 'inverse-kinematics' ||
+        selectedTool === 'live-rig-capture' ||
         selectedTool === 'mesh-scissor';
       if (isBoneOrScissorTool) {
         const single = captureLayerPuppetMesh(
@@ -2611,6 +2836,70 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     return out;
   };
 
+  const getFrameRigContext = (frameIndexOverride?: number): LayerRigContext | null => {
+    const latest = projectRef.current;
+    const fIdx = Math.max(
+      0,
+      Math.min(latest.frames.length - 1, frameIndexOverride ?? currentFrameIndexRef.current)
+    );
+    const currFrame = latest.frames[fIdx];
+    if (typeof frameIndexOverride !== 'number' && !isPlaying) {
+      if (selectedTool === 'body-motion' && bodyRig && bodyPosedBones.length > 0) {
+        return {
+          bones: bodyPosedBones,
+          deformedLayerIds: [bodyRig.mesh.layerId],
+          cutLinesByLayer: currFrame?.rigCutLinesByLayer ?? null,
+          falloffPad: 14,
+          falloffPower: 2.5,
+        };
+      }
+      if (
+        (selectedTool === 'bone-puppet' ||
+          selectedTool === 'bone-deformer' ||
+          selectedTool === 'inverse-kinematics' ||
+          selectedTool === 'live-rig-capture' ||
+          selectedTool === 'mesh-scissor') &&
+        bonesRef.current.length > 0
+      ) {
+        const activeMeshes =
+          puppetMeshesRef.current.length > 0
+            ? puppetMeshesRef.current
+            : puppetMesh
+            ? [puppetMesh]
+            : [];
+        if (activeMeshes.length > 0) {
+          const cuts: Record<string, MeshCutLine[]> = { ...(currFrame?.rigCutLinesByLayer || {}) };
+          for (const m of activeMeshes) {
+            if (m.cutLines && m.cutLines.length > 0) cuts[m.layerId] = m.cutLines;
+          }
+          return {
+            bones: bonesRef.current,
+            deformedLayerIds: activeMeshes.map((m) => m.layerId),
+            cutLinesByLayer: cuts,
+            falloffPad: 12,
+            falloffPower: 2.8,
+          };
+        }
+      }
+    }
+    if (currFrame?.rigBones && currFrame.rigBones.length > 0) {
+      const ids = new Set<string>([
+        ...(currFrame.rigLayerIds || []),
+        ...currFrame.rigBones.map((b) => b.layerId).filter((id): id is string => Boolean(id)),
+      ]);
+      if (ids.size > 0) {
+        return {
+          bones: currFrame.rigBones,
+          deformedLayerIds: ids,
+          cutLinesByLayer: currFrame.rigCutLinesByLayer ?? null,
+          falloffPad: 12,
+          falloffPower: 2.8,
+        };
+      }
+    }
+    return null;
+  };
+
   // Render composite canvas (supports imperative RAF ticks without React re-renders)
   useEffect(() => {
     const drawCompositeFrame = (timeSecOverride?: number) => {
@@ -2624,6 +2913,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         (selectedTool === 'bone-puppet' ||
           selectedTool === 'bone-deformer' ||
           selectedTool === 'inverse-kinematics' ||
+          selectedTool === 'live-rig-capture' ||
           selectedTool === 'mesh-scissor') &&
         !isPlaying;
       const showBodyMotion = selectedTool === 'body-motion' && !isPlaying && bodyRig !== null;
@@ -2646,11 +2936,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       let moveObjectOverlay: Parameters<typeof renderCompositeCanvas>[3]['moveObjectOverlay'] = null;
       if (selectedTool === 'move-object' && !isPlaying) {
-        const currLayer = project.layers.find((l) => l.id === activeLayerId);
-        const currLayerEls = (project.frames[currentFrameIndex]?.elements || []).filter(
-          (el) => el.layerId === activeLayerId
-        );
-        const bounds = computeLayerElementsBounds(project.width, project.height, currLayerEls) || {
+        const moveTargetLayerId = resolveAttachmentGroupRoot(activeLayerId, project.layers);
+        const currLayer = project.layers.find((l) => l.id === moveTargetLayerId);
+        const currFrame = project.frames[currentFrameIndex];
+        const moveRigCtx = getFrameRigContext(currentFrameIndex);
+        const bounds = computeAttachmentGroupWorldBounds(
+          moveTargetLayerId,
+          project.layers,
+          currFrame?.elements || [],
+          project.width,
+          project.height,
+          currFrame?.pegPoses,
+          tSec,
+          project.frames,
+          currentFrameIndex,
+          evaluateLayerLiveTransform,
+          currFrame?.frameTransformDeltaByLayer,
+          moveRigCtx
+        ) || {
           x: project.width * 0.25,
           y: project.height * 0.25,
           width: project.width * 0.5,
@@ -2659,6 +2962,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         const lt = currLayer?.liveTransform || createDefaultLayerLiveTransform();
         const customPivot =
           lt.motionLoop?.mode === 'custom-path' ? lt.motionLoop.customPathPivot : undefined;
+        const mpPrefix = project.multiplaneCamera?.enabled
+          ? computeMultiplaneLayerTransform(currLayer?.zDepth ?? 0, project.multiplaneCamera)
+          : null;
+        const parentMatrix = computeLayerParentTransformMatrix({
+          layerId: moveTargetLayerId,
+          layers: project.layers,
+          elements: currFrame?.elements || [],
+          width: project.width,
+          height: project.height,
+          framePegPoses: currFrame?.pegPoses,
+          liveTimeSec: tSec,
+          allFrames: project.frames,
+          currentFrameIndex,
+          evaluateLiveTransform: evaluateLayerLiveTransform,
+          frameTransformDeltas: currFrame?.frameTransformDeltaByLayer,
+          multiplanePrefix: mpPrefix,
+          rigContext: moveRigCtx,
+        });
         moveObjectOverlay = {
           bounds,
           evalTransform: evaluateLayerLiveTransform(lt, tSec),
@@ -2668,6 +2989,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           amplitudeX: lt.motionLoop?.amplitudeX ?? 32,
           amplitudeY: lt.motionLoop?.amplitudeY ?? 36,
           activeHandle: moveObjectHandle,
+          parentMatrix,
         };
       }
 
@@ -3010,9 +3332,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       pegOverlay:
         selectedTool === 'pegs' && !isPlaying
           ? {
-              activeLayerId,
+              activeLayerId: resolveAttachmentGroupRoot(activeLayerId, project.layers),
               mode: pegMode,
               activeHandle: pegActiveHandle,
+            }
+          : null,
+      pinOverlay:
+        selectedTool === 'layer-pin' && !isPlaying
+          ? {
+              activeLayerId,
             }
           : null,
     });
@@ -3754,6 +4082,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'bone-puppet' ||
       selectedTool === 'bone-deformer' ||
       selectedTool === 'inverse-kinematics' ||
+      selectedTool === 'live-rig-capture' ||
       selectedTool === 'mesh-scissor';
     const previewMesh = isBoneTool
       ? captureLayerPuppetMesh(latest, fIdx, activeLayerIdRef.current)
@@ -4213,7 +4542,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (
       selectedTool !== 'bone-puppet' &&
       selectedTool !== 'bone-deformer' &&
-      selectedTool !== 'inverse-kinematics'
+      selectedTool !== 'inverse-kinematics' &&
+      selectedTool !== 'live-rig-capture'
     ) {
       setSelectedTool('bone-puppet');
     }
@@ -4221,6 +4551,185 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     showToastMsg(`${res.summary} · Arrastra cualquier hueso en cadena`);
   };
 
+  const stopLiveRigCaptureRaf = () => {
+    if (liveRigRafRef.current !== null) {
+      window.cancelAnimationFrame(liveRigRafRef.current);
+      liveRigRafRef.current = null;
+    }
+  };
+
+  const cancelLiveRigCaptureTake = () => {
+    stopLiveRigCaptureRaf();
+    liveRigWaitingSettleRef.current = false;
+    liveRigBufferRef.current = null;
+    setLiveRigRecording(false);
+    setLiveRigRecordedCount(0);
+    setLiveRigElapsedMs(0);
+  };
+
+  const commitLiveRigCaptureTake = (trimTail = true) => {
+    stopLiveRigCaptureRaf();
+    liveRigWaitingSettleRef.current = false;
+    const buf = liveRigBufferRef.current;
+    liveRigBufferRef.current = null;
+    setLiveRigRecording(false);
+
+    if (!buf || buf.samples.length === 0) {
+      setLiveRigRecordedCount(0);
+      setLiveRigElapsedMs(0);
+      return;
+    }
+
+    const latest = projectRef.current;
+    const startIdx = currentFrameIndexRef.current;
+    const rawSamples = trimTail ? trimTrailingStaticTail(buf.samples, 0.25, 1) : buf.samples;
+    if (rawSamples.length < 2 && latest.mode !== 'drawing') {
+      setLiveRigRecordedCount(0);
+      setLiveRigElapsedMs(0);
+      return;
+    }
+
+    const effLayerIds = getEffectiveAnchoredLayerIds(
+      bonesRef.current,
+      anchoredRigLayerIdsRef.current
+    );
+    const currFrame = latest.frames[startIdx];
+    const cuts: Record<string, MeshCutLine[]> = { ...(currFrame?.rigCutLinesByLayer || {}) };
+    for (const m of puppetMeshesRef.current) {
+      if (m.cutLines && m.cutLines.length > 0) {
+        cuts[m.layerId] = m.cutLines;
+      }
+    }
+
+    const baked = buildFramesFromLiveRigCapture({
+      project: latest,
+      startFrameIndex: startIdx,
+      samples: rawSamples,
+      layerIds: effLayerIds,
+      cutLinesByLayer: Object.keys(cuts).length > 0 ? cuts : undefined,
+      writeMode: liveRigWriteModeRef.current,
+    });
+
+    if (baked.capturedCount <= 0) {
+      setLiveRigRecordedCount(0);
+      setLiveRigElapsedMs(0);
+      return;
+    }
+
+    const shouldSyncFps =
+      liveRigSyncTimelineFpsRef.current &&
+      latest.mode !== 'drawing' &&
+      !latest.audio?.syncToAudio &&
+      latest.fps !== buf.captureFps;
+
+    const previewPose = rawSamples[0].bones.map((b) => ({ ...b }));
+    skipNextRigSyncRef.current = true;
+    commitProjectChange(
+      {
+        ...latest,
+        ...(shouldSyncFps ? { fps: buf.captureFps } : {}),
+        frames: baked.nextFrames,
+        updatedAt: Date.now(),
+      },
+      { frameIndex: baked.firstFrameIndex }
+    );
+    bonesRef.current = previewPose;
+    setBones(previewPose);
+    setLiveRigRecordedCount(0);
+    setLiveRigElapsedMs(0);
+    showToastMsg(
+      latest.mode === 'drawing'
+        ? 'Pose en vivo capturada en el lienzo'
+        : shouldSyncFps
+        ? `${baked.capturedCount} fotogramas capturados a ${buf.captureFps} FPS (Timeline ajustado a ${buf.captureFps} FPS)`
+        : `${baked.capturedCount} fotogramas capturados en vivo (${buf.captureFps} FPS) · Pulsa Play`
+    );
+  };
+
+  const startLiveRigCaptureTake = (modeOverride?: LiveRigCaptureMode) => {
+    if (bonesRef.current.length === 0) {
+      showToastMsg('Coloca huesos o pulsa Auto-Rig antes de grabar en vivo');
+      return;
+    }
+    stopLiveRigCaptureRaf();
+    const activeMode = modeOverride ?? liveRigCaptureModeRef.current;
+    const nowMs = performance.now();
+    const fps = Math.max(4, Math.min(60, liveRigFpsRef.current || projectRef.current.fps || 12));
+    const maxFrames = Math.min(1200, Math.max(360, fps * 20));
+    let buffer = createLiveRigCaptureBuffer(activeMode, fps, nowMs, maxFrames);
+    const first = appendLiveRigSample(buffer, bonesRef.current, nowMs);
+    buffer = first.nextBuffer;
+
+    liveRigBufferRef.current = buffer;
+    liveRigWaitingSettleRef.current = false;
+    setLiveRigRecording(true);
+    setLiveRigRecordedCount(buffer.samples.length);
+    setLiveRigElapsedMs(0);
+    setBoneMode('animate');
+
+    const tick = (tMs: number) => {
+      const currentBuf = liveRigBufferRef.current;
+      if (!currentBuf || !currentBuf.active) {
+        liveRigRafRef.current = null;
+        return;
+      }
+
+      const step = appendLiveRigSample(currentBuf, bonesRef.current, tMs);
+      if (step.recorded) {
+        liveRigBufferRef.current = step.nextBuffer;
+        setLiveRigRecordedCount(step.nextBuffer.samples.length);
+        setLiveRigElapsedMs(Math.max(0, Math.round(tMs - step.nextBuffer.startedAtMs)));
+      }
+
+      if (step.reachedMax) {
+        commitLiveRigCaptureTake(true);
+        return;
+      }
+
+      if (
+        liveRigWaitingSettleRef.current &&
+        !draggingBoneIdRef.current &&
+        (boneInertiaRafRef.current === null || tMs >= liveRigSettleTimeoutAtRef.current)
+      ) {
+        // Record final settled pose cleanly if none recorded at the exact end
+        const latestBuf = liveRigBufferRef.current;
+        if (latestBuf) {
+          liveRigBufferRef.current = {
+            ...latestBuf,
+            samples: [
+              ...latestBuf.samples,
+              { timestampMs: tMs, bones: bonesRef.current.map((b) => ({ ...b })) },
+            ],
+          };
+        }
+        commitLiveRigCaptureTake(true);
+        return;
+      }
+
+      liveRigRafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    liveRigRafRef.current = window.requestAnimationFrame(tick);
+  };
+
+  useEffect(() => {
+    if (isPlaying && liveRigBufferRef.current?.active) {
+      cancelLiveRigCaptureTake();
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    return () => {
+      if (liveRigRafRef.current !== null) {
+        window.cancelAnimationFrame(liveRigRafRef.current);
+        liveRigRafRef.current = null;
+      }
+      if (boneInertiaRafRef.current !== null) {
+        window.cancelAnimationFrame(boneInertiaRafRef.current);
+        boneInertiaRafRef.current = null;
+      }
+    };
+  }, []);
 
 
   const appendRigKeyframesSequence = (
@@ -4408,7 +4917,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (
       selectedTool !== 'bone-puppet' &&
       selectedTool !== 'bone-deformer' &&
-      selectedTool !== 'inverse-kinematics'
+      selectedTool !== 'inverse-kinematics' &&
+      selectedTool !== 'live-rig-capture'
     ) {
       setSelectedTool('bone-puppet');
     }
@@ -4600,6 +5110,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const handleResetActivePeg = () => {
+    const targetPegLayerId = resolveAttachmentGroupRoot(
+      activeLayerIdRef.current,
+      projectRef.current.layers
+    );
     updateActiveLayerPegPose(
       () => ({
         offsetX: 0,
@@ -4608,9 +5122,99 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         scaleX: 1,
         scaleY: 1,
       }),
-      true
+      true,
+      targetPegLayerId
     );
     showToastMsg('Transformación del Peg restablecida en este fotograma');
+  };
+
+  const handleSetLayerAttachment = (targetLayerId: string | null, childLayerIdOverride?: string) => {
+    const latest = projectRef.current;
+    const childId = childLayerIdOverride ?? activeLayerIdRef.current;
+    const childLayer = latest.layers.find((l) => l.id === childId);
+    if (!childLayer) return;
+
+    if (!targetLayerId) {
+      const nextLayers = latest.layers.map((l) =>
+        l.id === childId ? { ...l, attachment: null } : l
+      );
+      commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+      showToastMsg(`Fijación liberada en "${childLayer.name}"`);
+      return;
+    }
+
+    if (wouldCreateAttachmentCycle(latest.layers, childId, targetLayerId)) {
+      showToastMsg('No se puede crear una fijación circular entre capas');
+      return;
+    }
+
+    const att = createLayerAttachmentConfig({
+      layers: latest.layers,
+      childLayerId: childId,
+      targetLayerId,
+      width: latest.width,
+      height: latest.height,
+      frames: latest.frames,
+      currentFrameIndex: currentFrameIndexRef.current,
+      liveTimeSec: liveTimeSecRef.current,
+      preserveAspect: true,
+      holdFromRefFrame: true,
+      moveTogether: true,
+      followPosition: true,
+      followRotation: true,
+      followScale: true,
+      evaluateLiveTransform: evaluateLayerLiveTransform,
+      rigContext: getFrameRigContext(),
+    });
+    if (!att) {
+      showToastMsg('No se pudo fijar la capa seleccionada');
+      return;
+    }
+
+    const nextLayers = latest.layers.map((l) =>
+      l.id === childId ? { ...l, attachment: att } : l
+    );
+    commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
+    const targetName = latest.layers.find((l) => l.id === targetLayerId)?.name ?? 'capa';
+    showToastMsg(`"${childLayer.name}" fijada a "${targetName}"`);
+  };
+
+  const handleUpdateLayerAttachment = (
+    patch: Partial<LayerAttachmentConfig>,
+    commitSnapshot = true,
+    childLayerIdOverride?: string
+  ) => {
+    const latest = projectRef.current;
+    const childId = childLayerIdOverride ?? activeLayerIdRef.current;
+    const childLayer = latest.layers.find((l) => l.id === childId);
+    if (!childLayer?.attachment) return;
+
+    const nextLayers = latest.layers.map((l) =>
+      l.id === childId && l.attachment
+        ? { ...l, attachment: { ...l.attachment, ...patch } }
+        : l
+    );
+    const updatedProj: Project = {
+      ...latest,
+      layers: nextLayers,
+      updatedAt: Date.now(),
+    };
+    projectRef.current = updatedProj;
+    onUpdateProject(updatedProj);
+    if (commitSnapshot) {
+      pushHistorySnapshot(updatedProj, currentFrameIndexRef.current, childId);
+    }
+  };
+
+  const handleClearLayerAttachment = (childLayerIdOverride?: string) => {
+    handleSetLayerAttachment(null, childLayerIdOverride);
+  };
+
+  const handleOpenLayerPin = (layerId: string) => {
+    setGearOpen(false);
+    setActiveLayerId(layerId);
+    activeLayerIdRef.current = layerId;
+    handleSelectToolUnified('layer-pin');
   };
 
   const handleNextPegFrame = () => {
@@ -5176,7 +5780,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   const handleDeleteLayer = (id: string) => {
     const latest = projectRef.current;
     if (latest.layers.length <= 1) return;
-    const nextLayers = latest.layers.filter((l) => l.id !== id);
+    const nextLayers = clearBrokenAttachmentsOnLayerDelete(
+      latest.layers.filter((l) => l.id !== id),
+      id
+    );
     const nextFrames = latest.frames.map((f) => ({
       ...f,
       elements: f.elements.filter((el) => el.layerId !== id),
@@ -5995,8 +6602,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setNovelMechanicsOpen(false);
       setRiggingProOpen(false);
       setSpeedEditorOpen(false);
+      setSimpleBarsCollapsed(false);
       setSelectedTool((curr) => getFallbackToolForSimpleMode(curr));
-      showToastMsg('Modo Sencillo activado: solo herramientas esenciales');
+      showToastMsg('Modo Sencillo activado: interfaz limpia');
     } else {
       showToastMsg('Modo Completo activado: todas las herramientas visibles');
     }
@@ -6651,40 +7259,185 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       handleApplyCustomDynamicBackground(item);
       return;
     }
-    const id = `mat-el-${Date.now()}`;
-    const maxDim = Math.min(project.width, project.height) * 0.45;
-    const fitScale =
-      item.width > maxDim || item.height > maxDim
-        ? Math.min(maxDim / item.width, maxDim / item.height)
-        : 1;
-    const w = Math.round(item.width * fitScale);
-    const h = Math.round(item.height * fitScale);
+    if (!item.dataUrl) {
+      showToastMsg(`"${item.name}" no tiene imagen válida`);
+      return;
+    }
 
-    const matEl: CanvasElement = {
-      id,
-      layerId: activeLayerId,
-      type: 'bitmap',
-      x: Math.round((project.width - w) / 2),
-      y: Math.round((project.height - h) / 2),
-      width: w,
-      height: h,
-      dataUrl: item.dataUrl,
-      fill: 'transparent',
-      stroke: 'transparent',
-      strokeWidth: 0,
-      opacity: 1,
+    const targetLayerIdAtClick = activeLayerIdRef.current || projectRef.current.layers[0]?.id;
+    const frameIdxAtClick = currentFrameIndexRef.current;
+
+    const commitInsert = (resolvedItem: MaterialItem, realSize: { width: number; height: number }) => {
+      const latest = projectRef.current;
+      const safeFrameIdx = Math.max(
+        0,
+        Math.min(latest.frames.length - 1, frameIdxAtClick)
+      );
+      const targetLayer =
+        latest.layers.find((l) => l.id === targetLayerIdAtClick) || latest.layers[0];
+      if (!targetLayer) return;
+
+      const safeLayerId = targetLayer.id;
+      const wasHidden = targetLayer.visible === false;
+      const currFrame = latest.frames[safeFrameIdx];
+      const currEls = currFrame?.elements || [];
+      const mpPrefix = latest.multiplaneCamera?.enabled
+        ? computeMultiplaneLayerTransform(targetLayer.zDepth ?? 0, latest.multiplaneCamera)
+        : null;
+      const layerMat = computeLayerRenderTransformMatrix({
+        layerId: safeLayerId,
+        layers: latest.layers,
+        elements: currEls,
+        width: latest.width,
+        height: latest.height,
+        framePegPoses: currFrame?.pegPoses,
+        liveTimeSec: liveTimeSecRef.current,
+        allFrames: latest.frames,
+        currentFrameIndex: safeFrameIdx,
+        evaluateLiveTransform: evaluateLayerLiveTransform,
+        frameTransformDeltas: currFrame?.frameTransformDeltaByLayer,
+        multiplanePrefix: mpPrefix,
+        rigContext: getFrameRigContext(safeFrameIdx),
+      });
+
+      const placement = computeMaterialLocalPlacement({
+        canvasWidth: latest.width,
+        canvasHeight: latest.height,
+        itemWidth: realSize.width || resolvedItem.width || 220,
+        itemHeight: realSize.height || resolvedItem.height || 220,
+        layerMatrix: layerMat,
+        maxFraction: 0.45,
+        fitMode: 'fit',
+        scale: 1,
+      });
+
+      const id = `mat-el-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const matEl: CanvasElement = {
+        id,
+        layerId: safeLayerId,
+        type: 'bitmap',
+        x: placement.x,
+        y: placement.y,
+        width: placement.width,
+        height: placement.height,
+        dataUrl: resolvedItem.dataUrl,
+        fill: 'transparent',
+        stroke: 'transparent',
+        strokeWidth: 0,
+        opacity: 1,
+      };
+
+      const nextLayers = wasHidden
+        ? latest.layers.map((l) => (l.id === safeLayerId ? { ...l, visible: true } : l))
+        : latest.layers;
+      const nextFrames = latest.frames.map((f, idx) =>
+        idx === safeFrameIdx ? { ...f, elements: [...f.elements, matEl] } : f
+      );
+      commitProjectChange(
+        {
+          ...latest,
+          layers: nextLayers,
+          frames: nextFrames,
+          updatedAt: Date.now(),
+        },
+        { activeLayerId: safeLayerId }
+      );
+      setSelection(null);
+      setFloatingPasteId(id);
+      setPasteScale(1);
+      setPasteOpacity(1);
+      pasteBaseSizeRef.current = {
+        width: placement.baseWidth,
+        height: placement.baseHeight,
+      };
+      showToastMsg(
+        wasHidden
+          ? `${resolvedItem.name} insertado (capa mostrada): arrastra para mover`
+          : `${resolvedItem.name} insertado: arrastra para mover`
+      );
     };
 
-    const nextFrames = project.frames.map((f, idx) =>
-      idx === currentFrameIndex ? { ...f, elements: [...f.elements, matEl] } : f
+    const cached = getCachedBitmap(item.dataUrl);
+    if (cached && cached.width > 0 && cached.height > 0) {
+      commitInsert(item, { width: cached.width, height: cached.height });
+      return;
+    }
+
+    resolveMaterialWithRealSize(
+      item,
+      (resolvedItem, realSize) => commitInsert(resolvedItem, realSize),
+      () => showToastMsg(`No se pudo cargar la imagen de "${item.name}"`)
     );
-    commitFrames(nextFrames);
-    setSelection(null);
-    setFloatingPasteId(id);
-    setPasteScale(1);
-    setPasteOpacity(1);
-    pasteBaseSizeRef.current = { width: w, height: h };
-    showToastMsg(`${item.name} insertado: arrastra para mover`);
+  };
+
+  const resolveMaterialWithRealSize = (
+    item: MaterialItem,
+    onReady: (resolvedItem: MaterialItem, realSize: { width: number; height: number }) => void,
+    onError?: () => void
+  ) => {
+    const cached = getCachedBitmap(item.dataUrl);
+    if (cached && cached.width > 0 && cached.height > 0) {
+      const realSize = { width: cached.width, height: cached.height };
+      if (item.width !== realSize.width || item.height !== realSize.height) {
+        setMaterials((prev) =>
+          prev.map((m) => (m.id === item.id ? { ...m, ...realSize } : m))
+        );
+      }
+      onReady({ ...item, ...realSize }, realSize);
+      return;
+    }
+
+    if (!item.dataUrl || typeof Image === 'undefined') {
+      if (onError) {
+        onError();
+        return;
+      }
+      const fallbackSize = {
+        width: Math.max(1, Number(item.width) || 220),
+        height: Math.max(1, Number(item.height) || 220),
+      };
+      onReady(item, fallbackSize);
+      return;
+    }
+
+    const img = new Image();
+    if (/^https?:\/\//i.test(item.dataUrl)) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.onload = () => {
+      const natW = Math.max(1, Math.round(img.naturalWidth || img.width || item.width || 220));
+      const natH = Math.max(1, Math.round(img.naturalHeight || img.height || item.height || 220));
+      const fullCanvas = document.createElement('canvas');
+      fullCanvas.width = natW;
+      fullCanvas.height = natH;
+      const fCtx = fullCanvas.getContext('2d');
+      if (fCtx) {
+        fCtx.imageSmoothingEnabled = true;
+        fCtx.imageSmoothingQuality = 'high';
+        fCtx.drawImage(img, 0, 0, natW, natH);
+        registerBitmapCanvas(item.dataUrl, fullCanvas);
+        setBitmapTick((t) => t + 1);
+      }
+      const realSize = { width: natW, height: natH };
+      if (item.width !== natW || item.height !== natH) {
+        setMaterials((prev) =>
+          prev.map((m) => (m.id === item.id ? { ...m, ...realSize } : m))
+        );
+      }
+      onReady({ ...item, ...realSize }, realSize);
+    };
+    img.onerror = () => {
+      if (onError) {
+        onError();
+        return;
+      }
+      const fallbackSize = {
+        width: Math.max(1, Number(item.width) || 220),
+        height: Math.max(1, Number(item.height) || 220),
+      };
+      onReady(item, fallbackSize);
+    };
+    img.src = item.dataUrl;
   };
 
   const handleReplaceMaterial = (item: MaterialItem, allFrames: boolean = false) => {
@@ -6696,31 +7449,77 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       handleApplyCustomDynamicBackground(item);
       return;
     }
-    const targetLayerId = activeLayerId || project.layers[0]?.id;
+    const targetLayerId = activeLayerId || projectRef.current.layers[0]?.id;
     if (!targetLayerId) {
       handleInsertMaterial(item);
       return;
     }
+    const activeFrameIndex = currentFrameIndex;
 
-    const targetFrameIndices = allFrames
-      ? project.frames.map((_, i) => i)
-      : [currentFrameIndex];
+    resolveMaterialWithRealSize(item, (resolvedItem, realSize) => {
+      const latestProject = projectRef.current;
+      const safeLayerId = latestProject.layers.some((l) => l.id === targetLayerId)
+        ? targetLayerId
+        : latestProject.layers[0]?.id;
+      if (!safeLayerId) return;
 
-    const { nextProject } = replaceLayerMaterial({
-      project,
-      targetFrameIndices,
-      layerId: targetLayerId,
-      newMaterial: item,
-      preserveBoundsScale: true,
+      const safeFrameIdx = Math.max(
+        0,
+        Math.min(latestProject.frames.length - 1, activeFrameIndex)
+      );
+      const safeLayer = latestProject.layers.find((l) => l.id === safeLayerId);
+      const effForReplace =
+        !allFrames && safeLayer
+          ? getEffectiveLayerElementsForFrame(
+              safeLayer,
+              latestProject.frames[safeFrameIdx]?.elements || [],
+              latestProject.frames,
+              safeFrameIdx
+            )
+          : null;
+      const effectiveTargetFrameIdx =
+        effForReplace?.isHeldFromOtherFrame ? effForReplace.sourceFrameIndex : safeFrameIdx;
+      const targetFrameIndices = allFrames
+        ? latestProject.frames.map((_, i) => i)
+        : [effectiveTargetFrameIdx];
+
+      const { nextProject } = replaceLayerMaterial({
+        project: latestProject,
+        targetFrameIndices,
+        layerId: safeLayerId,
+        newMaterial: resolvedItem,
+        preserveBoundsScale: true,
+        referenceFrameIndex: effectiveTargetFrameIdx,
+        actualSourceSize: realSize,
+      });
+
+      commitProjectChange(nextProject);
+      setSelection(null);
+      setFloatingPasteId(null);
+
+      if (
+        puppetMeshesRef.current.some((m) => m.layerId === safeLayerId) ||
+        bonesRef.current.some((b) => b.layerId === safeLayerId)
+      ) {
+        const updatedMesh = captureExactLayerPuppetMesh(nextProject, safeFrameIdx, safeLayerId);
+        if (updatedMesh) {
+          setPuppetMeshes((prev) => [
+            ...prev.filter((m) => m.layerId !== safeLayerId),
+            updatedMesh,
+          ]);
+          setPuppetMesh((prev) =>
+            prev && prev.layerId === safeLayerId ? updatedMesh : prev || updatedMesh
+          );
+        }
+      }
+
+      const scopeLabel = allFrames
+        ? 'todos los fotogramas'
+        : effForReplace?.isHeldFromOtherFrame
+        ? `fotograma fijado ${effectiveTargetFrameIdx + 1}`
+        : `fotograma ${safeFrameIdx + 1}`;
+      showToastMsg(`"${resolvedItem.name}" sustituido en ${scopeLabel}`);
     });
-
-    commitProjectChange(nextProject);
-    setSelection(null);
-    setFloatingPasteId(null);
-    const scopeLabel = allFrames
-      ? 'todos los fotogramas'
-      : `fotograma ${currentFrameIndex + 1}`;
-    showToastMsg(`"${item.name}" sustituido en ${scopeLabel}`);
   };
 
   const handleCenterFramePivot = (allFrames: boolean = true) => {
@@ -6853,7 +7652,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     name: string,
     opts: { createNewLayer: boolean; opacity: number; scale: number; fitMode: 'fit' | 'original' }
   ) => {
+    if (!dataUrl) {
+      showToastMsg('La imagen seleccionada está vacía');
+      return;
+    }
     const img = new Image();
+    if (/^https?:\/\//i.test(dataUrl)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       const natW = Math.max(1, img.naturalWidth || 400);
       const natH = Math.max(1, img.naturalHeight || 400);
@@ -6865,25 +7671,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       registerBitmapCanvas(dataUrl, off);
       setBitmapTick((t) => t + 1);
 
-      let baseW = natW;
-      let baseH = natH;
-      if (opts.fitMode === 'fit') {
-        const fitFactor = Math.min(
-          (project.width * 0.82) / natW,
-          (project.height * 0.82) / natH,
-          2.5
-        );
-        baseW = Math.max(24, Math.round(natW * fitFactor));
-        baseH = Math.max(24, Math.round(natH * fitFactor));
-      }
-
-      const initScale = Math.max(0.1, Math.min(3.5, opts.scale));
-      const w = Math.max(12, Math.round(baseW * initScale));
-      const h = Math.max(12, Math.round(baseH * initScale));
-
       const latest = projectRef.current;
-      const frameIdx = currentFrameIndexRef.current;
-      let targetLayerId = activeLayerIdRef.current;
+      const frameIdx = Math.max(0, Math.min(latest.frames.length - 1, currentFrameIndexRef.current));
+      let targetLayerId = activeLayerIdRef.current || latest.layers[0]?.id || 'layer-1';
       let nextLayers = latest.layers;
       if (opts.createNewLayer) {
         const layerId = `layer-img-${Date.now()}`;
@@ -6893,17 +7683,57 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           { id: layerId, name: `Img: ${cleanName}`, visible: true, opacity: 1 },
         ];
         targetLayerId = layerId;
+      } else {
+        nextLayers = latest.layers.map((l) =>
+          l.id === targetLayerId && l.visible === false ? { ...l, visible: true } : l
+        );
       }
 
-      const id = `img-el-${Date.now()}`;
+      const targetLayer = nextLayers.find((l) => l.id === targetLayerId);
+      const currFrame = latest.frames[frameIdx];
+      const mpPrefix =
+        targetLayer && latest.multiplaneCamera?.enabled
+          ? computeMultiplaneLayerTransform(targetLayer.zDepth ?? 0, latest.multiplaneCamera)
+          : null;
+      const layerMat = opts.createNewLayer
+        ? ([1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number])
+        : computeLayerRenderTransformMatrix({
+            layerId: targetLayerId,
+            layers: nextLayers,
+            elements: currFrame?.elements || [],
+            width: latest.width,
+            height: latest.height,
+            framePegPoses: currFrame?.pegPoses,
+            liveTimeSec: liveTimeSecRef.current,
+            allFrames: latest.frames,
+            currentFrameIndex: frameIdx,
+            evaluateLiveTransform: evaluateLayerLiveTransform,
+            frameTransformDeltas: currFrame?.frameTransformDeltaByLayer,
+            multiplanePrefix: mpPrefix,
+            rigContext: getFrameRigContext(frameIdx),
+          });
+
+      const initScale = Math.max(0.1, Math.min(3.5, opts.scale));
+      const placement = computeMaterialLocalPlacement({
+        canvasWidth: latest.width,
+        canvasHeight: latest.height,
+        itemWidth: natW,
+        itemHeight: natH,
+        layerMatrix: layerMat,
+        maxFraction: 0.82,
+        fitMode: opts.fitMode,
+        scale: initScale,
+      });
+
+      const id = `img-el-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const imgEl: CanvasElement = {
         id,
         layerId: targetLayerId,
         type: 'bitmap',
-        x: Math.round((latest.width - w) / 2),
-        y: Math.round((latest.height - h) / 2),
-        width: w,
-        height: h,
+        x: placement.x,
+        y: placement.y,
+        width: placement.width,
+        height: placement.height,
         dataUrl,
         fill: 'transparent',
         stroke: 'transparent',
@@ -6927,8 +7757,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setFloatingPasteId(id);
       setPasteScale(initScale);
       setPasteOpacity(opts.opacity);
-      pasteBaseSizeRef.current = { width: baseW, height: baseH };
+      pasteBaseSizeRef.current = { width: placement.baseWidth, height: placement.baseHeight };
       showToastMsg('Imagen importada al lienzo: arrastra o ajusta escala y opacidad');
+    };
+    img.onerror = () => {
+      showToastMsg('No se pudo cargar la imagen seleccionada');
     };
     img.src = dataUrl;
   };
@@ -7112,16 +7945,29 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   // Transform Tool Actions (ibisPaint manual mesh + quad modes)
   const activateTransformTool = (mode: TransformMode = 'warp', projOverride?: Project) => {
     lastTransformModeRef.current = mode;
-    const targetProj = projOverride || projectRef.current;
+    const baseProj = projOverride || projectRef.current;
+    const effectiveLayerId = resolveAttachmentGroupRoot(
+      activeLayerIdRef.current,
+      baseProj.layers
+    );
+    const targetLayer = baseProj.layers.find((l) => l.id === effectiveLayerId);
+    const targetProj =
+      !projOverride && hasAnyActiveLayerTransform(targetLayer?.liveTransform)
+        ? handleBakeMoveObjectPosition(true, effectiveLayerId) || baseProj
+        : baseProj;
+    const effectiveSel = effectiveLayerId === activeLayerIdRef.current ? selection : null;
     const session = createTransformSession(
       targetProj,
       currentFrameIndexRef.current,
-      activeLayerIdRef.current,
-      selection,
+      effectiveLayerId,
+      effectiveSel,
       mode
     );
     setSelectedTool('transform');
     setFloatingPasteId(null);
+    if (effectiveLayerId !== activeLayerIdRef.current && selection) {
+      setSelection(null);
+    }
     if (!session) {
       setTransformSession(null);
       showToastMsg('Dibuja o selecciona algo primero para transformar');
@@ -7175,15 +8021,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const handleApplyTransform = () => {
     if (!transformSession) return;
-    const { dataUrl } = bakeTransformSession(project, transformSession);
+    const { dataUrl, bounds } = bakeTransformSession(project, transformSession);
     const bakedEl: CanvasElement = {
       id: `trans-${Date.now()}`,
       layerId: transformSession.layerId,
       type: 'bitmap',
-      x: 0,
-      y: 0,
-      width: project.width,
-      height: project.height,
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
       dataUrl,
       fill: 'transparent',
       stroke: 'transparent',
@@ -7191,11 +8037,26 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       opacity: 1,
     };
 
+    const delta = computeTransformSessionDelta(transformSession);
+    const uniformDeltaScale = Math.sqrt(Math.max(0.0025, delta.scaleX * delta.scaleY));
+
     const nextFrames = project.frames.map((f, idx) => {
       if (idx !== currentFrameIndex) return f;
+      const prevDelta = f.frameTransformDeltaByLayer?.[transformSession.layerId];
+      const nextRotDeg = (prevDelta?.rotDeg ?? 0) + delta.rotDeg;
+      const nextScale = Math.max(0.05, Math.min(20, (prevDelta?.scale ?? 1) * uniformDeltaScale));
+      const nextFrameDeltas =
+        Math.abs(nextRotDeg) > 0.01 || Math.abs(nextScale - 1) > 0.002
+          ? {
+              ...(f.frameTransformDeltaByLayer || {}),
+              [transformSession.layerId]: { rotDeg: nextRotDeg, scale: nextScale },
+            }
+          : f.frameTransformDeltaByLayer;
+
       if (transformSession.hadSelection && transformSession.selection) {
         return {
           ...f,
+          frameTransformDeltaByLayer: nextFrameDeltas,
           elements: [
             ...f.elements,
             createEraseMaskElement(transformSession.layerId, transformSession.selection),
@@ -7205,6 +8066,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       }
       return {
         ...f,
+        frameTransformDeltaByLayer: nextFrameDeltas,
         elements: [
           ...f.elements.filter((el) => el.layerId !== transformSession.layerId),
           bakedEl,
@@ -7221,10 +8083,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   // 3D-to-2D Rotation Tool Actions (Rotar 3D -> 2D)
   const activateRotate3D2DTool = () => {
+    const baseProj = projectRef.current;
+    const targetLayer = baseProj.layers.find((l) => l.id === activeLayerIdRef.current);
+    const readyProj = hasAnyActiveLayerTransform(targetLayer?.liveTransform)
+      ? handleBakeMoveObjectPosition(true, activeLayerIdRef.current) || baseProj
+      : baseProj;
     const session = createRotate3D2DSession(
-      project,
-      currentFrameIndex,
-      activeLayerId,
+      readyProj,
+      currentFrameIndexRef.current,
+      activeLayerIdRef.current,
       selection
     );
     setFloatingPasteId(null);
@@ -7326,10 +8193,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   // Mesh Deformation Tool Actions (Deformación de Malla N×N)
   const activateMeshWarpTool = (gridSize: MeshGridSize = 4) => {
+    const baseProj = projectRef.current;
+    const targetLayer = baseProj.layers.find((l) => l.id === activeLayerIdRef.current);
+    const readyProj = hasAnyActiveLayerTransform(targetLayer?.liveTransform)
+      ? handleBakeMoveObjectPosition(true, activeLayerIdRef.current) || baseProj
+      : baseProj;
     const session = createMeshWarpSession(
-      project,
-      currentFrameIndex,
-      activeLayerId,
+      readyProj,
+      currentFrameIndexRef.current,
+      activeLayerIdRef.current,
       selection,
       gridSize
     );
@@ -8320,9 +9192,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     return `${count} keyframes elegidos`;
   };
 
-  // Move Object (Mover Objeto + Rotación + Bucle Automático)
+  // Move Object (Mover Objeto + Rotación + Bucle Automático — unificado para grupos fijados)
+  const getMoveObjectTargetLayerId = (
+    layerId: string = activeLayerIdRef.current,
+    proj: Project = projectRef.current
+  ) => resolveAttachmentGroupRoot(layerId, proj.layers);
+
   const getActiveLayerLiveTransform = (): LayerLiveTransform => {
-    const curr = project.layers.find((l) => l.id === activeLayerId);
+    const targetId = resolveAttachmentGroupRoot(activeLayerId, project.layers);
+    const curr = project.layers.find((l) => l.id === targetId);
     return curr?.liveTransform || createDefaultLayerLiveTransform();
   };
 
@@ -8331,7 +9209,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     commitSnapshot = false
   ) => {
     const latestProject = projectRef.current;
-    const latestLayerId = activeLayerIdRef.current;
+    const latestLayerId = getMoveObjectTargetLayerId(activeLayerIdRef.current, latestProject);
     const nextLayers = latestProject.layers.map((l) => {
       if (l.id !== latestLayerId) return l;
       const base = l.liveTransform || createDefaultLayerLiveTransform();
@@ -8347,19 +9225,25 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const handleResetMoveObject = () => {
     const latest = projectRef.current;
+    const targetLayerId = getMoveObjectTargetLayerId(activeLayerIdRef.current, latest);
     const nextLayers = latest.layers.map((l) =>
-      l.id === activeLayerIdRef.current ? { ...l, liveTransform: null } : l
+      l.id === targetLayerId ? { ...l, liveTransform: null } : l
     );
     commitProjectChange({ ...latest, layers: nextLayers, updatedAt: Date.now() });
     showToastMsg('Posición, rotación y bucle restablecidos');
   };
 
-  const handleBakeMoveObjectPosition = (silent = false): Project | null => {
+  const handleBakeMoveObjectPosition = (
+    silent = false,
+    targetLayerIdOverride?: string
+  ): Project | null => {
     const latest = projectRef.current;
-    const layer = latest.layers.find((l) => l.id === activeLayerIdRef.current);
+    const targetLayerId =
+      targetLayerIdOverride || getMoveObjectTargetLayerId(activeLayerIdRef.current, latest);
+    const layer = latest.layers.find((l) => l.id === targetLayerId);
     const frame = latest.frames[currentFrameIndexRef.current];
     if (!layer || !frame) return null;
-    const layerEls = frame.elements.filter((el) => el.layerId === activeLayerIdRef.current);
+    const layerEls = frame.elements.filter((el) => el.layerId === targetLayerId);
     if (layerEls.length === 0) return null;
 
     const customPivot =
@@ -8370,45 +9254,71 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     const cy = customPivot ? customPivot.y : latest.height / 2;
     const evalT = evaluateLayerLiveTransform(layer.liveTransform, liveTimeSecRef.current);
 
-    const bakedCanvas = document.createElement('canvas');
-    bakedCanvas.width = latest.width;
-    bakedCanvas.height = latest.height;
-    const bCtx = bakedCanvas.getContext('2d');
-    if (!bCtx) return null;
-
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = latest.width;
-    tempCanvas.height = latest.height;
-    const tCtx = tempCanvas.getContext('2d');
-    if (!tCtx) return null;
-
     const captured = captureLayerArtwork(
       latest,
       currentFrameIndexRef.current,
-      activeLayerIdRef.current,
-      null
+      targetLayerId,
+      null,
+      true
     );
     if (!captured) return null;
-    tCtx.drawImage(captured.canvas, captured.bounds.x, captured.bounds.y);
+
+    const geom = getMoveObjectWorldGeometry(
+      captured.bounds,
+      latest.width,
+      latest.height,
+      evalT,
+      customPivot
+    );
+    let minX = 0;
+    let minY = 0;
+    let maxX = latest.width;
+    let maxY = latest.height;
+    for (const c of geom.corners) {
+      if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+      if (c.x < minX) minX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y > maxY) maxY = c.y;
+    }
+    const maxOutPad = Math.max(latest.width, latest.height);
+    const ox = Math.max(-maxOutPad, Math.floor(minX) - 16);
+    const oy = Math.max(-maxOutPad, Math.floor(minY) - 16);
+    const bakedW = Math.min(
+      latest.width + maxOutPad * 2,
+      Math.max(latest.width, Math.ceil(maxX) + 16 - ox)
+    );
+    const bakedH = Math.min(
+      latest.height + maxOutPad * 2,
+      Math.max(latest.height, Math.ceil(maxY) + 16 - oy)
+    );
+
+    const bakedCanvas = document.createElement('canvas');
+    bakedCanvas.width = bakedW;
+    bakedCanvas.height = bakedH;
+    const bCtx = bakedCanvas.getContext('2d');
+    if (!bCtx) return null;
 
     bCtx.save();
+    bCtx.translate(-ox, -oy);
     bCtx.translate(cx + evalT.offsetX, cy + evalT.offsetY);
     bCtx.rotate((evalT.rotation * Math.PI) / 180);
     bCtx.scale(evalT.scale * evalT.scaleX, evalT.scale * evalT.scaleY);
     bCtx.translate(-cx, -cy);
-    bCtx.drawImage(tempCanvas, 0, 0);
+    bCtx.drawImage(captured.canvas, captured.bounds.x, captured.bounds.y);
     bCtx.restore();
 
-    const dataUrl = bakedCanvas.toDataURL('image/png');
-    registerBitmapCanvas(dataUrl, bakedCanvas);
+    const cropped = cropCanvasToContentBounds(bakedCanvas, 6, ox, oy);
+    const dataUrl = cropped.canvas.toDataURL('image/png');
+    registerBitmapCanvas(dataUrl, cropped.canvas);
     const bakedEl: CanvasElement = {
       id: `moveobj-${Date.now()}`,
-      layerId: activeLayerIdRef.current,
+      layerId: targetLayerId,
       type: 'bitmap',
-      x: 0,
-      y: 0,
-      width: latest.width,
-      height: latest.height,
+      x: cropped.bounds.x,
+      y: cropped.bounds.y,
+      width: cropped.bounds.width,
+      height: cropped.bounds.height,
       dataUrl,
       fill: 'transparent',
       stroke: 'transparent',
@@ -8416,19 +9326,34 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       opacity: 1,
     };
 
-    const nextFrames = latest.frames.map((f, idx) =>
-      idx === currentFrameIndexRef.current
-        ? {
-            ...f,
-            elements: [
-              ...f.elements.filter((el) => el.layerId !== activeLayerIdRef.current),
-              bakedEl,
-            ],
-          }
-        : f
+    const deltaUniformScale = Math.sqrt(
+      Math.max(0.0025, evalT.scale * evalT.scaleX * evalT.scale * evalT.scaleY)
     );
+
+    const nextFrames = latest.frames.map((f, idx) => {
+      if (idx !== currentFrameIndexRef.current) return f;
+      const prevDelta = f.frameTransformDeltaByLayer?.[targetLayerId];
+      const nextRotDeg = (prevDelta?.rotDeg ?? 0) + evalT.rotation;
+      const nextScale = Math.max(0.05, Math.min(20, (prevDelta?.scale ?? 1) * deltaUniformScale));
+      const nextFrameDeltas =
+        Math.abs(nextRotDeg) > 0.01 || Math.abs(nextScale - 1) > 0.002
+          ? {
+              ...(f.frameTransformDeltaByLayer || {}),
+              [targetLayerId]: { rotDeg: nextRotDeg, scale: nextScale },
+            }
+          : f.frameTransformDeltaByLayer;
+
+      return {
+        ...f,
+        frameTransformDeltaByLayer: nextFrameDeltas,
+        elements: [
+          ...f.elements.filter((el) => el.layerId !== targetLayerId),
+          bakedEl,
+        ],
+      };
+    });
     const nextLayers = latest.layers.map((l) =>
-      l.id === activeLayerIdRef.current ? { ...l, liveTransform: null } : l
+      l.id === targetLayerId ? { ...l, liveTransform: null } : l
     );
     const updatedProj: Project = {
       ...latest,
@@ -8445,7 +9370,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const handleSwitchMoveObjectToMesh = () => {
     const latest = projectRef.current;
-    const layer = latest.layers.find((l) => l.id === activeLayerIdRef.current);
+    const targetLayerId = getMoveObjectTargetLayerId(activeLayerIdRef.current, latest);
+    const layer = latest.layers.find((l) => l.id === targetLayerId);
     let nextProj = latest;
     if (hasAnyActiveLayerTransform(layer?.liveTransform)) {
       nextProj = handleBakeMoveObjectPosition(true) || latest;
@@ -9509,6 +10435,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (t !== 'curve-deformer') setCurveDeformerSession(null);
     if (t !== 'envelope-deformer') setEnvelopeDeformerSession(null);
     if (t !== 'pencil-editor') setPencilEditorTarget(null);
+    if (t !== 'live-rig-capture' && liveRigBufferRef.current?.active) {
+      commitLiveRigCaptureTake(true);
+    }
     if (t !== 'mesh-scissor') {
       setBoneScissorMode(false);
       scissorCutRef.current = null;
@@ -9881,7 +10810,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
     if (t === 'curve-deformer') {
-      const sess = createCurveDeformerSession(project, currentFrameIndex, activeLayerId, selection);
+      const baseProj = projectRef.current;
+      const targetLayer = baseProj.layers.find((l) => l.id === activeLayerIdRef.current);
+      const readyProj = hasAnyActiveLayerTransform(targetLayer?.liveTransform)
+        ? handleBakeMoveObjectPosition(true, activeLayerIdRef.current) || baseProj
+        : baseProj;
+      const sess = createCurveDeformerSession(
+        readyProj,
+        currentFrameIndexRef.current,
+        activeLayerIdRef.current,
+        selection
+      );
       if (!sess) {
         showToastMsg('Dibuja o selecciona algo primero en la capa actual');
         return;
@@ -9891,7 +10830,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
     if (t === 'envelope-deformer') {
-      const sess = createEnvelopeDeformerSession(project, currentFrameIndex, activeLayerId, selection);
+      const baseProj = projectRef.current;
+      const targetLayer = baseProj.layers.find((l) => l.id === activeLayerIdRef.current);
+      const readyProj = hasAnyActiveLayerTransform(targetLayer?.liveTransform)
+        ? handleBakeMoveObjectPosition(true, activeLayerIdRef.current) || baseProj
+        : baseProj;
+      const sess = createEnvelopeDeformerSession(
+        readyProj,
+        currentFrameIndexRef.current,
+        activeLayerIdRef.current,
+        selection
+      );
       if (!sess) {
         showToastMsg('Dibuja o selecciona algo primero en la capa actual');
         return;
@@ -9981,6 +10930,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       setPegActiveHandle(null);
       pegActiveHandleRef.current = null;
       pegDragRef.current = null;
+      return;
+    }
+    if (t === 'layer-pin') {
+      setSelectedTool('layer-pin');
+      pinDragRef.current = null;
       return;
     }
     if (t === 'inverse-kinematics') {
@@ -10311,6 +11265,58 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
     setSelectedTool(t);
+    if (t === 'live-rig-capture') {
+      setBoneScissorMode(false);
+      setShowBoneMesh(true);
+      setBoneChainMode(true);
+      if (bonesRef.current.length > 0) {
+        if (puppetMeshesRef.current.length === 0) {
+          const captured = captureMultiLayerPuppetMeshes(
+            projectRef.current,
+            currentFrameIndexRef.current,
+            getEffectiveAnchoredLayerIds()
+          );
+          if (captured.length > 0) {
+            setPuppetMeshes(captured);
+            setPuppetMesh(captured[0]);
+          } else if (!puppetMesh) {
+            const single = captureLayerPuppetMesh(
+              projectRef.current,
+              currentFrameIndexRef.current,
+              activeLayerIdRef.current
+            );
+            if (single) {
+              setPuppetMesh(single);
+              setPuppetMeshes([single]);
+            }
+          }
+        }
+        setBoneMode('animate');
+      } else {
+        const assembled = assembleAutoRigForLayer(
+          projectRef.current,
+          currentFrameIndexRef.current,
+          activeLayerIdRef.current,
+          'auto'
+        );
+        if (assembled) {
+          bonePhysicsMemRef.current = createBonePhysicsMemory();
+          bonesRef.current = assembled.bones;
+          setBones(assembled.bones);
+          setPuppetMeshes(assembled.meshes);
+          setPuppetMesh(assembled.meshes[0] || null);
+          setAnchoredRigLayerIds(assembled.layerIds);
+          setSelectedBoneId(assembled.bones[assembled.bones.length - 1]?.id || null);
+          setBoneMode('animate');
+          persistCurrentFrameRig(assembled.bones, assembled.layerIds, { bakePose: false });
+          showToastMsg('Captura Rig en Vivo lista · Arrastra cualquier extremidad para grabar');
+        } else {
+          setBoneMode('place');
+          showToastMsg('Coloca huesos o dibuja un personaje para capturar movimiento en vivo');
+        }
+      }
+      return;
+    }
     if (t === 'bone-puppet' || t === 'bone-deformer') {
       const savedRig = projectRef.current.frames[currentFrameIndexRef.current]?.rigBones;
       setBoneMode(savedRig && savedRig.length > 0 ? 'animate' : 'place');
@@ -10377,6 +11383,70 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     setPan(nextPan);
   };
 
+  const getLayerRenderMatrix = (layerIdOverride?: string) => {
+    const latest = projectRef.current;
+    const fIdx = Math.max(0, Math.min(latest.frames.length - 1, currentFrameIndexRef.current));
+    const targetId = layerIdOverride || activeLayerIdRef.current || latest.layers[0]?.id;
+    const layer = latest.layers.find((l) => l.id === targetId);
+    const currFrame = latest.frames[fIdx];
+    if (!targetId || !layer) {
+      return [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number];
+    }
+    const mpPrefix = latest.multiplaneCamera?.enabled
+      ? computeMultiplaneLayerTransform(layer.zDepth ?? 0, latest.multiplaneCamera)
+      : null;
+    return computeLayerRenderTransformMatrix({
+      layerId: targetId,
+      layers: latest.layers,
+      elements: currFrame?.elements || [],
+      width: latest.width,
+      height: latest.height,
+      framePegPoses: currFrame?.pegPoses,
+      liveTimeSec: liveTimeSecRef.current,
+      allFrames: latest.frames,
+      currentFrameIndex: fIdx,
+      evaluateLiveTransform: evaluateLayerLiveTransform,
+      frameTransformDeltas: currFrame?.frameTransformDeltaByLayer,
+      multiplanePrefix: mpPrefix,
+      rigContext: getFrameRigContext(),
+    });
+  };
+
+  const getLayerParentMatrix = (layerIdOverride?: string): AttachmentAffine2D => {
+    const latest = projectRef.current;
+    const fIdx = Math.max(0, Math.min(latest.frames.length - 1, currentFrameIndexRef.current));
+    const targetId = layerIdOverride || activeLayerIdRef.current || latest.layers[0]?.id;
+    const layer = latest.layers.find((l) => l.id === targetId);
+    const currFrame = latest.frames[fIdx];
+    if (!targetId || !layer) {
+      return [1, 0, 0, 1, 0, 0];
+    }
+    const mpPrefix = latest.multiplaneCamera?.enabled
+      ? computeMultiplaneLayerTransform(layer.zDepth ?? 0, latest.multiplaneCamera)
+      : null;
+    return computeLayerParentTransformMatrix({
+      layerId: targetId,
+      layers: latest.layers,
+      elements: currFrame?.elements || [],
+      width: latest.width,
+      height: latest.height,
+      framePegPoses: currFrame?.pegPoses,
+      liveTimeSec: liveTimeSecRef.current,
+      allFrames: latest.frames,
+      currentFrameIndex: fIdx,
+      evaluateLiveTransform: evaluateLayerLiveTransform,
+      frameTransformDeltas: currFrame?.frameTransformDeltaByLayer,
+      multiplanePrefix: mpPrefix,
+      rigContext: getFrameRigContext(),
+    });
+  };
+
+  const toLayerLocalPt = (worldPt: Point, layerIdOverride?: string): Point =>
+    worldToLayerLocalPoint(worldPt, getLayerRenderMatrix(layerIdOverride));
+
+  const toLayerParentLocalPt = (worldPt: Point, layerIdOverride?: string): Point =>
+    worldToLayerLocalPoint(worldPt, getLayerParentMatrix(layerIdOverride));
+
   const canvasToViewportOffset = (pt: Point, vpRect: DOMRect) => {
     const totalScale = baseScale * zoom;
     const flipSign = flipX ? -1 : 1;
@@ -10414,6 +11484,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const count = activePointersRef.current.size;
+    syncTouchPinchGuard(count);
 
     if (e.pointerType === 'touch') {
       if (count === 1 && !touchTapRef.current) {
@@ -10432,31 +11503,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (count === 2) {
-      isDrawingRef.current = false;
-      draggingBoneIdRef.current = null;
-      handLastRef.current = null;
-      drawPointsRef.current = [];
-      smoothPointRef.current = null;
-      shapeStartRef.current = null;
-      perspectiveSnapOriginRef.current = null;
-      cameraDragLastRef.current = null;
-      bezierDragIdxRef.current = null;
-      draggingSymmetryCenterRef.current = false;
-      liquifyLastPtRef.current = null;
-      smudgeLastPtRef.current = null;
-      cropDragLastRef.current = null;
-      pixelCellsSetRef.current.clear();
-      setActiveStroke(null);
-      setPreviewShape(null);
-      setLassoPreviewPoints(null);
-      setLassoFillPreview(null);
-      trajectoryDrawPtsRef.current = [];
-      setTrajectoryActiveStroke(null);
-      setMarqueePreview(null);
-      setPolygonPreview(null);
-      setPixelStrokePreview(null);
-      setScatterCursor(null);
-      setPointerCircle(null);
+      cancelAllActiveCanvasInteractions();
 
       const pts = Array.from(activePointersRef.current.values());
       const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
@@ -10479,6 +11526,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (count > 2 || isPlaying) return;
+    if (isSinglePointerBlockedByPinch(touchPinchGuardRef.current, performance.now())) return;
 
     const vpRect = viewportRef.current?.getBoundingClientRect();
     if (!vpRect) return;
@@ -10502,7 +11550,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     );
 
     if (floatingPasteId) {
-      pasteDragLastRef.current = pt;
+      const latest = projectRef.current;
+      const fIdx = currentFrameIndexRef.current;
+      const pastedEl = latest.frames[fIdx]?.elements.find((el) => el.id === floatingPasteId);
+      pasteDragLastRef.current = pastedEl ? toLayerLocalPt(pt, pastedEl.layerId) : pt;
       return;
     }
 
@@ -10522,35 +11573,58 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     // Move Object Tool interaction (Manual ibisPaint-style corners, edges, rotate, move)
     if (selectedTool === 'move-object') {
-      const currLayerEls = (project.frames[currentFrameIndex]?.elements || []).filter(
-        (el) => el.layerId === activeLayerId
-      );
-      const bounds = computeLayerElementsBounds(project.width, project.height, currLayerEls) || {
-        x: project.width * 0.25,
-        y: project.height * 0.25,
-        width: project.width * 0.5,
-        height: project.height * 0.5,
+      const latestProj = projectRef.current;
+      const fIdx = currentFrameIndexRef.current;
+      const moveTargetLayerId = getMoveObjectTargetLayerId(activeLayerIdRef.current, latestProj);
+      const currFrame = latestProj.frames[fIdx];
+      const currLayer = latestProj.layers.find((l) => l.id === moveTargetLayerId);
+      const bounds = computeAttachmentGroupWorldBounds(
+        moveTargetLayerId,
+        latestProj.layers,
+        currFrame?.elements || [],
+        latestProj.width,
+        latestProj.height,
+        currFrame?.pegPoses,
+        liveTimeSecRef.current,
+        latestProj.frames,
+        fIdx,
+        evaluateLayerLiveTransform,
+        currFrame?.frameTransformDeltaByLayer
+      ) || {
+        x: latestProj.width * 0.25,
+        y: latestProj.height * 0.25,
+        width: latestProj.width * 0.5,
+        height: latestProj.height * 0.5,
       };
-      const lt = getActiveLayerLiveTransform();
+      const lt = currLayer?.liveTransform || createDefaultLayerLiveTransform();
       const customPivot =
         lt.motionLoop?.mode === 'custom-path' ? lt.motionLoop.customPathPivot : undefined;
       const evalT = evaluateLayerLiveTransform(lt, liveTimeSecRef.current);
-      const geom = getMoveObjectWorldGeometry(
+      const parentMatrix = getLayerParentMatrix(moveTargetLayerId);
+      const geomWorld = getMoveObjectWorldGeometry(
         bounds,
-        project.width,
-        project.height,
+        latestProj.width,
+        latestProj.height,
+        evalT,
+        customPivot,
+        parentMatrix
+      );
+      const geomLocal = getMoveObjectWorldGeometry(
+        bounds,
+        latestProj.width,
+        latestProj.height,
         evalT,
         customPivot
       );
       const hitRadius = Math.max(26, 42 / (baseScale * zoom));
 
       let picked: MoveObjectHandle = null;
-      if (Math.hypot(geom.rotateHandle.x - pt.x, geom.rotateHandle.y - pt.y) <= hitRadius) {
+      if (Math.hypot(geomWorld.rotateHandle.x - pt.x, geomWorld.rotateHandle.y - pt.y) <= hitRadius * 1.45) {
         picked = 'rotate';
       } else {
         let bestCorner = -1;
         let bestD = hitRadius;
-        geom.corners.forEach((cp, idx) => {
+        geomWorld.corners.forEach((cp, idx) => {
           const d = Math.hypot(cp.x - pt.x, cp.y - pt.y);
           if (d <= bestD) {
             bestD = d;
@@ -10562,7 +11636,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         } else {
           let bestEdge = -1;
           let bestED = hitRadius;
-          geom.edgeMidpoints.forEach((mp, idx) => {
+          geomWorld.edgeMidpoints.forEach((mp, idx) => {
             const d = Math.hypot(mp.x - pt.x, mp.y - pt.y);
             if (d <= bestED) {
               bestED = d;
@@ -10571,31 +11645,31 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           });
           if (bestEdge >= 0) {
             picked = `edge:${bestEdge}` as MoveObjectHandle;
-          } else if (isPointInQuad(pt, geom.corners)) {
-            picked = 'move';
           } else {
-            picked = 'rotate';
+            picked = 'move';
           }
         }
       }
 
+      const localPt = worldToLayerLocalPoint(pt, parentMatrix);
       moveObjectHandleRef.current = picked;
       setMoveObjectHandle(picked);
-      moveObjectLastPtRef.current = pt;
+      moveObjectLastPtRef.current = localPt;
       moveObjectDragStartRef.current = {
-        startPt: pt,
+        startPt: localPt,
         startOffsetX: lt.offsetX || 0,
         startOffsetY: lt.offsetY || 0,
         startRotation: lt.rotation || 0,
         startScale: lt.scale || 1,
         startScaleX: lt.scaleX ?? 1,
         startScaleY: lt.scaleY ?? 1,
-        pivotBaseX: customPivot ? customPivot.x : project.width / 2,
-        pivotBaseY: customPivot ? customPivot.y : project.height / 2,
-        boxCenter: geom.boxCenter,
-        corners: geom.corners,
-        edgeMidpoints: geom.edgeMidpoints,
+        pivotBaseX: customPivot ? customPivot.x : latestProj.width / 2,
+        pivotBaseY: customPivot ? customPivot.y : latestProj.height / 2,
+        boxCenter: geomLocal.boxCenter,
+        corners: geomLocal.corners,
+        edgeMidpoints: geomLocal.edgeMidpoints,
         bounds,
+        parentMatrix,
       };
       return;
     }
@@ -10606,19 +11680,20 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         activateTransformTool(lastTransformModeRef.current || 'warp');
         return;
       }
+      const trPt = toLayerParentLocalPt(pt, transformSession.layerId);
       const hitRadius = Math.max(26, 40 / (baseScale * zoom));
       if (transformSession.mode === 'warp') {
         const rotPos = getWarpTopRotateHandlePos(transformSession, project.width);
-        if (Math.hypot(rotPos.x - pt.x, rotPos.y - pt.y) <= hitRadius) {
+        if (Math.hypot(rotPos.x - trPt.x, rotPos.y - trPt.y) <= hitRadius * 1.45) {
           activeTransformHandleRef.current = 'rotate';
           setActiveTransformHandle('rotate');
-          transformDragLastRef.current = pt;
+          transformDragLastRef.current = trPt;
           return;
         }
         let bestIdx = -1;
         let bestD = hitRadius;
         transformSession.warpPoints.forEach((wp, idx) => {
-          const d = Math.hypot(wp.x - pt.x, wp.y - pt.y);
+          const d = Math.hypot(wp.x - trPt.x, wp.y - trPt.y);
           if (d <= bestD) {
             bestD = d;
             bestIdx = idx;
@@ -10627,28 +11702,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         if (bestIdx >= 0) {
           activeTransformHandleRef.current = bestIdx;
           setActiveTransformHandle(bestIdx);
-          transformDragLastRef.current = pt;
-        } else if (isPointInWarpMesh(pt, transformSession)) {
+          transformDragLastRef.current = trPt;
+        } else {
           activeTransformHandleRef.current = 'move';
           setActiveTransformHandle('move');
-          transformDragLastRef.current = pt;
-        } else {
-          activeTransformHandleRef.current = 'rotate';
-          setActiveTransformHandle('rotate');
-          transformDragLastRef.current = pt;
+          transformDragLastRef.current = trPt;
         }
       } else {
         const rotPos = getRotateHandlePos(transformSession.corners, project.width);
-        if (Math.hypot(rotPos.x - pt.x, rotPos.y - pt.y) <= hitRadius) {
+        if (Math.hypot(rotPos.x - trPt.x, rotPos.y - trPt.y) <= hitRadius * 1.45) {
           activeTransformHandleRef.current = 'rotate';
           setActiveTransformHandle('rotate');
-          transformDragLastRef.current = pt;
+          transformDragLastRef.current = trPt;
           return;
         }
         let bestCorner = -1;
         let bestD = hitRadius;
         transformSession.corners.forEach((cp, idx) => {
-          const d = Math.hypot(cp.x - pt.x, cp.y - pt.y);
+          const d = Math.hypot(cp.x - trPt.x, cp.y - trPt.y);
           if (d <= bestD) {
             bestD = d;
             bestCorner = idx;
@@ -10657,13 +11728,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         if (bestCorner >= 0) {
           activeTransformHandleRef.current = bestCorner;
           setActiveTransformHandle(bestCorner);
-          transformDragLastRef.current = pt;
+          transformDragLastRef.current = trPt;
         } else {
           const edgeMids = getTransformEdgeMidpoints(transformSession.corners);
           let bestEdge = -1;
           let bestED = hitRadius;
           edgeMids.forEach((mp, idx) => {
-            const d = Math.hypot(mp.x - pt.x, mp.y - pt.y);
+            const d = Math.hypot(mp.x - trPt.x, mp.y - trPt.y);
             if (d <= bestED) {
               bestED = d;
               bestEdge = idx;
@@ -10672,15 +11743,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           if (bestEdge >= 0) {
             activeTransformHandleRef.current = `edge:${bestEdge}` as TransformHandle;
             setActiveTransformHandle(`edge:${bestEdge}` as TransformHandle);
-            transformDragLastRef.current = pt;
-          } else if (isPointInQuad(pt, transformSession.corners)) {
+            transformDragLastRef.current = trPt;
+          } else {
             activeTransformHandleRef.current = 'move';
             setActiveTransformHandle('move');
-            transformDragLastRef.current = pt;
-          } else {
-            activeTransformHandleRef.current = 'rotate';
-            setActiveTransformHandle('rotate');
-            transformDragLastRef.current = pt;
+            transformDragLastRef.current = trPt;
           }
         }
       }
@@ -10881,18 +11948,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         activateMeshWarpTool();
         return;
       }
+      const mwPt = toLayerParentLocalPt(pt, meshWarpSession.layerId);
       if (meshWarpSession.interactionMode === 'push') {
         activeMeshVertexRef.current = -1;
         setActiveMeshVertex(-1);
-        meshLastPtRef.current = pt;
-        setMeshPushCursor(pt);
+        meshLastPtRef.current = mwPt;
+        setMeshPushCursor(mwPt);
         return;
       }
       const hitRadius = Math.max(24, 38 / (baseScale * zoom));
       let bestIdx = -1;
       let bestD = hitRadius;
       meshWarpSession.points.forEach((mp, idx) => {
-        const d = Math.hypot(mp.x - pt.x, mp.y - pt.y);
+        const d = Math.hypot(mp.x - mwPt.x, mp.y - mwPt.y);
         if (d <= bestD) {
           bestD = d;
           bestIdx = idx;
@@ -10901,7 +11969,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       if (bestIdx >= 0) {
         activeMeshVertexRef.current = bestIdx;
         setActiveMeshVertex(bestIdx);
-        meshLastPtRef.current = pt;
+        meshLastPtRef.current = mwPt;
       }
       return;
     }
@@ -10925,15 +11993,55 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    // Layer Fixation (Fijación) offset drag
+    if (selectedTool === 'layer-pin') {
+      const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+      if (activeLayer?.attachment?.enabled) {
+        if (activeLayer.locked) {
+          showToastMsg(`La capa "${activeLayer.name}" está bloqueada`);
+          return;
+        }
+        const currFrame = project.frames[currentFrameIndex];
+        const attachInfo = computeLayerAttachmentMatrix(
+          activeLayer,
+          project.layers,
+          currFrame?.elements || [],
+          project.width,
+          project.height,
+          currFrame?.pegPoses,
+          liveTimeSecRef.current,
+          project.frames,
+          currentFrameIndex,
+          evaluateLayerLiveTransform,
+          null,
+          currFrame?.frameTransformDeltaByLayer,
+          getFrameRigContext()
+        );
+        const [a, b, c, d] = attachInfo.matrix;
+        const det = a * d - b * c;
+        const invLin: [number, number, number, number] =
+          Math.abs(det) > 1e-6 ? [d / det, -b / det, -c / det, a / det] : [1, 0, 0, 1];
+        pinDragRef.current = {
+          layerId: activeLayer.id,
+          startPt: pt,
+          initOffsetX: activeLayer.attachment.offsetX ?? 0,
+          initOffsetY: activeLayer.attachment.offsetY ?? 0,
+          invLin,
+        };
+      }
+      return;
+    }
+
     // Hierarchical Layer Pegs interaction
     if (selectedTool === 'pegs') {
       const currFrame = project.frames[currentFrameIndex];
       const currEls = currFrame?.elements || [];
       const framePegPoses = currFrame?.pegPoses;
       const hitRadius = Math.max(26, 40 / (baseScale * zoom));
+      const defaultPegTargetId = resolveAttachmentGroupRoot(activeLayerId, project.layers);
 
       const activeInfo = getLayerWorldPegInfo(
-        activeLayerId,
+        defaultPegTargetId,
         project.layers,
         currEls,
         project.width,
@@ -10941,7 +12049,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         framePegPoses
       );
 
-      let targetLayerId = activeLayerId;
+      let targetLayerId = defaultPegTargetId;
       let dragMode: 'move' | 'rotate' | 'pivot' | null = null;
 
       if (Math.hypot(activeInfo.rotHandleWorld.x - pt.x, activeInfo.rotHandleWorld.y - pt.y) <= hitRadius) {
@@ -10951,7 +12059,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       } else {
         // Allow tapping another visible layer's pivot dot to switch layers quickly
         for (const layer of project.layers) {
-          if (!layer.visible || layer.id === activeLayerId) continue;
+          if (!layer.visible || layer.id === defaultPegTargetId) continue;
+          const resolvedOtherId = resolveAttachmentGroupRoot(layer.id, project.layers);
           const otherInfo = getLayerWorldPegInfo(
             layer.id,
             project.layers,
@@ -10961,9 +12070,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             framePegPoses
           );
           if (Math.hypot(otherInfo.worldPivot.x - pt.x, otherInfo.worldPivot.y - pt.y) <= hitRadius * 0.85) {
-            targetLayerId = layer.id;
-            setActiveLayerId(layer.id);
-            activeLayerIdRef.current = layer.id;
+            targetLayerId = resolvedOtherId;
+            setActiveLayerId(resolvedOtherId);
+            activeLayerIdRef.current = resolvedOtherId;
             dragMode = pegMode === 'pivot' ? 'pivot' : 'move';
             break;
           }
@@ -11009,11 +12118,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
-    // Bone Puppet / Bone Deformer / Inverse Kinematics / Mesh Scissor interaction
+    // Bone Puppet / Bone Deformer / Inverse Kinematics / Live Rig Capture / Mesh Scissor interaction
     if (
       selectedTool === 'bone-puppet' ||
       selectedTool === 'bone-deformer' ||
       selectedTool === 'inverse-kinematics' ||
+      selectedTool === 'live-rig-capture' ||
       selectedTool === 'mesh-scissor'
     ) {
       if (selectedTool === 'mesh-scissor' || boneScissorMode) {
@@ -11036,18 +12146,19 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             return layer.id;
           }
         }
-        // Fallback: check layer artwork bounds if no mesh exists yet for a visible layer
+        // Fallback: check layer artwork bounds in layer-local space (accounts for fixation & rig displacement)
         for (let i = project.layers.length - 1; i >= 0; i--) {
           const layer = project.layers[i];
           if (!layer.visible) continue;
           const detected = detectLayerMaterial(project, currentFrameIndex, layer.id, materials);
           if (!detected.hasArtwork) continue;
+          const localPt = toLayerLocalPt(pt, layer.id);
           const b = detected.bounds;
           if (
-            pt.x >= b.x - hitPad &&
-            pt.x <= b.x + b.width + hitPad &&
-            pt.y >= b.y - hitPad &&
-            pt.y <= b.y + b.height + hitPad
+            localPt.x >= b.x - hitPad &&
+            localPt.x <= b.x + b.width + hitPad &&
+            localPt.y >= b.y - hitPad &&
+            localPt.y <= b.y + b.height + hitPad
           ) {
             return layer.id;
           }
@@ -11066,6 +12177,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         if (hit) {
           setSelectedBoneId(hit.id);
           draggingBoneIdRef.current = hit.id;
+          if (selectedTool === 'live-rig-capture') {
+            liveRigWaitingSettleRef.current = false;
+            if (
+              liveRigCaptureModeRef.current === 'auto-drag' &&
+              !liveRigBufferRef.current?.active
+            ) {
+              startLiveRigCaptureTake('auto-drag');
+            }
+          }
         } else {
           const hitLayerId = findHitRigLayerId();
           if (hitLayerId) {
@@ -11146,11 +12266,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     // Curve Deformer interaction
     if (selectedTool === 'curve-deformer') {
       if (!curveDeformerSession) return;
+      const cdPt = toLayerParentLocalPt(pt, curveDeformerSession.layerId);
       const hitRadius = Math.max(24, 38 / (baseScale * zoom));
       let bestIdx = -1;
       let bestD = hitRadius;
       curveDeformerSession.handles.forEach((hPt, idx) => {
-        const d = Math.hypot(hPt.x - pt.x, hPt.y - pt.y);
+        const d = Math.hypot(hPt.x - cdPt.x, hPt.y - cdPt.y);
         if (d <= bestD) {
           bestD = d;
           bestIdx = idx;
@@ -11166,11 +12287,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     // Envelope Deformer interaction
     if (selectedTool === 'envelope-deformer') {
       if (!envelopeDeformerSession) return;
+      const evPt = toLayerParentLocalPt(pt, envelopeDeformerSession.layerId);
       const hitRadius = Math.max(24, 38 / (baseScale * zoom));
       let bestIdx = -1;
       let bestD = hitRadius;
       envelopeDeformerSession.nodes.forEach((nPt, idx) => {
-        const d = Math.hypot(nPt.x - pt.x, nPt.y - pt.y);
+        const d = Math.hypot(nPt.x - evPt.x, nPt.y - evPt.y);
         if (d <= bestD) {
           bestD = d;
           bestIdx = idx;
@@ -11300,16 +12422,17 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'close-gap') {
+      const localPt = toLayerLocalPt(pt);
       isDrawingRef.current = true;
-      closeGapStartRef.current = pt;
+      closeGapStartRef.current = localPt;
       setPreviewShape({
         id: '__preview_gap__',
         layerId: activeLayerId,
         type: 'line',
-        x: pt.x,
-        y: pt.y,
-        endX: pt.x,
-        endY: pt.y,
+        x: localPt.x,
+        y: localPt.y,
+        endX: localPt.x,
+        endY: localPt.y,
         fill: 'transparent',
         stroke: '#38bdf8',
         strokeWidth: 2,
@@ -11338,9 +12461,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'lasso-fill' || selectedTool === 'mirror-lasso-fill') {
-      drawPointsRef.current = [pt];
+      const localPt = toLayerLocalPt(pt);
+      drawPointsRef.current = [localPt];
       setLassoFillPreview({
-        points: [pt],
+        points: [localPt],
         color: brushColor,
         opacity: brushOpacity,
         layerId: activeLayerId,
@@ -11368,8 +12492,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'pixel-mosaic-brush') {
-      const gx = Math.floor(pt.x / mosaicCellSize);
-      const gy = Math.floor(pt.y / mosaicCellSize);
+      const localPt = toLayerLocalPt(pt);
+      const gx = Math.floor(localPt.x / mosaicCellSize);
+      const gy = Math.floor(localPt.y / mosaicCellSize);
       const key = `${gx},${gy}`;
       mosaicCellsSetRef.current = new Set([key]);
       const initCell: MosaicCell = {
@@ -11383,6 +12508,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'spatter-mask-sprayer') {
+      const localPt = toLayerLocalPt(pt);
       const sess = createSpatterSpraySession(
         project.width,
         project.height,
@@ -11391,7 +12517,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       );
       if (sess) {
         spatterSessionRef.current = sess;
-        stepSpatterSpray(sess, pt, brushSize, brushColor, brushOpacity);
+        stepSpatterSpray(sess, localPt, brushSize, brushColor, brushOpacity);
         spatterLastUrlRef.current = performance.now();
         setSpatterPreviewUrl(sess.canvas.toDataURL('image/png'));
       }
@@ -11403,7 +12529,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'shape-arrow-tool' ||
       selectedTool === 'shape-speech-cloud'
     ) {
-      const sPt = snapPtIfGrid(pt);
+      const sPt = snapPtIfGrid(toLayerLocalPt(pt));
       shapeStartRef.current = sPt;
       const kind =
         selectedTool === 'shape-triangle-tool'
@@ -11448,10 +12574,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         draggingSymmetryCenterRef.current = true;
         return;
       }
+      const localSymPt = toLayerLocalPt(pt);
       const symStartPt =
         ellipseGuide?.enabled && ellipseGuide.snapEnabled
-          ? snapPointToEllipseGuide(pt, ellipseGuide)
-          : pt;
+          ? snapPointToEllipseGuide(localSymPt, ellipseGuide)
+          : localSymPt;
       isDrawingRef.current = true;
       smoothPointRef.current = symStartPt;
       drawPointsRef.current = [symStartPt];
@@ -11522,13 +12649,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return;
       }
 
-      perspectiveSnapOriginRef.current = pt;
-      smoothPointRef.current = pt;
-      drawPointsRef.current = [pt];
+      const localPerspPt = toLayerLocalPt(pt);
+      perspectiveSnapOriginRef.current = localPerspPt;
+      smoothPointRef.current = localPerspPt;
+      drawPointsRef.current = [localPerspPt];
       smoothWidthRef.current = brushSize;
       drawPointWidthsRef.current = [brushSize];
       setActiveStroke({
-        points: [pt],
+        points: [localPerspPt],
         pointWidths: [brushSize],
         color: brushColor,
         width: brushSize,
@@ -11957,7 +13085,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     ) {
       const isEr = selectedTool === 'eraser';
       const isInv = selectedTool === 'invisible-stroke';
-      let startPt = !isEr ? snapPtIfGrid(pt) : pt;
+      const localDrawPt = toLayerLocalPt(pt);
+      let startPt = !isEr ? snapPtIfGrid(localDrawPt) : localDrawPt;
       if (ellipseGuide?.enabled && ellipseGuide.snapEnabled) {
         startPt = snapPointToEllipseGuide(startPt, ellipseGuide);
       }
@@ -12052,7 +13181,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'circle' ||
       selectedTool === 'star'
     ) {
-      shapeStartRef.current = snapPtIfGrid(pt);
+      shapeStartRef.current = snapPtIfGrid(toLayerLocalPt(pt));
     }
   };
 
@@ -12138,6 +13267,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (activePointersRef.current.size !== 1 || !vpRect) return;
+    if (isSinglePointerBlockedByPinch(touchPinchGuardRef.current, performance.now())) return;
 
     if (selectedTool === 'hand' && handLastRef.current) {
       const dx = e.clientX - handLastRef.current.x;
@@ -12228,7 +13358,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (selectedTool === 'move-object' && moveObjectHandleRef.current && moveObjectDragStartRef.current) {
       const handle = moveObjectHandleRef.current;
       const start = moveObjectDragStartRef.current;
-      moveObjectLastPtRef.current = pt;
+      const moPt = worldToLayerLocalPoint(pt, start.parentMatrix);
+      moveObjectLastPtRef.current = moPt;
 
       const bcLocalX = start.bounds.x + start.bounds.width / 2 - start.pivotBaseX;
       const bcLocalY = start.bounds.y + start.bounds.height / 2 - start.pivotBaseY;
@@ -12253,8 +13384,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       };
 
       if (handle === 'move') {
-        const dx = pt.x - start.startPt.x;
-        const dy = pt.y - start.startPt.y;
+        const dx = moPt.x - start.startPt.x;
+        const dy = moPt.y - start.startPt.y;
         updateActiveLayerLiveTransform((curr) => ({
           ...curr,
           offsetX: Math.round((start.startOffsetX + dx) * 10) / 10,
@@ -12265,7 +13396,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           start.startPt.y - start.boxCenter.y,
           start.startPt.x - start.boxCenter.x
         );
-        const a1 = Math.atan2(pt.y - start.boxCenter.y, pt.x - start.boxCenter.x);
+        const a1 = Math.atan2(moPt.y - start.boxCenter.y, moPt.x - start.boxCenter.x);
         let dDeg = ((a1 - a0) * 180) / Math.PI;
         if (dDeg > 180) dDeg -= 360;
         if (dDeg < -180) dDeg += 360;
@@ -12297,7 +13428,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         if (origLen >= 1) {
           const ux = diagX / origLen;
           const uy = diagY / origLen;
-          const proj = (pt.x - anchor.x) * ux + (pt.y - anchor.y) * uy;
+          const proj = (moPt.x - anchor.x) * ux + (moPt.y - anchor.y) * uy;
           const newLen = Math.max(24, proj);
           const factor = Math.max(0.12, Math.min(8, newLen / origLen));
           const nextScale =
@@ -12332,7 +13463,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         if (origLen >= 1) {
           const ux = vx / origLen;
           const uy = vy / origLen;
-          const proj = (pt.x - oppMid.x) * ux + (pt.y - oppMid.y) * uy;
+          const proj = (moPt.x - oppMid.x) * ux + (moPt.y - oppMid.y) * uy;
           const newLen = Math.max(20, proj);
           const factor = Math.max(0.12, Math.min(8, newLen / origLen));
           const isVertical = eIdx === 0 || eIdx === 2;
@@ -12370,15 +13501,16 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (selectedTool === 'transform' && transformSession && activeTransformHandleRef.current !== null) {
       const handle = activeTransformHandleRef.current;
-      const lastPt = transformDragLastRef.current || pt;
-      const dx = pt.x - lastPt.x;
-      const dy = pt.y - lastPt.y;
-      transformDragLastRef.current = pt;
+      const trPt = toLayerParentLocalPt(pt, transformSession.layerId);
+      const lastPt = transformDragLastRef.current || trPt;
+      const dx = trPt.x - lastPt.x;
+      const dy = trPt.y - lastPt.y;
+      transformDragLastRef.current = trPt;
 
       setTransformSession((prev) => {
         if (!prev) return null;
         if (prev.mode === 'warp' && typeof handle === 'number') {
-          return applyTransformWarpNodeDrag(prev, handle, pt);
+          return applyTransformWarpNodeDrag(prev, handle, trPt);
         }
         if (handle === 'move') {
           return moveTransformSession(prev, dx, dy);
@@ -12386,27 +13518,27 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         if (handle === 'rotate') {
           const center = getTransformSessionCenter(prev);
           const a0 = Math.atan2(lastPt.y - center.y, lastPt.x - center.x);
-          const a1 = Math.atan2(pt.y - center.y, pt.x - center.x);
+          const a1 = Math.atan2(trPt.y - center.y, trPt.x - center.x);
           return rotateTransformSession(prev, center, a1 - a0);
         }
         if (typeof handle === 'string' && handle.startsWith('edge:')) {
           const eIdx = Number(handle.slice(5)) as 0 | 1 | 2 | 3;
           return {
             ...prev,
-            corners: scaleQuadFromEdge(prev.corners, eIdx, pt, prev.mode),
+            corners: scaleQuadFromEdge(prev.corners, eIdx, trPt, prev.mode),
           };
         }
         if (typeof handle === 'number') {
           if (prev.mode === 'uniform') {
             return {
               ...prev,
-              corners: scaleQuadUniformFromCorner(prev.corners, handle, pt),
+              corners: scaleQuadUniformFromCorner(prev.corners, handle, trPt),
             };
           }
           const nextCorners = [...prev.corners] as [Point, Point, Point, Point];
-          const deltaX = pt.x - nextCorners[handle].x;
-          const deltaY = pt.y - nextCorners[handle].y;
-          nextCorners[handle] = pt;
+          const deltaX = trPt.x - nextCorners[handle].x;
+          const deltaY = trPt.y - nextCorners[handle].y;
+          nextCorners[handle] = trPt;
 
           if (prev.mode === 'perspective') {
             const horizPartner = [1, 0, 3, 2][handle];
@@ -12499,13 +13631,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (selectedTool === 'mesh-warp' && meshWarpSession && activeMeshVertexRef.current !== null) {
       const handle = activeMeshVertexRef.current;
-      const last = meshLastPtRef.current || pt;
-      const delta = { x: pt.x - last.x, y: pt.y - last.y };
-      meshLastPtRef.current = pt;
+      const mwPt = toLayerParentLocalPt(pt, meshWarpSession.layerId);
+      const last = meshLastPtRef.current || mwPt;
+      const delta = { x: mwPt.x - last.x, y: mwPt.y - last.y };
+      meshLastPtRef.current = mwPt;
 
       if (meshWarpSession.interactionMode === 'push' || handle === -1) {
-        setMeshPushCursor(pt);
-        setMeshWarpSession((prev) => (prev ? applyMeshPushDrag(prev, pt, delta) : null));
+        setMeshPushCursor(mwPt);
+        setMeshWarpSession((prev) => (prev ? applyMeshPushDrag(prev, mwPt, delta) : null));
       } else {
         setMeshWarpSession((prev) => (prev ? applyMeshVertexDrag(prev, handle, delta) : null));
       }
@@ -12523,6 +13656,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               ),
             }
           : null
+      );
+      return;
+    }
+
+    if (selectedTool === 'layer-pin' && pinDragRef.current) {
+      const d = pinDragRef.current;
+      const sdx = pt.x - d.startPt.x;
+      const sdy = pt.y - d.startPt.y;
+      const [ia, ib, ic, id] = d.invLin;
+      const ldx = ia * sdx + ic * sdy;
+      const ldy = ib * sdx + id * sdy;
+      handleUpdateLayerAttachment(
+        {
+          offsetX: Math.round((d.initOffsetX + ldx) * 10) / 10,
+          offsetY: Math.round((d.initOffsetY + ldy) * 10) / 10,
+        },
+        false,
+        d.layerId
       );
       return;
     }
@@ -12581,6 +13732,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       (selectedTool === 'bone-puppet' ||
         selectedTool === 'bone-deformer' ||
         selectedTool === 'inverse-kinematics' ||
+        selectedTool === 'live-rig-capture' ||
         selectedTool === 'mesh-scissor') &&
       scissorCutRef.current
     ) {
@@ -12593,7 +13745,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     if (
       (selectedTool === 'bone-puppet' ||
         selectedTool === 'bone-deformer' ||
-        selectedTool === 'inverse-kinematics') &&
+        selectedTool === 'inverse-kinematics' ||
+        selectedTool === 'live-rig-capture') &&
       draggingBoneIdRef.current
     ) {
       const targetId = draggingBoneIdRef.current;
@@ -12631,11 +13784,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       activeCurveHandleRef.current !== null
     ) {
       const idx = activeCurveHandleRef.current;
+      const cdPt = toLayerParentLocalPt(pt, curveDeformerSession.layerId);
       setCurveDeformerSession((prev) =>
         prev
           ? {
               ...prev,
-              handles: prev.handles.map((h, i) => (i === idx ? pt : h)) as [
+              handles: prev.handles.map((h, i) => (i === idx ? cdPt : h)) as [
                 Point,
                 Point,
                 Point,
@@ -12653,11 +13807,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       activeEnvelopeHandleRef.current !== null
     ) {
       const idx = activeEnvelopeHandleRef.current;
+      const evPt = toLayerParentLocalPt(pt, envelopeDeformerSession.layerId);
       setEnvelopeDeformerSession((prev) =>
         prev
           ? {
               ...prev,
-              nodes: prev.nodes.map((n, i) => (i === idx ? pt : n)),
+              nodes: prev.nodes.map((n, i) => (i === idx ? evPt : n)),
             }
           : null
       );
@@ -12717,14 +13872,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
     if (selectedTool === 'close-gap' && closeGapStartRef.current) {
       const s = closeGapStartRef.current;
+      const localPt = toLayerLocalPt(pt);
       setPreviewShape({
         id: '__preview_gap__',
         layerId: activeLayerId,
         type: 'line',
         x: s.x,
         y: s.y,
-        endX: pt.x,
-        endY: pt.y,
+        endX: localPt.x,
+        endY: localPt.y,
         fill: 'transparent',
         stroke: '#38bdf8',
         strokeWidth: 2,
@@ -12736,11 +13892,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (floatingPasteId && pasteDragLastRef.current) {
-      const dx = pt.x - pasteDragLastRef.current.x;
-      const dy = pt.y - pasteDragLastRef.current.y;
-      pasteDragLastRef.current = pt;
-      const nextFrames = project.frames.map((f, idx) =>
-        idx === currentFrameIndex
+      const latest = projectRef.current;
+      const frameIdx = currentFrameIndexRef.current;
+      const pastedEl = latest.frames[frameIdx]?.elements.find((el) => el.id === floatingPasteId);
+      const localPt = pastedEl ? toLayerLocalPt(pt, pastedEl.layerId) : pt;
+      const dx = localPt.x - pasteDragLastRef.current.x;
+      const dy = localPt.y - pasteDragLastRef.current.y;
+      pasteDragLastRef.current = localPt;
+      const nextFrames = latest.frames.map((f, idx) =>
+        idx === frameIdx
           ? {
               ...f,
               elements: f.elements.map((el) =>
@@ -12749,7 +13909,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             }
           : f
       );
-      onUpdateProject({ ...project, frames: nextFrames, updatedAt: Date.now() });
+      const updatedProj = { ...latest, frames: nextFrames, updatedAt: Date.now() };
+      projectRef.current = updatedProj;
+      onUpdateProject(updatedProj);
       return;
     }
 
@@ -13086,10 +14248,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'lasso-fill' || selectedTool === 'mirror-lasso-fill') {
+      const localPt = toLayerLocalPt(pt);
       const pts = drawPointsRef.current;
       const last = pts[pts.length - 1];
-      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 2.5) {
-        const nextPts = [...pts, pt];
+      if (!last || Math.hypot(localPt.x - last.x, localPt.y - last.y) >= 2.5) {
+        const nextPts = [...pts, localPt];
         drawPointsRef.current = nextPts;
         setLassoFillPreview({
           points: nextPts,
@@ -13102,8 +14265,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'pixel-mosaic-brush') {
-      const gx = Math.floor(pt.x / mosaicCellSize);
-      const gy = Math.floor(pt.y / mosaicCellSize);
+      const localPt = toLayerLocalPt(pt);
+      const gx = Math.floor(localPt.x / mosaicCellSize);
+      const gy = Math.floor(localPt.y / mosaicCellSize);
       const key = `${gx},${gy}`;
       if (!mosaicCellsSetRef.current.has(key)) {
         mosaicCellsSetRef.current.add(key);
@@ -13120,7 +14284,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
 
     if (selectedTool === 'spatter-mask-sprayer' && spatterSessionRef.current) {
-      stepSpatterSpray(spatterSessionRef.current, pt, brushSize, brushColor, brushOpacity);
+      stepSpatterSpray(
+        spatterSessionRef.current,
+        toLayerLocalPt(pt),
+        brushSize,
+        brushColor,
+        brushOpacity
+      );
       const now = performance.now();
       if (now - spatterLastUrlRef.current > 36) {
         spatterLastUrlRef.current = now;
@@ -13135,7 +14305,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         selectedTool === 'shape-speech-cloud') &&
       shapeStartRef.current
     ) {
-      const sPt = snapPtIfGrid(pt);
+      const sPt = snapPtIfGrid(toLayerLocalPt(pt));
       setShapeDragPreview({
         kind:
           selectedTool === 'shape-triangle-tool'
@@ -13235,8 +14405,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       let latestPt = pt;
       let latestWetMixerStepped = false;
 
+      const activeLayerMat = getLayerRenderMatrix();
       for (const subEv of subEvents) {
-        const subCanvasPt =
+        const subWorldPt =
           subEvents.length === 1
             ? pt
             : screenToCanvas(
@@ -13247,6 +14418,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 project.height,
                 viewportTransform
               );
+        const subCanvasPt = worldToLayerLocalPoint(subWorldPt, activeLayerMat);
         const basePt = !isEr ? snapPtIfGrid(subCanvasPt) : subCanvasPt;
         let nextPt = basePt;
 
@@ -13317,7 +14489,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         }
       }
 
-      const ringScreen = canvasToViewportOffset(latestPt, vpRect);
+      const ringScreen = canvasToViewportOffset(
+        layerLocalToWorldPoint(latestPt, activeLayerMat),
+        vpRect
+      );
       setPointerCircle({
         screenX: ringScreen.x,
         screenY: ringScreen.y,
@@ -13347,7 +14522,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       }
     } else if (shapeStartRef.current) {
       const start = shapeStartRef.current;
-      const sPt = snapPtIfGrid(pt);
+      const sPt = snapPtIfGrid(toLayerLocalPt(pt));
       const id = '__preview_shape__';
       const richPreviewProps = animatedColorBrushEnabled
         ? {
@@ -13428,11 +14603,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   };
 
   const finishPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const now = performance.now();
+    const wasBlockedByPinch = isSinglePointerBlockedByPinch(touchPinchGuardRef.current, now);
     activePointersRef.current.delete(e.pointerId);
+    syncTouchPinchGuard(activePointersRef.current.size);
+
     if (e.pointerType === 'touch' && touchTapRef.current && activePointersRef.current.size === 0) {
       const tap = touchTapRef.current;
       touchTapRef.current = null;
-      const elapsed = performance.now() - tap.startTime;
+      const elapsed = now - tap.startTime;
       if (elapsed < 280 && tap.maxMove < 14) {
         if (tap.maxPointers === 2 && studioSettings.twoFingerUndo) {
           handleUndo();
@@ -13445,7 +14624,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     if (activePointersRef.current.size < 2) {
       gestureRef.current = null;
-      if (selectedTool === 'hand' && activePointersRef.current.size === 1) {
+      if (selectedTool === 'hand' && activePointersRef.current.size === 1 && !wasBlockedByPinch) {
         const rem = Array.from(activePointersRef.current.values())[0];
         handLastRef.current = { x: rem.x, y: rem.y };
       } else {
@@ -13454,6 +14633,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     }
     if (e.pointerType === 'touch') {
       setPointerCircle(null);
+    }
+    if (wasBlockedByPinch || isSinglePointerBlockedByPinch(touchPinchGuardRef.current, now)) {
+      cancelAllActiveCanvasInteractions();
+      return;
     }
 
     if (selectedTool === 'hand') {
@@ -13556,6 +14739,15 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       return;
     }
 
+    if (selectedTool === 'layer-pin') {
+      const hadPinDrag = pinDragRef.current !== null;
+      pinDragRef.current = null;
+      if (hadPinDrag) {
+        commitLiveStateSnapshot();
+      }
+      return;
+    }
+
     if (selectedTool === 'pegs') {
       const hadPegDrag = pegDragRef.current !== null;
       pegDragRef.current = null;
@@ -13571,6 +14763,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       selectedTool === 'bone-puppet' ||
       selectedTool === 'bone-deformer' ||
       selectedTool === 'inverse-kinematics' ||
+      selectedTool === 'live-rig-capture' ||
       selectedTool === 'mesh-scissor'
     ) {
       if (scissorCutRef.current) {
@@ -13587,13 +14780,24 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       const draggedId = draggingBoneIdRef.current;
       draggingBoneIdRef.current = null;
       if (draggedId && bonesRef.current.length > 0) {
-        const effLayerIds = getEffectiveAnchoredLayerIds(
-          bonesRef.current,
-          anchoredRigLayerIdsRef.current
-        );
-        persistCurrentFrameRig(bonesRef.current, effLayerIds, { bakePose: false });
+        const isLiveTakeActive =
+          selectedTool === 'live-rig-capture' && Boolean(liveRigBufferRef.current?.active);
+        if (!isLiveTakeActive) {
+          const effLayerIds = getEffectiveAnchoredLayerIds(
+            bonesRef.current,
+            anchoredRigLayerIdsRef.current
+          );
+          persistCurrentFrameRig(bonesRef.current, effLayerIds, { bakePose: false });
+        }
         if (boneModeRef.current === 'animate' && boneChainMode && bonesRef.current.length > 1) {
           startBoneInertiaSettle(null);
+        }
+        if (
+          isLiveTakeActive &&
+          liveRigBufferRef.current?.mode === 'auto-drag'
+        ) {
+          liveRigWaitingSettleRef.current = true;
+          liveRigSettleTimeoutAtRef.current = performance.now() + 650;
         }
       }
       return;
@@ -14722,7 +15926,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       'stabilizer': <SlidersHorizontal className="w-5 h-5" />,
       'canvas-rotation-safe': <Compass className="w-5 h-5" />,
       'pegs': <Orbit className="w-5 h-5" />,
+      'layer-pin': <Pin className="w-5 h-5" />,
       'inverse-kinematics': <Bone className="w-5 h-5" />,
+      'live-rig-capture': <Radio className="w-5 h-5" />,
       'mesh-liquify': <Grid3x3 className="w-5 h-5" />,
       'audio-scrub': <Volume2 className="w-5 h-5" />,
       'auto-lipsync': <MessageSquarePlus className="w-5 h-5" />,
@@ -14802,6 +16008,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
   const handleColorCirclePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
+    if (isSinglePointerBlockedByPinch(touchPinchGuardRef.current, performance.now())) return;
     if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
     const startX = e.clientX;
     const startY = e.clientY;
@@ -14821,6 +16028,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
     };
 
     const onMove = (me: PointerEvent) => {
+      if (isSinglePointerBlockedByPinch(touchPinchGuardRef.current, performance.now())) {
+        dragging = false;
+        setColorDropDrag(null);
+        return;
+      }
       const dist = Math.hypot(me.clientX - startX, me.clientY - startY);
       if (!dragging && dist >= 8) {
         dragging = true;
@@ -14842,6 +16054,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       setColorDropDrag(null);
+
+      if (isSinglePointerBlockedByPinch(touchPinchGuardRef.current, performance.now())) {
+        return;
+      }
 
       if (!dragging) {
         setColorBtnBounceKey((k) => k + 1);
@@ -14924,6 +16140,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         return <Sparkles className="w-4 h-4" />;
       case 'bone-puppet':
         return <Bone className="w-4 h-4" />;
+      case 'live-rig-capture':
+        return <Radio className="w-4 h-4" />;
       case 'mesh-scissor':
         return <Scissors className="w-4 h-4" />;
       case 'lasso':
@@ -15279,13 +16497,51 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
   return (
     <div
       style={{ height: 'var(--app-vh, 100dvh)' }}
-      className="flex flex-col w-full max-w-full bg-neutral-950 text-neutral-100 select-none overflow-hidden relative"
+      onClickCapture={(e) => {
+        if (isSinglePointerBlockedByPinch(touchPinchGuardRef.current, performance.now())) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className="flex flex-col w-full max-w-full bg-neutral-950 text-neutral-100 select-none overflow-clip relative"
     >
-      {/* SLIM TOP STATUS STRIP (hidden in Fullscreen) */}
-      {!isFullscreen && (
+      {/* SIMPLE MODE FLOATING TOP BAR */}
+      {simpleMode && !isFullscreen && selectedTool !== 'effects' && (
+        <SimpleModeTopBar
+          selectedTool={selectedTool}
+          onSelectTool={handleSelectToolUnified}
+          canUndo={canUndo}
+          canRedo={canRedo}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          openPopover={openPopover}
+          onTogglePopover={(target) => setOpenPopover((p) => (p === target ? 'none' : target))}
+          onClosePopover={() => setOpenPopover('none')}
+          onExitSimpleMode={() => handleToggleSimpleMode(false)}
+          onOpenGear={openGearModal}
+          isDrawingOnly={isDrawingOnly}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          currentFrameIndex={currentFrameIndex}
+          totalFrames={project.frames.length}
+          timelineVisible={timelineVisible}
+          onToggleTimeline={() => setTimelineVisible((v) => !v)}
+          onionSkin={onionSkin}
+          onToggleOnionSkin={() => setOnionSkin((o) => !o)}
+          onToggleFullscreen={handleToggleFullscreen}
+          barsCollapsed={simpleBarsCollapsed}
+          onRestoreBars={() => setSimpleBarsCollapsed(false)}
+          isMultiTouchPinching={isMultiTouchPinching}
+        />
+      )}
+
+      {/* SLIM TOP STATUS STRIP (hidden in Fullscreen and Simple Mode) */}
+      {!isFullscreen && !simpleMode && (
         <header
           style={{ minHeight: `${screen.headerHeight}px` }}
-          className="px-2 sm:px-4 md:px-5 bg-neutral-900/95 border-b border-neutral-800/90 flex items-center justify-between gap-1.5 sm:gap-2 z-30 shrink-0 safe-pt"
+          className={`px-2 sm:px-4 md:px-5 bg-neutral-900/95 border-b border-neutral-800/90 flex items-center justify-between gap-1.5 sm:gap-2 z-30 shrink-0 safe-pt ${
+            isMultiTouchPinching ? 'pointer-events-none' : ''
+          }`}
         >
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
@@ -15660,6 +16916,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       {/* MAIN WHITE CANVAS DESK VIEWPORT */}
       <div
         ref={viewportRef}
+        data-testid="studio-canvas-viewport"
         onPointerDown={handleViewportPointerDown}
         onPointerMove={handleViewportPointerMove}
         onPointerUp={finishPointer}
@@ -15667,7 +16924,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onPointerLeave={() => setPointerCircle(null)}
         onWheel={handleWheel}
         style={{ touchAction: 'none' }}
-        className="flex-1 relative overflow-hidden bg-neutral-950 studio-canvas-desk flex items-center justify-center"
+        className="flex-1 relative isolate z-[1] overflow-clip bg-neutral-950 studio-canvas-desk flex items-center justify-center"
       >
         <div
           className="absolute inset-0 pointer-events-none opacity-20"
@@ -15698,8 +16955,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         )}
 
         {/* PROCREATE-STYLE COLLAPSIBLE LEFT VERTICAL SIZE & OPACITY SLIDER BAR IN DRAWING MODE */}
-        {isDrawingOnly && selectedTool !== 'effects' && (
+        {!simpleMode && isDrawingOnly && selectedTool !== 'effects' && (
           <div
+            data-testid="studio-left-slider"
+            data-lg-skip="1"
             onPointerDown={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
             className="absolute left-0 top-4 z-20 pointer-events-none"
@@ -15708,7 +16967,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <div
               aria-hidden={sizeOpacityBarOpen}
               className={`absolute left-0 top-0 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                sizeOpacityBarOpen
+                sizeOpacityBarOpen || isMultiTouchPinching
                   ? '-translate-x-full opacity-0 pointer-events-none'
                   : 'translate-x-0 opacity-100 pointer-events-auto'
               }`}
@@ -15717,7 +16976,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 type="button"
                 onClick={() => setSizeOpacityBarOpen(true)}
                 tabIndex={sizeOpacityBarOpen ? -1 : 0}
-                className="w-10 min-h-[58px] rounded-r-2xl frosted-matte hover:bg-white/15 border border-l-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
+                className="w-10 min-h-[58px] rounded-r-2xl frosted-matte liquid-glass-orb hover:bg-white/15 border border-l-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
                 title="Mostrar barra de tamaño y opacidad"
               >
                 <PanelLeftOpen className="w-4 h-4 text-neutral-300 icon-anim-spark" />
@@ -15730,9 +16989,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             {/* Expanded vertical Size & Opacity bar (slides left to hide) */}
             <div
               aria-hidden={!sizeOpacityBarOpen}
-              className={`ml-2 sm:ml-3 flex flex-col items-center gap-2.5 frosted-matte bg-neutral-900/90 backdrop-blur-md p-2 rounded-2xl border border-white/15 shadow-2xl transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                sizeOpacityBarOpen
+              className={`ml-2 sm:ml-3 flex flex-col items-center gap-2.5 frosted-matte liquid-aquatic-bead bg-neutral-900/90 backdrop-blur-md p-2 rounded-2xl border border-white/15 shadow-2xl transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                sizeOpacityBarOpen && !isMultiTouchPinching
                   ? 'translate-x-0 opacity-100 pointer-events-auto'
+                  : isMultiTouchPinching
+                  ? 'translate-x-0 opacity-40 pointer-events-none'
                   : '-translate-x-[calc(100%+20px)] opacity-0 pointer-events-none'
               }`}
             >
@@ -16063,9 +17324,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {/* FLOATING QUICK TOGGLE CHIP FOR "FORMA INTELIGENTE" */}
         {!simpleMode && !isPlaying && !isFullscreen && selectedTool !== 'effects' && (
           <div
+            data-testid="smart-shape-chip"
+            data-lg-skip="1"
             onPointerDown={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
-            className="absolute bottom-3 left-3 z-30 flex items-center gap-1"
+            className={`absolute bottom-3 left-3 z-30 flex items-center gap-1 ${
+              isMultiTouchPinching ? 'pointer-events-none opacity-45' : ''
+            }`}
           >
             <button
               type="button"
@@ -16638,6 +17903,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   </button>
                 </>
               )}
+              <button
+                onClick={() => handleSelectToolUnified('live-rig-capture')}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600/85 hover:bg-rose-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                title="Capturar movimiento en cadena fotograma a fotograma en tiempo real"
+              >
+                <Radio className="w-3.5 h-3.5" />
+                <span>En Vivo</span>
+              </button>
             </div>
           );
         })()}
@@ -16961,11 +18234,261 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           );
         })()}
 
+        {/* LIVE RIG MOTION CAPTURE (REAL-TIME CHAIN RECORDING) FLOATING CONTROL BAR */}
+        {selectedTool === 'live-rig-capture' && !isPlaying && (() => {
+          const anchoredIds = getEffectiveAnchoredLayerIds();
+          const isCurrentAnchored = anchoredIds.includes(activeLayerId);
+          const nextAnchorMode: AnchorPinMode =
+            boneAnchorMode === 'free' ? 'hip' : boneAnchorMode === 'hip' ? 'feet' : 'free';
+          const anchorLabel =
+            boneAnchorMode === 'free' ? 'Libre' : boneAnchorMode === 'hip' ? 'Cadera' : 'Pies';
+          return (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              data-testid="live-rig-capture-bar"
+              className={`absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border rounded-2xl px-2.5 py-1.5 flex items-center gap-1.5 shadow-2xl z-30 overflow-x-auto ${
+                liveRigRecording ? 'border-rose-500/80' : 'border-neutral-500/50'
+              }`}
+            >
+              <span
+                className={`px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 ${
+                  liveRigRecording
+                    ? 'bg-rose-600/30 text-rose-200'
+                    : 'bg-neutral-800 text-rose-300'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    liveRigRecording ? 'bg-rose-500 animate-pulse' : 'bg-rose-400/70'
+                  }`}
+                />
+                <span>
+                  {liveRigRecording
+                    ? `REC ${liveRigRecordedCount}F · ${(liveRigElapsedMs / 1000).toFixed(1)}s`
+                    : 'Rig en Vivo'}
+                </span>
+              </span>
+
+              {!liveRigRecording ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="live-rig-mode-toggle"
+                    onClick={() =>
+                      setLiveRigCaptureMode((m) => (m === 'auto-drag' ? 'continuous' : 'auto-drag'))
+                    }
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-amber-200 whitespace-nowrap min-h-[36px]"
+                    title="Al Arrastrar: graba automáticamente mientras mueves cualquier hueso · Toma Continua: graba varias acciones hasta pulsar Detener"
+                  >
+                    {liveRigCaptureMode === 'auto-drag' ? 'Al Arrastrar' : 'Toma Continua'}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="live-rig-rec-start"
+                    onClick={() => startLiveRigCaptureTake('continuous')}
+                    disabled={bones.length === 0}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                    title="Iniciar grabación continua en tiempo real"
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                    <span>Grabar Toma</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    data-testid="live-rig-rec-stop"
+                    onClick={() => commitLiveRigCaptureTake(true)}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1 shadow"
+                    title="Detener grabación y guardar los fotogramas capturados"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    <span>Guardar ({liveRigRecordedCount}F)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelLiveRigCaptureTake}
+                    className="px-2 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-neutral-300 whitespace-nowrap min-h-[36px]"
+                    title="Descartar toma actual"
+                  >
+                    Descartar
+                  </button>
+                </>
+              )}
+
+              <select
+                value={liveRigFps}
+                onChange={(e) => setLiveRigFps(Number(e.target.value))}
+                disabled={liveRigRecording}
+                data-testid="live-rig-fps-select"
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[36px] tabular-nums"
+                title="Fotogramas por segundo capturados en tiempo real (hasta 60 FPS)"
+              >
+                <option value={8}>8 FPS</option>
+                <option value={12}>12 FPS</option>
+                <option value={16}>16 FPS</option>
+                <option value={24}>24 FPS</option>
+                <option value={30}>30 FPS</option>
+                <option value={48}>48 FPS</option>
+                <option value={60}>60 FPS</option>
+              </select>
+
+              {!isDrawingOnly && (
+                <button
+                  type="button"
+                  disabled={liveRigRecording}
+                  data-testid="live-rig-sync-fps-btn"
+                  onClick={() => setLiveRigSyncTimelineFps((v) => !v)}
+                  className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[36px] border ${
+                    liveRigSyncTimelineFps
+                      ? 'bg-emerald-600/25 border-emerald-500/60 text-emerald-200'
+                      : 'bg-neutral-800 border-neutral-700 text-neutral-400 hover:text-neutral-200'
+                  }`}
+                  title="Sincroniza automáticamente la velocidad de reproducción (FPS) de la línea de tiempo con los FPS elegidos aquí"
+                >
+                  {liveRigSyncTimelineFps ? 'Sync FPS' : 'FPS Libre'}
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={liveRigRecording}
+                onClick={() =>
+                  setLiveRigWriteMode((w) => (w === 'insert' ? 'overwrite' : 'insert'))
+                }
+                className="px-2 py-1.5 rounded-xl text-[11px] font-semibold bg-neutral-800 hover:bg-neutral-700 text-sky-200 whitespace-nowrap min-h-[36px]"
+                title="Insertar: añade nuevos fotogramas · Sobrescribir: reemplaza desde el fotograma actual"
+              >
+                {liveRigWriteMode === 'insert' ? 'Insertar F' : 'Sobrescribir'}
+              </button>
+
+              <button
+                type="button"
+                disabled={liveRigRecording}
+                onClick={() => handleAutoAssembleRig('auto')}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-amber-200 whitespace-nowrap min-h-[36px]"
+                title="Detectar y ensamblar automáticamente huesos en cadena"
+              >
+                Auto-Rig
+              </button>
+
+              <button
+                type="button"
+                disabled={liveRigRecording}
+                onClick={() => setBoneMode((m) => (m === 'place' ? 'animate' : 'place'))}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  boneMode === 'place'
+                    ? 'bg-neutral-700 text-white'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                }`}
+                title="Alternar entre colocar huesos manuales y mover el esqueleto"
+              >
+                {boneMode === 'place' ? `Mover (${bones.length})` : `+ Huesos (${bones.length})`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setBoneChainMode((v) => !v)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  boneChainMode
+                    ? 'bg-amber-600 text-white shadow'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                }`}
+                title="Efecto de cadena e inercia al mover extremidades"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Cadena</span>
+              </button>
+
+              {boneChainMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setBoneAnchorMode(nextAnchorMode)}
+                    className="px-2 py-1.5 rounded-xl text-[11px] font-semibold bg-neutral-800 hover:bg-neutral-700 text-amber-300 whitespace-nowrap min-h-[36px]"
+                    title="Anclaje al arrastrar: Libre / Cadera / Pies"
+                  >
+                    {anchorLabel}
+                  </button>
+                  <div
+                    className="flex items-center gap-1 bg-neutral-800/80 px-2 py-1 rounded-xl min-h-[36px]"
+                    title="Fuerza de inercia de la cadena"
+                  >
+                    <span className="text-[10px] text-neutral-400">Inercia</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={boneInertiaStrength}
+                      onChange={(e) => setBoneInertiaStrength(Number(e.target.value))}
+                      className="w-14 studio-slider"
+                    />
+                  </div>
+                </>
+              )}
+
+              <button
+                type="button"
+                disabled={liveRigRecording}
+                onClick={handleToggleAnchorCurrentLayer}
+                className={`px-2 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] ${
+                  isCurrentAnchored
+                    ? 'bg-emerald-600/80 text-white'
+                    : 'bg-neutral-800 hover:bg-neutral-700 text-emerald-300'
+                }`}
+                title="Incluir o quitar esta capa en el esqueleto en vivo"
+              >
+                {isCurrentAnchored ? `Capas (${anchoredIds.length})` : '+ Capa'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowBoneMesh((v) => !v)}
+                className={`px-2 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[36px] flex items-center gap-1 ${
+                  showBoneMesh
+                    ? 'bg-sky-600/85 text-white'
+                    : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
+                }`}
+                title="Mostrar u ocultar malla del esqueleto"
+              >
+                <Grid3x3 className="w-3.5 h-3.5" />
+              </button>
+
+              {bones.length > 0 && !liveRigRecording && (
+                <button
+                  type="button"
+                  onClick={handleResetIkPose}
+                  className="px-2 py-1.5 rounded-xl text-xs font-semibold bg-neutral-800 hover:bg-neutral-700 text-neutral-200 whitespace-nowrap min-h-[36px]"
+                  title="Volver a la pose de reposo"
+                >
+                  Restaurar
+                </button>
+              )}
+
+              {!isDrawingOnly && project.frames.length > 1 && !liveRigRecording && (
+                <button
+                  type="button"
+                  onClick={() => setIsPlaying(true)}
+                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap min-h-[36px] flex items-center gap-1"
+                  title="Reproducir animación capturada"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Play</span>
+                </button>
+              )}
+            </div>
+          );
+        })()}
+
         {/* SMART RIGGING MATERIAL QUICK-PICKER BAR */}
         {rigMaterialPicker &&
           (selectedTool === 'bone-puppet' ||
             selectedTool === 'bone-deformer' ||
             selectedTool === 'inverse-kinematics' ||
+            selectedTool === 'live-rig-capture' ||
             selectedTool === 'mesh-scissor') &&
           !isPlaying &&
           (() => {
@@ -16995,50 +18518,62 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 handleInsertMaterial(item);
                 return;
               }
-              const { nextProject, newElementId } = replaceLayerMaterial({
-                project,
-                targetFrameIndices: [currentFrameIndex],
-                layerId: targetLayerId,
-                newMaterial: item,
-                preserveBoundsScale: true,
-              });
-              commitProjectChange(nextProject);
-              setSelection(null);
-              setFloatingPasteId(null);
+              const activeFrameIndex = currentFrameIndex;
 
-              const refreshMesh = () => {
-                const updatedMesh = captureExactLayerPuppetMesh(
-                  nextProject,
-                  currentFrameIndex,
-                  targetLayerId
+              resolveMaterialWithRealSize(item, (resolvedItem, realSize) => {
+                const latestProject = projectRef.current;
+                const safeFrameIdx = Math.max(
+                  0,
+                  Math.min(latestProject.frames.length - 1, activeFrameIndex)
                 );
-                if (updatedMesh) {
-                  setPuppetMeshes((prev) => [
-                    ...prev.filter((m) => m.layerId !== targetLayerId),
-                    updatedMesh,
-                  ]);
-                  setPuppetMesh(updatedMesh);
-                }
-              };
+                const safeLayer = latestProject.layers.find((l) => l.id === targetLayerId);
+                const effForReplace = safeLayer
+                  ? getEffectiveLayerElementsForFrame(
+                      safeLayer,
+                      latestProject.frames[safeFrameIdx]?.elements || [],
+                      latestProject.frames,
+                      safeFrameIdx
+                    )
+                  : null;
+                const effectiveTargetFrameIdx = effForReplace?.isHeldFromOtherFrame
+                  ? effForReplace.sourceFrameIndex
+                  : safeFrameIdx;
+                const { nextProject } = replaceLayerMaterial({
+                  project: latestProject,
+                  targetFrameIndices: [effectiveTargetFrameIdx],
+                  layerId: targetLayerId,
+                  newMaterial: resolvedItem,
+                  preserveBoundsScale: true,
+                  referenceFrameIndex: effectiveTargetFrameIdx,
+                  actualSourceSize: realSize,
+                });
+                commitProjectChange(nextProject);
+                setSelection(null);
+                setFloatingPasteId(null);
 
-              refreshMesh();
-              if (item.dataUrl && newElementId) {
-                const img = new Image();
-                img.onload = () => {
-                  const c = document.createElement('canvas');
-                  c.width = img.naturalWidth || item.width;
-                  c.height = img.naturalHeight || item.height;
-                  const cCtx = c.getContext('2d');
-                  if (cCtx) {
-                    cCtx.drawImage(img, 0, 0, c.width, c.height);
-                    registerBitmapCanvas(newElementId, c);
+                const shouldUpdatePuppetMesh =
+                  puppetMeshesRef.current.some((m) => m.layerId === targetLayerId) ||
+                  bonesRef.current.some((b) => b.layerId === targetLayerId) ||
+                  !safeLayer?.attachment?.enabled;
+                if (shouldUpdatePuppetMesh) {
+                  const updatedMesh = captureExactLayerPuppetMesh(
+                    nextProject,
+                    safeFrameIdx,
+                    targetLayerId
+                  );
+                  if (updatedMesh) {
+                    setPuppetMeshes((prev) => [
+                      ...prev.filter((m) => m.layerId !== targetLayerId),
+                      updatedMesh,
+                    ]);
+                    setPuppetMesh((prev) =>
+                      prev && prev.layerId === targetLayerId ? updatedMesh : prev || updatedMesh
+                    );
                   }
-                  refreshMesh();
-                };
-                img.src = item.dataUrl;
-              }
+                }
 
-              showToastMsg(`"${item.name}" aplicado en "${targetLayerName}"`);
+                showToastMsg(`"${resolvedItem.name}" aplicado en "${targetLayerName}"`);
+              });
             };
 
             return (
@@ -17172,6 +18707,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           (selectedTool === 'bone-puppet' ||
             selectedTool === 'bone-deformer' ||
             selectedTool === 'inverse-kinematics' ||
+            selectedTool === 'live-rig-capture' ||
             selectedTool === 'mesh-scissor') &&
           !isPlaying &&
           (() => {
@@ -17253,9 +18789,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
         {/* HIERARCHICAL LAYER PEGS FLOATING CONTROL BAR */}
         {selectedTool === 'pegs' && !isPlaying && (() => {
+          const pegTargetLayerId = resolveAttachmentGroupRoot(activeLayerId, project.layers);
           const activeLayer = project.layers.find((l) => l.id === activeLayerId);
+          const pegTargetLayer = project.layers.find((l) => l.id === pegTargetLayerId);
           const currFrame = project.frames[currentFrameIndex];
-          const effPeg = activeLayer ? getEffectiveLayerPeg(activeLayer, currFrame?.pegPoses) : null;
+          const effPeg = pegTargetLayer ? getEffectiveLayerPeg(pegTargetLayer, currFrame?.pegPoses) : null;
           const validParents = project.layers.filter(
             (l) => l.id !== activeLayerId && !wouldCreatePegCycle(project.layers, activeLayerId, l.id)
           );
@@ -17265,7 +18803,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               className="absolute top-3 left-1/2 -translate-x-1/2 max-w-[95vw] bg-neutral-900/95 border border-emerald-500/40 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl z-30 overflow-x-auto"
             >
               <span className="px-2 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-bold whitespace-nowrap">
-                Peg · {activeLayer?.name || 'Capa'}
+                Peg · {pegTargetLayerId !== activeLayerId && activeLayer
+                  ? `${activeLayer.name} + ${pegTargetLayer?.name || 'Grupo'}`
+                  : pegTargetLayer?.name || 'Capa'}
               </span>
               <select
                 value={activeLayer?.peg?.parentLayerId || ''}
@@ -17311,7 +18851,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     value={effPeg.scaleX}
                     onChange={(e) => {
                       const s = parseFloat(e.target.value) || 1;
-                      updateActiveLayerPegPose(() => ({ scaleX: s, scaleY: s }), false);
+                      updateActiveLayerPegPose(() => ({ scaleX: s, scaleY: s }), false, pegTargetLayerId);
                     }}
                     onPointerUp={() => commitLiveStateSnapshot()}
                     className="w-16 accent-emerald-400"
@@ -17338,6 +18878,187 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 onClick={() => setSelectedTool('pencil')}
                 className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center"
                 title="Salir de Pegs"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* LAYER FIXATION (FIJACIÓN) FLOATING CONTROL BAR */}
+        {selectedTool === 'layer-pin' && !isPlaying && (() => {
+          const activeIdx = project.layers.findIndex((l) => l.id === activeLayerId);
+          const activeLayer = activeIdx >= 0 ? project.layers[activeIdx] : null;
+          const att = activeLayer?.attachment?.enabled ? activeLayer.attachment : null;
+          const validTargets = project.layers
+            .map((l, idx) => ({ layer: l, idx }))
+            .filter(
+              ({ layer }) =>
+                layer.id !== activeLayerId &&
+                !wouldCreateAttachmentCycle(project.layers, activeLayerId, layer.id)
+            );
+          return (
+            <div
+              data-testid="layer-pin-bar"
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute top-11 left-1/2 -translate-x-1/2 max-w-[96vw] bg-neutral-900/95 border border-cyan-500/45 rounded-2xl px-2.5 py-1.5 flex items-center gap-2 shadow-2xl z-30 overflow-x-auto"
+            >
+              <span className="px-2 py-1 rounded-lg bg-cyan-500/20 text-cyan-200 text-[11px] font-bold whitespace-nowrap flex items-center gap-1">
+                <Pin className="w-3 h-3" />
+                Fijación · {activeLayer?.name || 'Capa'}
+              </span>
+              <select
+                data-testid="layer-pin-target-select"
+                value={att?.targetLayerId || ''}
+                onChange={(e) => handleSetLayerAttachment(e.target.value || null)}
+                className="bg-neutral-800 text-neutral-100 text-xs rounded-xl px-2 py-1.5 border border-neutral-700 min-h-[34px] max-w-[175px]"
+                title="Elegir capa a la cual fijar (arriba o abajo)"
+              >
+                <option value="">Sin fijar (Libre)</option>
+                {validTargets.map(({ layer: tl, idx }) => {
+                  const dir = idx > activeIdx ? '↑' : '↓';
+                  return (
+                    <option key={tl.id} value={tl.id}>
+                      Fijar a: {dir} {tl.name}
+                    </option>
+                  );
+                })}
+              </select>
+              {att && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="layer-pin-toggle-position"
+                    onClick={() =>
+                      handleUpdateLayerAttachment({ followPosition: !att.followPosition })
+                    }
+                    className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[34px] ${
+                      att.followPosition
+                        ? 'bg-cyan-600 text-white'
+                        : 'bg-neutral-800 text-neutral-400'
+                    }`}
+                    title="Seguir la posición del objeto fijado"
+                  >
+                    Posición
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="layer-pin-toggle-rotation"
+                    onClick={() =>
+                      handleUpdateLayerAttachment({ followRotation: !att.followRotation })
+                    }
+                    className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[34px] ${
+                      att.followRotation
+                        ? 'bg-cyan-600 text-white'
+                        : 'bg-neutral-800 text-neutral-400'
+                    }`}
+                    title="Seguir la rotación del objeto fijado"
+                  >
+                    Rotación
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="layer-pin-toggle-scale"
+                    onClick={() =>
+                      handleUpdateLayerAttachment({ followScale: !att.followScale })
+                    }
+                    className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[34px] ${
+                      att.followScale
+                        ? 'bg-cyan-600 text-white'
+                        : 'bg-neutral-800 text-neutral-400'
+                    }`}
+                    title="Seguir el escalado del objeto fijado"
+                  >
+                    Escala
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="layer-pin-toggle-aspect"
+                    onClick={() =>
+                      handleUpdateLayerAttachment({
+                        preserveAspect: att.preserveAspect === false ? true : false,
+                      })
+                    }
+                    className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[34px] ${
+                      att.preserveAspect !== false
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-neutral-800 text-neutral-400'
+                    }`}
+                    title="Bloquear distorsión/deformación no uniforme al seguir movimiento"
+                  >
+                    Sin distorsión
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="layer-pin-toggle-together"
+                    onClick={() =>
+                      handleUpdateLayerAttachment({
+                        moveTogether: att.moveTogether === false ? true : false,
+                      })
+                    }
+                    className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[34px] ${
+                      att.moveTogether !== false
+                        ? 'bg-violet-600 text-white'
+                        : 'bg-neutral-800 text-neutral-400'
+                    }`}
+                    title="Mover y transformar todo el grupo fijado junto con otras herramientas"
+                  >
+                    Juntos
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="layer-pin-toggle-hold"
+                    onClick={() =>
+                      handleUpdateLayerAttachment({
+                        holdFromRefFrame: att.holdFromRefFrame === false ? true : false,
+                      })
+                    }
+                    className={`px-2 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap min-h-[34px] ${
+                      att.holdFromRefFrame !== false
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-neutral-800 text-neutral-400'
+                    }`}
+                    title="Mantener visible el arte de la capa fijada en fotogramas vacíos"
+                  >
+                    Mantener visible
+                  </button>
+                  {(Math.abs(att.offsetX ?? 0) > 0.5 || Math.abs(att.offsetY ?? 0) > 0.5) && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateLayerAttachment({ offsetX: 0, offsetY: 0 })}
+                      className="px-2 py-1.5 rounded-xl text-[11px] font-semibold bg-neutral-800 hover:bg-neutral-700 text-neutral-200 whitespace-nowrap min-h-[34px]"
+                      title="Restablecer ajuste manual de posición"
+                    >
+                      Centrar ajuste
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="layer-pin-open-materials"
+                    onClick={() => setMaterialsOpen(true)}
+                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-500 text-white whitespace-nowrap min-h-[34px] flex items-center gap-1"
+                    title="Abrir Materiales para reemplazar esta capa en pleno movimiento"
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    Materiales
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="layer-pin-release"
+                    onClick={() => handleClearLayerAttachment()}
+                    className="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold bg-rose-600/85 hover:bg-rose-500 text-white whitespace-nowrap min-h-[34px] flex items-center gap-1"
+                    title="Soltar la fijación de esta capa"
+                  >
+                    <PinOff className="w-3.5 h-3.5" />
+                    Soltar
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedTool('pencil')}
+                className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 min-h-[34px] min-w-[34px] flex items-center justify-center"
+                title="Salir de Fijación"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -17485,7 +19206,13 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         {/* MOVER OBJETO COMPACT MANUAL BAR (ibisPaint-style: handles directos en el lienzo, sin menú de escala/rotación) */}
         {(selectedTool === 'move-object' || moveObjectPinned) && !isPlaying && (() => {
           const lt = getActiveLayerLiveTransform();
-          const activeLayerObj = project.layers.find((l) => l.id === activeLayerId);
+          const moveTargetId = getMoveObjectTargetLayerId(activeLayerId, project);
+          const selectedLayerObj = project.layers.find((l) => l.id === activeLayerId);
+          const targetLayerObj = project.layers.find((l) => l.id === moveTargetId);
+          const displayLayerLabel =
+            moveTargetId !== activeLayerId && selectedLayerObj && targetLayerObj
+              ? `${selectedLayerObj.name} + ${targetLayerObj.name}`
+              : targetLayerObj?.name || 'Capa';
           return (
             <div
               onPointerDown={(e) => e.stopPropagation()}
@@ -17494,8 +19221,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <div className="flex items-center gap-1.5 overflow-x-auto">
                 <div className="flex items-center gap-1.5 pr-1 shrink-0">
                   <Move className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="text-[11px] font-bold text-white whitespace-nowrap max-w-[115px] truncate">
-                    {activeLayerObj?.name || 'Capa'} · F{currentFrameIndex + 1}
+                  <span className="text-[11px] font-bold text-white whitespace-nowrap max-w-[155px] truncate">
+                    {displayLayerLabel} · F{currentFrameIndex + 1}
                   </span>
                 </div>
 
@@ -24475,8 +26202,10 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           </div>
         )}
 
-        {!isPlaying && !isFullscreen && (
+        {!simpleMode && !isPlaying && !isFullscreen && (
           <div
+            data-testid="studio-right-panel"
+            data-lg-skip="1"
             onPointerDown={(e) => e.stopPropagation()}
             onWheel={(e) => e.stopPropagation()}
             className="absolute right-0 top-1/2 -translate-y-1/2 z-30 flex items-center justify-end pointer-events-none"
@@ -24485,16 +26214,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <div
               aria-hidden={rightPanelOpen}
               className={`absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-end gap-1.5 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                rightPanelOpen
+                rightPanelOpen || isMultiTouchPinching
                   ? 'translate-x-full opacity-0 pointer-events-none'
                   : 'translate-x-0 opacity-100 pointer-events-auto'
               }`}
             >
+              {glassMode === 'frosted' && (
+                <div
+                  aria-hidden="true"
+                  className="liquid-aquatic-goo-layer absolute inset-0 flex flex-col items-end gap-1.5 pointer-events-none"
+                >
+                  {gearDocked && selectedTool !== 'effects' && (
+                    <span className="w-10 h-11 rounded-l-2xl bg-sky-100/35 shrink-0" />
+                  )}
+                  {!simpleMode && selectedTool !== 'effects' && (
+                    <span className="w-10 h-11 rounded-l-2xl bg-sky-100/30 shrink-0" />
+                  )}
+                  <span className="w-10 min-h-[58px] rounded-l-2xl bg-sky-100/35 shrink-0" />
+                </div>
+              )}
               {gearDocked && selectedTool !== 'effects' && (
                 <button
                   onClick={openGearModal}
                   tabIndex={rightPanelOpen ? -1 : 0}
-                  className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex items-center justify-center studio-interactive"
+                  className="relative z-10 w-10 h-11 rounded-l-2xl frosted-matte liquid-glass-orb hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex items-center justify-center studio-interactive"
                   title="Abrir panel de herramientas y ajustes"
                 >
                   <Settings
@@ -24507,7 +26250,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                 <button
                   onClick={() => setNovelMechanicsOpen(true)}
                   tabIndex={rightPanelOpen ? -1 : 0}
-                  className="w-10 h-11 rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-100 shadow-2xl flex items-center justify-center studio-interactive"
+                  className="relative z-10 w-10 h-11 rounded-l-2xl frosted-matte liquid-glass-orb hover:bg-white/15 border border-r-0 border-white/15 text-neutral-100 shadow-2xl flex items-center justify-center studio-interactive"
                   title="30 Mecánicas Inéditas de Animación"
                 >
                   <Wand2 className="w-4 h-4 icon-anim-spark" />
@@ -24516,7 +26259,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               <button
                 onClick={() => setRightPanelOpen(true)}
                 tabIndex={rightPanelOpen ? -1 : 0}
-                className="w-10 min-h-[58px] rounded-l-2xl frosted-matte hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
+                className="relative z-10 w-10 min-h-[58px] rounded-l-2xl frosted-matte liquid-glass-orb hover:bg-white/15 border border-r-0 border-white/15 text-neutral-200 shadow-2xl flex flex-col items-center justify-center gap-1 studio-interactive"
                 title="Mostrar panel derecho de iconos anclados"
               >
                 <PanelRightOpen className="w-4 h-4 text-neutral-300 icon-anim-spark" />
@@ -24536,9 +26279,11 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             <div
               aria-hidden={!rightPanelOpen}
               style={{ maxHeight: `${screen.maxDockHeightPx}px` }}
-              className={`mr-1.5 sm:mr-2 frosted-matte border border-white/20 rounded-2xl p-1 sm:p-1.5 shadow-2xl flex flex-col items-center gap-1 sm:gap-1.5 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                rightPanelOpen
+              className={`mr-1.5 sm:mr-2 frosted-matte liquid-aquatic-bead border border-white/20 rounded-2xl p-1 sm:p-1.5 shadow-2xl flex flex-col items-center gap-1 sm:gap-1.5 transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                rightPanelOpen && !isMultiTouchPinching
                   ? 'translate-x-0 opacity-100 pointer-events-auto'
+                  : isMultiTouchPinching
+                  ? 'translate-x-0 opacity-45 pointer-events-none'
                   : 'translate-x-[calc(100%+20px)] opacity-0 pointer-events-none'
               }`}
             >
@@ -24611,8 +26356,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     .filter(
                       (b) => b.enabled && b.docked && isFloatingActionAllowed(b.id)
                     )
-                    .map((btn) => {
+                    .map((btn, idx, arr) => {
                       const ui = getFloatingButtonAppearance(btn.id);
+                      const timing =
+                        glassMode === 'frosted'
+                          ? computeAquaticBeadTiming(idx, arr.length, rightPanelOpen, 'left')
+                          : null;
                       return (
                         <button
                           key={btn.id}
@@ -24625,7 +26374,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                             }
                           }}
                           tabIndex={rightPanelOpen ? 0 : -1}
-                          className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 ${
+                          style={
+                            timing
+                              ? {
+                                  transitionDelay: `${timing.transitionDelayMs}ms`,
+                                }
+                              : undefined
+                          }
+                          className={`relative w-11 h-11 rounded-xl shadow flex items-center justify-center active:scale-95 transition-all shrink-0 liquid-aquatic-bead ${
                             rightPanelEditMode ? 'ring-2 ring-neutral-400/80' : ''
                           } ${ui.className}`}
                           title={
@@ -24656,7 +26412,12 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
 
       {/* COLLAPSIBLE COMPACT TIMELINE STRIP (hidden in Solo Dibujo, Fullscreen, and Effects) */}
       {timelineVisible && !isFullscreen && !isDrawingOnly && selectedTool !== 'effects' && (
-        <div className="bg-neutral-900/95 border-t border-neutral-800 px-2 sm:px-3 py-1 sm:py-1.5 flex flex-col gap-1 sm:gap-1.5 z-30 shrink-0">
+        <div
+          data-testid="studio-timeline-strip"
+          className={`bg-neutral-900/95 border-t border-neutral-800 px-2 sm:px-3 py-1 sm:py-1.5 flex flex-col gap-1 sm:gap-1.5 z-30 shrink-0 ${
+            isMultiTouchPinching ? 'pointer-events-none opacity-60' : ''
+          }`}
+        >
           {/* Compact Audio Sync Strip */}
           {!simpleMode && (
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 text-[11px]">
@@ -24829,10 +26590,22 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               ? `top-14 right-3 left-3 sm:left-auto ${
                   openPopover === 'color' ? 'sm:w-[360px]' : 'sm:w-80'
                 }`
-              : `bottom-[78px] left-3 right-3 sm:left-auto sm:right-6 ${
+              : `${
+                  simpleMode
+                    ? simpleSlidersOpen && !simpleBarsCollapsed
+                      ? 'bottom-[156px]'
+                      : 'bottom-[68px]'
+                    : 'bottom-[78px]'
+                } left-3 right-3 sm:left-auto sm:right-6 ${
                   openPopover === 'color' ? 'sm:w-[360px]' : 'sm:w-80'
                 }`
-          } frosted-matte border border-white/15 rounded-2xl shadow-2xl z-40 max-h-[78dvh] flex flex-col overflow-hidden`}
+          } frosted-matte ${
+            openPopover === 'view' || isFullscreen
+              ? 'liquid-aquatic-menu-pop'
+              : 'liquid-aquatic-drawer-up'
+          } border border-white/15 rounded-2xl shadow-2xl z-40 max-h-[72dvh] flex flex-col overflow-hidden ${
+            isMultiTouchPinching ? 'pointer-events-none opacity-50' : ''
+          }`}
           onClick={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
@@ -25103,6 +26876,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                     );
                   })}
                 </div>
+
+                {glassMode === 'frosted' && <LiquidGlassAquaticPreview blurPx={glassBlur} compact />}
 
                 {!isFlatUiGlassMode(glassMode) && (
                   <div className="space-y-1">
@@ -25744,6 +27519,47 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                           <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-neutral-800 text-neutral-400 shrink-0">
                             {isTop ? 'Frente' : isBottom ? 'Fondo' : `#${actualIdx + 1}`}
                           </span>
+                          {(() => {
+                            const att = layer.attachment?.enabled ? layer.attachment : null;
+                            const targetLayer = att
+                              ? project.layers.find((tl) => tl.id === att.targetLayerId)
+                              : null;
+                            if (targetLayer) {
+                              return (
+                                <button
+                                  type="button"
+                                  data-testid={`studio-layer-pin-badge-${layer.id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenLayerPin(layer.id);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-[9px] font-bold text-cyan-200 shrink-0 flex items-center gap-0.5"
+                                  title={`Fijada a ${targetLayer.name} (toca para editar fijación)`}
+                                >
+                                  <Pin className="w-2.5 h-2.5" />
+                                  <span className="max-w-[74px] truncate">{targetLayer.name}</span>
+                                </button>
+                              );
+                            }
+                            if (project.layers.length > 1) {
+                              return (
+                                <button
+                                  type="button"
+                                  data-testid={`studio-layer-pin-btn-${layer.id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenLayerPin(layer.id);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-cyan-500/20 border border-neutral-700 hover:border-cyan-400/60 text-[9px] font-semibold text-neutral-300 hover:text-cyan-200 shrink-0 flex items-center gap-0.5"
+                                  title="Fijar esta capa al movimiento de otra capa"
+                                >
+                                  <Pin className="w-2.5 h-2.5" />
+                                  <span>Fijar</span>
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
                         </div>
                         <span className="text-[10px] text-neutral-400">
                           Opacidad {Math.round(layer.opacity * 100)}%
@@ -25936,11 +27752,46 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         </div>
       )}
 
-      {/* BOTTOM CLIP STUDIO SIMPLE MODE DOCK (hidden in Fullscreen and Effects) */}
-      {!isFullscreen && selectedTool !== 'effects' && (
+      {/* SIMPLE MODE BOTTOM DOCK (QUICK SLIDERS + 7-BUTTON BAR) */}
+      {!isFullscreen && simpleMode && selectedTool !== 'effects' && (
+        <SimpleModeBottomDock
+          selectedTool={selectedTool}
+          onSelectTool={handleSelectToolUnified}
+          activeToolSize={activeToolSize}
+          onChangeToolSize={updateActiveToolSize}
+          brushOpacity={brushOpacity}
+          onChangeBrushOpacity={setBrushOpacity}
+          brushColor={brushColor}
+          brushSwatchBackground={
+            animatedColorBrushEnabled
+              ? buildCssGradient(animatedColorConfig.stops, 'along-stroke', 90)
+              : gradientBrushEnabled
+              ? buildCssGradient(brushGradientStops, brushGradientMode, brushGradientAngle)
+              : brushColor
+          }
+          onColorCirclePointerDown={handleColorCirclePointerDown}
+          layersCount={project.layers.length}
+          openPopover={openPopover}
+          onTogglePopover={(target) => setOpenPopover((p) => (p === target ? 'none' : target))}
+          onClosePopover={() => setOpenPopover('none')}
+          onGoHome={onGoHome}
+          isExitingProject={Boolean(privateVaultInfo?.isExiting)}
+          slidersExpanded={simpleSlidersOpen}
+          onToggleSlidersExpanded={() => setSimpleSlidersOpen((v) => !v)}
+          barsCollapsed={simpleBarsCollapsed}
+          onCollapseBars={() => setSimpleBarsCollapsed(true)}
+          onAdjustingSizeChange={setIsAdjustingSize}
+          isMultiTouchPinching={isMultiTouchPinching}
+        />
+      )}
+
+      {/* BOTTOM CLIP STUDIO COMPLETE MODE DOCK (hidden in Fullscreen, Simple Mode, and Effects) */}
+      {!isFullscreen && !simpleMode && selectedTool !== 'effects' && (
       <footer
         style={{ minHeight: `${screen.footerHeight}px` }}
-        className="bg-neutral-900/95 backdrop-blur-md border-t border-neutral-800 px-1.5 sm:px-6 py-1 flex items-center justify-between gap-1 sm:gap-1.5 z-40 shrink-0 safe-pb"
+        className={`bg-neutral-900/95 backdrop-blur-md border-t border-neutral-800 px-1.5 sm:px-6 py-1 flex items-center justify-between gap-1 sm:gap-1.5 z-40 shrink-0 safe-pb ${
+          isMultiTouchPinching ? 'pointer-events-none opacity-60' : ''
+        }`}
       >
         <div className="flex items-center gap-1 shrink-0">
           <button
@@ -26073,8 +27924,30 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
       </footer>
       )}
 
-      {/* FREE-FLOATING DRAGGABLE TOUCH BUTTONS (HIDDEN IN FULLSCREEN & EFFECTS) */}
+      {/* FOREGROUND WATER-DROP LIQUID GLASS FUSION FOR ALL MOVABLE INTERFAZ LIBRE BUTTONS */}
+      {(glassMode === 'frosted' || glassMode === 'aqua-gloss-nature' || glassMode === 'vampyre-darth' || glassMode === 'cinema') && !isFullscreen && !simpleMode && selectedTool !== 'effects' && (
+        <FloatingDropletsLiquidGlass
+          active={true}
+          glassColor={
+            glassMode === 'aqua-gloss-nature' && glassColor === '#18181c'
+              ? '#209940'
+              : glassMode === 'vampyre-darth' && glassColor === '#18181c'
+                ? '#8b0a1a'
+                : glassMode === 'cinema' && glassColor === '#18181c'
+                  ? '#d99b26'
+                  : glassColor
+          }
+          blurPx={glassBlur}
+          layoutKey={`${floatingButtons
+            .filter((b) => b.enabled && !b.docked && isFloatingActionAllowed(b.id))
+            .map((b) => `${b.id}:${Math.round(b.x)},${Math.round(b.y)}`)
+            .join('|')}|gear:${gearDocked ? 'd' : `${Math.round(gearPos.x)},${Math.round(gearPos.y)}`}:${gearPressed ? 1 : 0}:${selectedTool}`}
+        />
+      )}
+
+      {/* FREE-FLOATING DRAGGABLE TOUCH BUTTONS (HIDDEN IN FULLSCREEN, SIMPLE MODE & EFFECTS) */}
       {!isFullscreen &&
+        !simpleMode &&
         selectedTool !== 'effects' &&
         floatingButtons
           .filter(
@@ -26082,9 +27955,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
           )
           .map((btn) => {
             const ui = getFloatingButtonAppearance(btn.id);
+            const isToolActive = btn.id.startsWith('tool:') && selectedTool === btn.id.replace('tool:', '');
             return (
               <button
                 key={btn.id}
+                data-lg-droplet="1"
+                data-droplet-id={btn.id}
+                data-lg-droplet-kind={isToolActive ? 'active' : 'normal'}
+                data-testid={`floating-btn-${btn.id}`}
                 onPointerDown={(e) => handleFloatingBtnPointerDown(btn.id, { x: btn.x, y: btn.y }, e)}
                 onPointerMove={handleFloatingBtnPointerMove}
                 onPointerUp={handleFloatingBtnPointerUp}
@@ -26093,7 +27971,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   transform: `translate(${btn.x}px, ${btn.y}px)`,
                   touchAction: 'none',
                 }}
-                className={`fixed top-0 left-0 z-40 w-12 h-12 rounded-full shadow-2xl flex items-center justify-center cursor-grab active:cursor-grabbing active:scale-95 backdrop-blur-md transition-colors ${ui.className}`}
+                className={`fixed top-0 left-0 z-40 w-12 h-12 rounded-full liquid-glass-orb shadow-2xl flex items-center justify-center cursor-grab active:cursor-grabbing active:scale-95 backdrop-blur-md transition-colors ${ui.className} ${
+                  isMultiTouchPinching ? 'pointer-events-none opacity-45' : ''
+                }`}
                 title={ui.title}
               >
                 {ui.icon}
@@ -26101,9 +27981,14 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             );
           })}
 
-      {/* DRAGGABLE / DOCKABLE FLOATING GEAR BUTTON (⚙️) (HIDDEN WHEN DOCKED, IN FULLSCREEN & EFFECTS) */}
-      {!gearDocked && !isFullscreen && selectedTool !== 'effects' && (
+      {/* DRAGGABLE / DOCKABLE FLOATING GEAR BUTTON (⚙️) (HIDDEN WHEN DOCKED, IN FULLSCREEN, SIMPLE MODE & EFFECTS) */}
+      {!gearDocked && !isFullscreen && !simpleMode && selectedTool !== 'effects' && (
         <button
+          data-lg-droplet="1"
+          data-droplet-id="gear"
+          data-lg-droplet-kind="gear"
+          data-lg-droplet-pressed={gearPressed ? '1' : '0'}
+          data-testid="floating-gear-btn"
           onPointerDown={handleGearPointerDown}
           onPointerMove={handleGearPointerMove}
           onPointerUp={handleGearPointerUp}
@@ -26113,7 +27998,9 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
             transform: `translate(${gearPos.x}px, ${gearPos.y}px) scale(${gearPressed ? 0.92 : 1})`,
             touchAction: 'none',
           }}
-          className="fixed top-0 left-0 z-40 w-14 h-14 rounded-full bg-neutral-900/90 hover:bg-neutral-800 text-white border-2 border-neutral-500/70 shadow-2xl flex items-center justify-center cursor-grab active:cursor-grabbing backdrop-blur-md transition-[background-color,box-shadow] duration-200"
+          className={`fixed top-0 left-0 z-40 w-14 h-14 rounded-full liquid-glass-orb bg-neutral-900/90 hover:bg-neutral-800 text-white border-2 border-neutral-500/70 shadow-2xl flex items-center justify-center cursor-grab active:cursor-grabbing backdrop-blur-md transition-[background-color,box-shadow] duration-200 ${
+            isMultiTouchPinching ? 'pointer-events-none opacity-45' : ''
+          }`}
           title="Tocar para desplegar menú, arrastrar para mover o llevar al borde derecho para anclar"
         >
           <Settings
@@ -26229,6 +28116,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onExportWebM={async (opts) => {
           const controller = new AbortController();
           videoExportAbortRef.current = controller;
+          let lastProgressUiAt = 0;
+          let lastProgressStage = 'preparing';
           setVideoExportProgress({
             percent: 0,
             renderedFrames: 0,
@@ -26244,7 +28133,18 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
               resolution: opts?.resolution ?? '1080p',
               fps: opts?.fps ?? 60,
               signal: controller.signal,
-              onProgress: (p) => setVideoExportProgress(p),
+              onProgress: (p) => {
+                const nowMs = performance.now();
+                if (
+                  p.stage !== lastProgressStage ||
+                  p.percent >= 100 ||
+                  nowMs - lastProgressUiAt >= 90
+                ) {
+                  lastProgressUiAt = nowMs;
+                  lastProgressStage = p.stage;
+                  setVideoExportProgress(p);
+                }
+              },
             });
             if (controller.signal.aborted) {
               showToastMsg('Exportación cancelada');
@@ -26255,6 +28155,8 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
                   : 'Tu navegador no soporta grabación WebM directa'
               );
             }
+          } catch {
+            showToastMsg('Error al renderizar el video. Prueba 720p o 30 FPS.');
           } finally {
             videoExportAbortRef.current = null;
             setIsExportingVideo(false);
@@ -26301,6 +28203,7 @@ export const AnimationStudio: React.FC<AnimationStudioProps> = ({
         onToggleLayerLocked={handleToggleLayerLocked}
         onToggleLayerAlphaLock={handleToggleLayerAlphaLock}
         onChangeLayerBlendMode={handleChangeLayerBlendMode}
+        onOpenLayerPin={handleOpenLayerPin}
         onRenameProject={handleRenameProject}
         onResizeCanvas={handleResizeCanvas}
         onUpdateGridConfig={handleUpdateGridConfig}

@@ -63,10 +63,10 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
           </div>
           <div className="min-w-0">
             <h4 className="text-xs font-bold text-white truncate">
-              Reclamar Token (Tema o Fuente)
+              Canjear código
             </h4>
-            <p className="text-[10px] text-neutral-300/80 truncate">
-              Canjea un código del creador para aplicar un tema o fuente exclusiva a tu UI y Estudio
+            <p className="text-[10px] text-neutral-300/80 leading-snug">
+              Introduce un código para desbloquear un tema o fuente exclusiva.
             </p>
           </div>
         </div>
@@ -80,7 +80,7 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
             type="text"
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
-            placeholder="Ej. CODIGO-SORPRESA"
+            placeholder="Escribe tu código"
             maxLength={40}
             className="w-full bg-neutral-950 border border-neutral-700 focus:border-amber-400 rounded-xl pl-8 pr-3 py-2 text-xs font-mono font-bold tracking-wider text-white placeholder:text-neutral-500 outline-none"
           />
@@ -91,7 +91,7 @@ export const RedeemThemeTokenBox: React.FC<RedeemThemeTokenBoxProps> = ({
           className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-neutral-950 text-xs font-bold flex items-center gap-1.5 shrink-0 studio-interactive"
         >
           {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-          <span>{busy ? 'Canjeando...' : 'Reclamar'}</span>
+          <span>{busy ? 'Canjeando...' : 'Canjear'}</span>
         </button>
       </form>
 

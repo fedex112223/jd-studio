@@ -383,6 +383,16 @@ export const GUIDE_CATALOG_ITEMS: GuideCatalogItem[] = [
     tip: 'Separa brazos y piernas en capas si buscas articulaciones ultra limpias.',
   },
   {
+    id: 'live-rig-capture',
+    kind: 'tool',
+    name: 'Captura Rig en Vivo',
+    category: 'rigging',
+    categoryLabel: 'Deformación y Rig',
+    summary: 'Mueve manualmente el esqueleto con efecto de cadena e inercia y graba fotograma a fotograma en tiempo real.',
+    howToUse: 'Activa la herramienta sobre tu personaje, arrastra cualquier extremidad y cada pose en vivo se capturará automáticamente en la línea de tiempo.',
+    tip: 'Usa Toma Continua para combinar varios movimientos de brazos, cabeza y piernas en una sola secuencia.',
+  },
+  {
     id: 'body-motion',
     kind: 'tool',
     name: 'Cuerpo Auto',

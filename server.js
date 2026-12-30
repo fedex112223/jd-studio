@@ -5,9 +5,236 @@ import fs from "fs/promises";
 import net from "net";
 import path from "path";
 import { fileURLToPath } from "url";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import dotenv from "dotenv";
+
+// src/utils/jdArtworkPure.ts
+var BLOCKED_HOSTNAMES = /* @__PURE__ */ new Set([
+  "metadata.google.internal",
+  "metadata",
+  "169.254.169.254",
+  "0.0.0.0"
+]);
+var DEFAULT_JD_ARTWORK_BASE_URL = "https://ais-pre-fa4242cjrmmhejr6ejiziq-530696299416.us-east5.run.app";
+function normalizeJdArtworkApiBaseUrl(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) {
+    return { valid: true, normalized: "" };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return {
+        valid: false,
+        normalized: "",
+        error: "La URL de JD Artwork debe iniciar con https:// o http://."
+      };
+    }
+    if (parsed.username || parsed.password) {
+      return {
+        valid: false,
+        normalized: "",
+        error: "No incluyas credenciales dentro de la URL."
+      };
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (BLOCKED_HOSTNAMES.has(hostname) || hostname.startsWith("169.254.")) {
+      return {
+        valid: false,
+        normalized: "",
+        error: "El host de destino no est\xE1 permitido."
+      };
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, "");
+    const normalized = `${parsed.protocol}//${parsed.host}${cleanPath === "/" ? "" : cleanPath}`;
+    return { valid: true, normalized };
+  } catch {
+    return {
+      valid: false,
+      normalized: "",
+      error: `Formato de URL inv\xE1lido. Ejemplo v\xE1lido: ${DEFAULT_JD_ARTWORK_BASE_URL}`
+    };
+  }
+}
+function resolveJdArtworkAssetUrl(rawUrl, apiBaseUrl) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("data:image/")) return trimmed;
+  try {
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+      return trimmed;
+    }
+    if (apiBaseUrl) {
+      const base = apiBaseUrl.replace(/\/+$/, "");
+      const rel = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+      return `${base}${rel}`;
+    }
+    return trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+function mapArtworkCategoryToStudioCategory(rawCategory) {
+  const normalized = String(rawCategory || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  if (normalized.includes("boca") || normalized.includes("mouth") || normalized.includes("lip")) {
+    return "Bocas";
+  }
+  if (normalized.includes("ojo") || normalized.includes("eye") || normalized.includes("mirada")) {
+    return "Ojos";
+  }
+  if (normalized.includes("cara") || normalized.includes("rostro") || normalized.includes("cabeza") || normalized.includes("face") || normalized.includes("head")) {
+    return "Caras";
+  }
+  if (normalized.includes("cuerpo") || normalized.includes("body") || normalized.includes("torso") || normalized.includes("pose") || normalized.includes("personaje")) {
+    return "Cuerpos";
+  }
+  if (normalized.includes("fondo") || normalized.includes("background") || normalized.includes("escenario")) {
+    return "Fondos Din\xE1micos";
+  }
+  return "Otros";
+}
+function normalizeMaterialFormat(raw) {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val === "webp" || val === "svg" || val === "json" || val === "jpg" || val === "jpeg") {
+    return val === "jpeg" ? "jpg" : val;
+  }
+  return "png";
+}
+function clampDim(val, fallback) {
+  const num = Math.round(Number(val));
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.max(32, Math.min(4096, num));
+}
+function normalizeJdArtworkMaterialItem(raw, index, apiBaseUrl) {
+  if (!raw || typeof raw !== "object") return null;
+  const id = String(raw.id || raw.materialId || raw._id || `jdaw-${index}`).trim();
+  const title = String(raw.title || raw.name || raw.label || "Material sin t\xEDtulo").trim().slice(0, 90);
+  const rawImage = String(raw.imageUrl || raw.dataUrl || raw.url || raw.assetUrl || raw.thumbnailUrl || "").trim();
+  const rawThumb = String(raw.thumbnailUrl || raw.previewUrl || rawImage).trim();
+  const imageUrl = resolveJdArtworkAssetUrl(rawImage, apiBaseUrl);
+  const thumbnailUrl = resolveJdArtworkAssetUrl(rawThumb, apiBaseUrl) || imageUrl;
+  if (!id || !imageUrl) return null;
+  const category = String(raw.category || raw.tipo || "Otros").trim().slice(0, 40) || "Otros";
+  const tags = Array.isArray(raw.tags) ? raw.tags.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 10) : [];
+  return {
+    id,
+    title: title || "Material JD Artwork",
+    category,
+    studioCategory: mapArtworkCategoryToStudioCategory(category),
+    imageUrl,
+    thumbnailUrl,
+    author: String(raw.author || raw.creatorName || "JD Artwork").trim().slice(0, 50) || "JD Artwork",
+    authorHandle: typeof raw.authorHandle === "string" ? raw.authorHandle.trim().slice(0, 40) : void 0,
+    width: clampDim(raw.width, 512),
+    height: clampDim(raw.height, 512),
+    format: normalizeMaterialFormat(raw.format),
+    tags,
+    description: String(raw.description || "").trim().slice(0, 240),
+    requiresToken: Boolean(raw.requiresToken || raw.premium || raw.tokenRequired),
+    creatorOnly: Boolean(raw.creatorOnly),
+    downloadsCount: Math.max(0, Math.round(Number(raw.downloadsCount ?? raw.downloads ?? 0) || 0)),
+    likesCount: Math.max(0, Math.round(Number(raw.likesCount ?? raw.likes ?? 0) || 0)),
+    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : "",
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+    sourcePageUrl: typeof raw.sourcePageUrl === "string" ? raw.sourcePageUrl : void 0
+  };
+}
+function parseJdArtworkMaterialsPayload(payload, apiBaseUrl) {
+  const obj = payload && typeof payload === "object" ? payload : {};
+  const rawList = Array.isArray(payload) ? payload : Array.isArray(obj.items) ? obj.items : Array.isArray(obj.materials) ? obj.materials : Array.isArray(obj.data) ? obj.data : [];
+  const items = [];
+  const seenIds = /* @__PURE__ */ new Set();
+  for (let i = 0; i < rawList.length; i++) {
+    const normalized = normalizeJdArtworkMaterialItem(rawList[i], i, apiBaseUrl);
+    if (!normalized || seenIds.has(normalized.id)) continue;
+    seenIds.add(normalized.id);
+    items.push(normalized);
+  }
+  const explicitCategories = Array.isArray(obj.categories) ? obj.categories.map((c) => String(c || "").trim()).filter(Boolean) : [];
+  const derivedCategories = Array.from(
+    /* @__PURE__ */ new Set([...explicitCategories, ...items.map((item) => item.category)])
+  );
+  const page = Math.max(1, Math.round(Number(obj.page) || 1));
+  const limit = Math.max(1, Math.round(Number(obj.limit) || items.length || 24));
+  const total = Math.max(items.length, Math.round(Number(obj.total) || items.length));
+  const hasMore = typeof obj.hasMore === "boolean" ? obj.hasMore : page * limit < total;
+  return {
+    sourceApp: String(obj.sourceApp || "jd-artwork"),
+    page,
+    limit,
+    total,
+    hasMore,
+    categories: derivedCategories,
+    items
+  };
+}
+function parseRedeemAccessTokenResponse(status, payload) {
+  const obj = payload && typeof payload === "object" ? payload : {};
+  const sessionToken = typeof obj.sessionToken === "string" ? obj.sessionToken.trim() : "";
+  const expiresAt = typeof obj.expiresAt === "string" || typeof obj.expiresAt === "number" ? obj.expiresAt : null;
+  if (status >= 200 && status < 300 && obj.ok === true && sessionToken) {
+    return {
+      ok: true,
+      status,
+      sessionToken,
+      expiresAt
+    };
+  }
+  const exactError = typeof obj.error === "string" && obj.error.trim() ? obj.error.trim() : "";
+  if (status === 401 || status === 403) {
+    return {
+      ok: false,
+      status,
+      reason: "unauthorized",
+      error: exactError || "El token de acceso no es v\xE1lido, ya fue usado o expir\xF3."
+    };
+  }
+  return {
+    ok: false,
+    status,
+    reason: "upstream_error",
+    error: exactError || `JD Artwork respondi\xF3 con estado ${status} al validar el token.`
+  };
+}
+function parseVerifyAccessTokenResponse(status, payload) {
+  const obj = payload && typeof payload === "object" ? payload : {};
+  const exactError = typeof obj.error === "string" && obj.error.trim() ? obj.error.trim() : "";
+  const expiresAt = typeof obj.expiresAt === "string" || typeof obj.expiresAt === "number" ? obj.expiresAt : null;
+  if (status === 401 || status === 403) {
+    return {
+      valid: false,
+      status,
+      unauthorized: true,
+      error: exactError || "Tu sesi\xF3n de acceso expir\xF3. Ingresa un nuevo c\xF3digo JD-XXXX-XXXX."
+    };
+  }
+  if (status >= 200 && status < 300 && payload && typeof payload === "object") {
+    if (obj.valid === true) {
+      return {
+        valid: true,
+        status,
+        unauthorized: false,
+        expiresAt
+      };
+    }
+    if (obj.valid === false) {
+      return {
+        valid: false,
+        status,
+        unauthorized: true,
+        error: exactError || "Tu sesi\xF3n ya no es v\xE1lida. Ingresa un nuevo c\xF3digo JD-XXXX-XXXX."
+      };
+    }
+  }
+  return {
+    valid: false,
+    status,
+    unauthorized: false,
+    error: exactError || `No se pudo verificar la sesi\xF3n (HTTP ${status}).`
+  };
+}
+
+// server.ts
 dotenv.config();
 if (!process.env.RENDER && typeof net.setDefaultAutoSelectFamily === "function") {
   net.setDefaultAutoSelectFamily(false);
@@ -27,7 +254,7 @@ app.use("/api", (req, res, next) => {
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, X-Firebase-Id-Token, X-Owner-Device-Secret"
+    "Content-Type, Authorization, X-Firebase-Id-Token, X-Owner-Device-Secret, X-JD-Creator-Token"
   );
   if (req.method === "OPTIONS") {
     res.status(204).end();
@@ -1240,8 +1467,541 @@ app.post("/api/gemini/assemble-scattered-parts", async (req, res) => {
     res.status(500).json({ error: error.message || "No se pudieron ensamblar las partes con IA." });
   }
 });
+var JD_ARTWORK_CONFIG_PATH = path.resolve(__dirname, "data", "jd-artwork-config.json");
+async function readStoredJdArtworkConfig() {
+  try {
+    const raw = await fs.readFile(JD_ARTWORK_CONFIG_PATH, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    const urlCheck = normalizeJdArtworkApiBaseUrl(String(parsed.apiUrl || ""));
+    return {
+      apiUrl: urlCheck.valid ? urlCheck.normalized : "",
+      apiToken: typeof parsed.apiToken === "string" ? parsed.apiToken.trim().slice(0, 256) : void 0,
+      updatedAt: Number(parsed.updatedAt) || Date.now()
+    };
+  } catch {
+    return null;
+  }
+}
+async function writeStoredJdArtworkConfig(next) {
+  const dir = path.dirname(JD_ARTWORK_CONFIG_PATH);
+  await fs.mkdir(dir, { recursive: true });
+  const tmpPath = `${JD_ARTWORK_CONFIG_PATH}.tmp-${crypto.randomBytes(4).toString("hex")}`;
+  await fs.writeFile(tmpPath, JSON.stringify(next, null, 2), "utf8");
+  await fs.rename(tmpPath, JD_ARTWORK_CONFIG_PATH);
+}
+async function getEffectiveJdArtworkConfig() {
+  const runtime = await readStoredJdArtworkConfig();
+  const envUrlCheck = normalizeJdArtworkApiBaseUrl(
+    process.env.JD_ARTWORK_API_URL || process.env.VITE_JD_ARTWORK_API_URL || ""
+  );
+  const envUrl = envUrlCheck.valid ? envUrlCheck.normalized : "";
+  const envToken = String(process.env.JD_ARTWORK_API_TOKEN || "").trim();
+  if (runtime && runtime.apiUrl) {
+    return {
+      apiUrl: runtime.apiUrl,
+      apiToken: runtime.apiToken || envToken,
+      source: "runtime",
+      updatedAt: runtime.updatedAt || null
+    };
+  }
+  if (envUrl) {
+    return {
+      apiUrl: envUrl,
+      apiToken: (runtime?.apiToken || envToken).trim(),
+      source: "env",
+      updatedAt: runtime?.updatedAt || null
+    };
+  }
+  return {
+    apiUrl: DEFAULT_JD_ARTWORK_BASE_URL,
+    apiToken: (runtime?.apiToken || envToken).trim(),
+    source: "default",
+    updatedAt: runtime?.updatedAt || null
+  };
+}
+function maskEmail(email) {
+  const clean = email.trim();
+  if (!clean.includes("@")) return null;
+  const [userPart, domain] = clean.split("@");
+  if (!userPart || !domain) return null;
+  const prefix = userPart.slice(0, 2);
+  return `${prefix}***@${domain}`;
+}
+function extractCallerArtworkToken(req) {
+  const headerToken = String(req.headers["x-jd-creator-token"] || "").trim();
+  if (headerToken) return headerToken.slice(0, 256);
+  const auth = String(req.headers.authorization || "").trim();
+  if (auth.toLowerCase().startsWith("bearer ")) {
+    return auth.slice(7).trim().slice(0, 256);
+  }
+  if (typeof req.query?.token === "string" && req.query.token.trim()) {
+    return req.query.token.trim().slice(0, 256);
+  }
+  return "";
+}
+app.get("/api/jd-artwork/status", async (req, res) => {
+  try {
+    const config = await getEffectiveJdArtworkConfig();
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const creatorActive = Boolean(fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL);
+    res.json({
+      configured: Boolean(config.apiUrl),
+      apiUrl: creatorActive ? config.apiUrl : "",
+      source: creatorActive ? config.source : "none",
+      hasApiToken: creatorActive ? Boolean(config.apiToken) : false,
+      updatedAt: creatorActive ? config.updatedAt : null,
+      creatorSession: {
+        active: creatorActive,
+        verified: Boolean(fbUser?.emailVerified),
+        uid: fbUser?.uid || null,
+        emailMasked: fbUser?.email ? maskEmail(fbUser.email) : null
+      }
+    });
+  } catch (err) {
+    console.error("Error checking JD Artwork status:", err);
+    res.status(500).json({ error: "No se pudo consultar el estado de JD Artwork API." });
+  }
+});
+app.post("/api/jd-artwork/config", async (req, res) => {
+  try {
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const isCreatorCaller = Boolean(
+      fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL
+    );
+    if (!isCreatorCaller) {
+      return res.status(403).json({
+        error: "Solo la cuenta creadora verificada puede guardar la URL global de JD Artwork API en el servidor."
+      });
+    }
+    const body = req.body || {};
+    const urlCheck = normalizeJdArtworkApiBaseUrl(String(body.apiUrl || ""));
+    if (!urlCheck.valid) {
+      return res.status(400).json({ error: urlCheck.error || "URL de API inv\xE1lida." });
+    }
+    const existing = await readStoredJdArtworkConfig();
+    let nextToken = existing?.apiToken;
+    if (body.clearApiToken === true) {
+      nextToken = void 0;
+    } else if (typeof body.apiToken === "string" && body.apiToken.trim()) {
+      nextToken = body.apiToken.trim().slice(0, 256);
+    }
+    const nextConfig = {
+      apiUrl: urlCheck.normalized,
+      ...nextToken ? { apiToken: nextToken } : {},
+      updatedAt: Date.now()
+    };
+    await writeStoredJdArtworkConfig(nextConfig);
+    res.json({
+      ok: true,
+      configured: Boolean(nextConfig.apiUrl),
+      apiUrl: nextConfig.apiUrl,
+      hasApiToken: Boolean(nextConfig.apiToken),
+      updatedAt: nextConfig.updatedAt
+    });
+  } catch (err) {
+    console.error("Error saving JD Artwork config:", err);
+    res.status(500).json({ error: "No se pudo guardar la configuraci\xF3n de JD Artwork API." });
+  }
+});
+app.get("/api/jd-artwork/health", async (req, res) => {
+  try {
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const isCreatorCaller = Boolean(
+      fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL
+    );
+    if (!isCreatorCaller) {
+      return res.status(403).json({
+        ok: false,
+        configured: false,
+        reachable: false,
+        error: "Solo la sesi\xF3n de creador puede probar la conexi\xF3n t\xE9cnica."
+      });
+    }
+    const config = await getEffectiveJdArtworkConfig();
+    const overrideRaw = typeof req.query?.endpoint === "string" ? req.query.endpoint.trim() : "";
+    const overrideCheck = normalizeJdArtworkApiBaseUrl(overrideRaw);
+    if (overrideRaw && !overrideCheck.valid) {
+      return res.status(400).json({ ok: false, error: overrideCheck.error || "URL inv\xE1lida." });
+    }
+    const targetBase = overrideCheck.normalized || config.apiUrl;
+    if (!targetBase) {
+      return res.json({
+        ok: false,
+        configured: false,
+        reachable: false,
+        message: "La API de JD Artwork a\xFAn no est\xE1 configurada."
+      });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7500);
+    try {
+      const upstream = await fetch(`${targetBase}/api/health`, {
+        method: "GET",
+        headers: { Accept: "application/json", "X-JD-Source-App": "jd-studio" },
+        signal: controller.signal
+      });
+      const text = await upstream.text();
+      let payload = null;
+      try {
+        payload = JSON.parse(text);
+      } catch {
+        payload = { raw: text.slice(0, 200) };
+      }
+      res.json({
+        ok: upstream.ok,
+        configured: true,
+        reachable: upstream.ok,
+        status: upstream.status,
+        targetBase,
+        upstream: payload
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    res.status(502).json({
+      ok: false,
+      configured: true,
+      reachable: false,
+      error: err?.name === "AbortError" ? "Tiempo de espera agotado al conectar con JD Artwork API." : "No se pudo establecer conexi\xF3n con la API de JD Artwork."
+    });
+  }
+});
+app.post("/api/jd-artwork/access-tokens/redeem", async (req, res) => {
+  try {
+    const config = await getEffectiveJdArtworkConfig();
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const creatorSessionActive = Boolean(
+      fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL
+    );
+    const rawToken = typeof req.body?.token === "string" ? req.body.token.trim().slice(0, 256) : "";
+    if (!rawToken) {
+      return res.status(400).json({ ok: false, error: "Ingresa un token de acceso v\xE1lido." });
+    }
+    const overrideRaw = creatorSessionActive && typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : "";
+    const overrideCheck = normalizeJdArtworkApiBaseUrl(overrideRaw);
+    if (overrideRaw && !overrideCheck.valid) {
+      return res.status(400).json({ ok: false, error: overrideCheck.error || "URL inv\xE1lida." });
+    }
+    const targetBase = overrideCheck.normalized || config.apiUrl;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9e3);
+    let upstreamResp;
+    let rawJson = null;
+    try {
+      upstreamResp = await fetch(`${targetBase}/api/access-tokens/redeem`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-JD-Source-App": "jd-studio"
+        },
+        body: JSON.stringify({
+          token: rawToken,
+          sourceApp: "jd-studio"
+        }),
+        signal: controller.signal
+      });
+      const text = await upstreamResp.text();
+      try {
+        rawJson = JSON.parse(text);
+      } catch {
+        rawJson = null;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    const parsed = parseRedeemAccessTokenResponse(upstreamResp.status, rawJson);
+    if (parsed.ok) {
+      return res.status(200).json({
+        ok: true,
+        sessionToken: parsed.sessionToken,
+        expiresAt: parsed.expiresAt ?? null
+      });
+    }
+    if (upstreamResp.status === 401 || upstreamResp.status === 403 || upstreamResp.status === 400 || upstreamResp.status === 409) {
+      return res.status(upstreamResp.status).json({
+        ok: false,
+        error: parsed.error
+      });
+    }
+    return res.status(502).json({
+      ok: false,
+      reason: "upstream_unreachable",
+      upstreamStatus: upstreamResp.status,
+      error: parsed.error
+    });
+  } catch (err) {
+    console.error("Error redeeming JD Artwork access token:", err?.message || "unknown");
+    return res.status(502).json({
+      ok: false,
+      reason: "upstream_unreachable",
+      error: err?.name === "AbortError" ? "El servidor de JD Artwork tard\xF3 demasiado en validar el token." : "No se pudo conectar con JD Artwork para validar el token."
+    });
+  }
+});
+app.post("/api/jd-artwork/access-tokens/verify", async (req, res) => {
+  try {
+    const config = await getEffectiveJdArtworkConfig();
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const creatorSessionActive = Boolean(
+      fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL
+    );
+    const sessionToken = typeof req.body?.token === "string" ? req.body.token.trim().slice(0, 512) : "";
+    if (!sessionToken) {
+      return res.status(401).json({
+        valid: false,
+        unauthorized: true,
+        error: "Sesi\xF3n vac\xEDa. Ingresa un c\xF3digo JD-XXXX-XXXX."
+      });
+    }
+    const overrideRaw = creatorSessionActive && typeof req.body?.endpoint === "string" ? req.body.endpoint.trim() : "";
+    const overrideCheck = normalizeJdArtworkApiBaseUrl(overrideRaw);
+    if (overrideRaw && !overrideCheck.valid) {
+      return res.status(400).json({ valid: false, error: overrideCheck.error || "URL inv\xE1lida." });
+    }
+    const targetBase = overrideCheck.normalized || config.apiUrl;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8e3);
+    let upstreamResp;
+    let rawJson = null;
+    try {
+      upstreamResp = await fetch(`${targetBase}/api/access-tokens/verify`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-JD-Source-App": "jd-studio"
+        },
+        body: JSON.stringify({ token: sessionToken }),
+        signal: controller.signal
+      });
+      const text = await upstreamResp.text();
+      try {
+        rawJson = JSON.parse(text);
+      } catch {
+        rawJson = null;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    const parsed = parseVerifyAccessTokenResponse(upstreamResp.status, rawJson);
+    if (parsed.valid) {
+      return res.status(200).json({
+        valid: true,
+        expiresAt: parsed.expiresAt ?? null
+      });
+    }
+    if (parsed.unauthorized) {
+      return res.status(upstreamResp.status === 401 || upstreamResp.status === 403 ? upstreamResp.status : 401).json({
+        valid: false,
+        unauthorized: true,
+        error: parsed.error
+      });
+    }
+    return res.status(502).json({
+      valid: false,
+      unauthorized: false,
+      upstreamStatus: upstreamResp.status,
+      error: parsed.error
+    });
+  } catch (err) {
+    console.error("Error verifying JD Artwork session token:", err?.message || "unknown");
+    return res.status(502).json({
+      valid: false,
+      unauthorized: false,
+      error: "No se pudo verificar la vigencia de la sesi\xF3n con JD Artwork."
+    });
+  }
+});
+app.get("/api/jd-artwork/materials", async (req, res) => {
+  try {
+    const config = await getEffectiveJdArtworkConfig();
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const creatorSessionActive = Boolean(
+      fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL
+    );
+    const overrideRaw = creatorSessionActive && typeof req.query?.endpoint === "string" ? req.query.endpoint.trim() : "";
+    const overrideCheck = normalizeJdArtworkApiBaseUrl(overrideRaw);
+    if (overrideRaw && !overrideCheck.valid) {
+      return res.status(400).json({
+        ok: false,
+        configured: false,
+        reason: "upstream_error",
+        error: overrideCheck.error || "URL de API inv\xE1lida.",
+        items: [],
+        categories: [],
+        page: 1,
+        limit: 24,
+        total: 0,
+        hasMore: false,
+        sourceApp: "jd-artwork",
+        checkedAt: Date.now()
+      });
+    }
+    const targetBase = overrideCheck.normalized || config.apiUrl;
+    const callerToken = extractCallerArtworkToken(req);
+    const effectiveToken = callerToken || config.apiToken;
+    if (!targetBase) {
+      return res.json({
+        ok: false,
+        configured: false,
+        reason: "not_configured",
+        sourceApp: "jd-artwork",
+        page: 1,
+        limit: 24,
+        total: 0,
+        hasMore: false,
+        categories: [],
+        items: [],
+        checkedAt: Date.now()
+      });
+    }
+    const upstreamUrl = new URL(`${targetBase}/api/materials`);
+    const category = typeof req.query?.category === "string" ? req.query.category.trim() : "";
+    const q = typeof req.query?.q === "string" ? req.query.q.trim() : "";
+    const page = Math.max(1, Math.round(Number(req.query?.page) || 1));
+    const limit = Math.max(1, Math.min(60, Math.round(Number(req.query?.limit) || 24)));
+    if (category && category.toLowerCase() !== "todos") {
+      upstreamUrl.searchParams.set("category", category);
+    }
+    if (q) {
+      upstreamUrl.searchParams.set("q", q.slice(0, 100));
+    }
+    upstreamUrl.searchParams.set("page", String(page));
+    upstreamUrl.searchParams.set("limit", String(limit));
+    const headers = {
+      Accept: "application/json",
+      "X-JD-Source-App": "jd-studio",
+      "X-JD-Creator-Session": creatorSessionActive ? "active" : "none",
+      "X-JD-Creator-Verified": creatorSessionActive ? "true" : "false"
+    };
+    if (effectiveToken) {
+      headers["Authorization"] = `Bearer ${effectiveToken}`;
+      headers["X-JD-Creator-Token"] = effectiveToken;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9e3);
+    let upstreamResp;
+    let rawJson = null;
+    try {
+      upstreamResp = await fetch(upstreamUrl.toString(), {
+        method: "GET",
+        headers,
+        signal: controller.signal
+      });
+      const text = await upstreamResp.text();
+      try {
+        rawJson = JSON.parse(text);
+      } catch {
+        rawJson = null;
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!upstreamResp.ok || !rawJson) {
+      return res.status(upstreamResp.status === 401 || upstreamResp.status === 403 ? upstreamResp.status : 502).json({
+        ok: false,
+        configured: true,
+        reason: upstreamResp.status === 401 || upstreamResp.status === 403 ? "unauthorized" : "upstream_error",
+        error: rawJson && typeof rawJson.error === "string" && rawJson.error || `JD Artwork respondi\xF3 con estado ${upstreamResp.status}.`,
+        upstreamStatus: upstreamResp.status,
+        sourceApp: "jd-artwork",
+        page,
+        limit,
+        total: 0,
+        hasMore: false,
+        categories: [],
+        items: [],
+        checkedAt: Date.now()
+      });
+    }
+    const parsed = parseJdArtworkMaterialsPayload(rawJson, targetBase);
+    res.json({
+      ok: true,
+      configured: true,
+      ...parsed,
+      upstreamStatus: upstreamResp.status,
+      checkedAt: Date.now()
+    });
+  } catch (err) {
+    console.error("Error fetching JD Artwork materials:", err);
+    res.status(502).json({
+      ok: false,
+      configured: true,
+      reason: "upstream_unreachable",
+      error: err?.name === "AbortError" ? "La API de JD Artwork tard\xF3 demasiado en responder." : "No se pudo conectar con la API de JD Artwork. Verifica que el servidor est\xE9 encendido.",
+      sourceApp: "jd-artwork",
+      page: 1,
+      limit: 24,
+      total: 0,
+      hasMore: false,
+      categories: [],
+      items: [],
+      checkedAt: Date.now()
+    });
+  }
+});
+app.get("/api/jd-artwork/asset-proxy", async (req, res) => {
+  try {
+    const rawUrl = typeof req.query?.url === "string" ? req.query.url.trim() : "";
+    const urlCheck = normalizeJdArtworkApiBaseUrl(rawUrl);
+    if (!rawUrl || !urlCheck.valid || !urlCheck.normalized) {
+      return res.status(400).json({ error: "URL de material inv\xE1lida." });
+    }
+    const fbUser = await verifyFirebaseIdTokenHeader(req);
+    const creatorSessionActive = Boolean(
+      fbUser && fbUser.emailVerified && fbUser.email === CREATOR_EMAIL
+    );
+    const config = await getEffectiveJdArtworkConfig();
+    const overrideRaw = creatorSessionActive && typeof req.query?.endpoint === "string" ? req.query.endpoint.trim() : "";
+    const overrideCheck = normalizeJdArtworkApiBaseUrl(overrideRaw);
+    const allowedOriginBase = overrideCheck.normalized || config.apiUrl;
+    const targetParsed = new URL(rawUrl);
+    if (allowedOriginBase) {
+      const baseParsed = new URL(allowedOriginBase);
+      if (targetParsed.origin !== baseParsed.origin && targetParsed.protocol !== "https:") {
+        return res.status(403).json({ error: "El origen del recurso no coincide con JD Artwork." });
+      }
+    } else if (targetParsed.protocol !== "https:") {
+      return res.status(403).json({ error: "Solo se permiten recursos HTTPS." });
+    }
+    const callerToken = extractCallerArtworkToken(req);
+    const fetchHeaders = {};
+    if (callerToken) {
+      fetchHeaders["X-JD-Creator-Token"] = callerToken;
+      fetchHeaders["Authorization"] = `Bearer ${callerToken}`;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1e4);
+    try {
+      const upstream = await fetch(rawUrl, { headers: fetchHeaders, signal: controller.signal });
+      if (!upstream.ok) {
+        return res.status(502).json({ error: `No se pudo descargar el recurso (${upstream.status}).` });
+      }
+      const contentType = String(upstream.headers.get("content-type") || "").toLowerCase();
+      if (!contentType.startsWith("image/") && !contentType.includes("svg")) {
+        return res.status(415).json({ error: "El recurso remoto no es una imagen v\xE1lida." });
+      }
+      const arrayBuf = await upstream.arrayBuffer();
+      if (arrayBuf.byteLength > 10 * 1024 * 1024) {
+        return res.status(413).json({ error: "El material supera el l\xEDmite de 10 MB." });
+      }
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.send(Buffer.from(arrayBuf));
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    console.error("Error proxying JD Artwork asset:", err);
+    res.status(502).json({ error: "No se pudo obtener el archivo de imagen de JD Artwork." });
+  }
+});
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa"
@@ -1249,7 +2009,11 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(path.resolve(__dirname, "dist")));
-    app.get("*", (_req, res) => {
+    app.get("*", (req, res, next) => {
+      if (req.path.startsWith("/api/")) {
+        next();
+        return;
+      }
       res.sendFile(path.resolve(__dirname, "dist", "index.html"));
     });
   }

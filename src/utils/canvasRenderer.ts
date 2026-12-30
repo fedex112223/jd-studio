@@ -25,6 +25,20 @@ import {
   SymmetryMode,
 } from '../types/animation';
 import {
+  applyAffine,
+  AttachmentAffine2D,
+  computeLayerAttachmentMatrix,
+  computeLayerElementWorldRectCorners,
+  computeLayerParentTransformMatrix,
+  computeLayerRenderTransformMatrix,
+  computeLayerScratchBounds,
+  FrameTransformDeltaEntry,
+  getEffectiveLayerElementsForFrame,
+  getLayerVisibleElements,
+  isAttachmentMatrixIdentity,
+  LayerRigContext,
+} from './layerAttachment';
+import {
   computeSingleTapStrokeRadius,
   filterLayerElementsBySubLayerVisibility,
   isZeroLengthPathStroke,
@@ -159,6 +173,11 @@ import {
   renderCurveDeformerPreview,
   renderEnvelopeDeformerPreview,
 } from './toonProTools';
+import {
+  BoundedLruCache,
+  chunkArray,
+  computeLayerContentSignature,
+} from './renderCache';
 
 export interface ViewportTransform {
   pan: { x: number; y: number };
@@ -169,6 +188,7 @@ export interface ViewportTransform {
 }
 
 const bitmapCache = new Map<string, HTMLCanvasElement>();
+const bitmapDownscaleCache = new Map<string, HTMLCanvasElement>();
 const customBrushCache = new Map<string, HTMLCanvasElement>();
 const loadingUrls = new Set<string>();
 const softStampCache = new Map<string, HTMLCanvasElement>();
@@ -203,13 +223,44 @@ const texturedStampCache = new Map<string, HTMLCanvasElement>();
 const cssColorRgbCache = new Map<string, [number, number, number]>();
 let colorParserCtx: CanvasRenderingContext2D | null = null;
 
+const MAX_COMMITTED_LAYER_CACHE = 18;
+const MAX_FRAME_RIG_MESH_CACHE = 12;
+const MAX_BITMAP_CACHE_ENTRIES = 120;
+
+function releaseCanvasBackingStore(c?: HTMLCanvasElement | null): void {
+  if (!c) return;
+  try {
+    c.width = 0;
+    c.height = 0;
+  } catch {
+    // ignore
+  }
+}
+
+function setBoundedBitmapCache(url: string, canvas: HTMLCanvasElement): void {
+  if (bitmapCache.has(url)) {
+    bitmapCache.delete(url);
+  }
+  bitmapCache.set(url, canvas);
+  while (bitmapCache.size > MAX_BITMAP_CACHE_ENTRIES) {
+    const oldest = bitmapCache.keys().next().value;
+    if (!oldest) break;
+    bitmapCache.delete(oldest);
+  }
+}
+
 interface CachedLayerBitmap {
   bitmapSig: number;
   width: number;
   height: number;
   canvas: HTMLCanvasElement;
 }
-const committedLayerCache = new WeakMap<CanvasElement[], Map<string, CachedLayerBitmap>>();
+const committedLayerCache = new BoundedLruCache<string, CachedLayerBitmap>(
+  MAX_COMMITTED_LAYER_CACHE,
+  (entry) => {
+    releaseCanvasBackingStore(entry.canvas);
+  }
+);
 
 interface CachedRigPuppetEntry {
   bitmapSig: number;
@@ -217,7 +268,13 @@ interface CachedRigPuppetEntry {
   height: number;
   mesh: PuppetMeshData;
 }
-const frameRigMeshCache = new WeakMap<CanvasElement[], Map<string, CachedRigPuppetEntry>>();
+const frameRigMeshCache = new BoundedLruCache<string, CachedRigPuppetEntry>(
+  MAX_FRAME_RIG_MESH_CACHE,
+  (entry) => {
+    releaseCanvasBackingStore(entry.mesh.sourceCanvas);
+    releaseCanvasBackingStore(entry.mesh.hiResCanvas);
+  }
+);
 
 function getLayerBitmapReadinessSig(layerEls: CanvasElement[]): number | null {
   let count = 0;
@@ -232,7 +289,7 @@ function getLayerBitmapReadinessSig(layerEls: CanvasElement[]): number | null {
 }
 
 function getCachedElementLayerPuppetMesh(
-  elements: CanvasElement[],
+  _elements: CanvasElement[],
   layerId: string,
   cacheKey: string,
   layerEls: CanvasElement[],
@@ -250,10 +307,14 @@ function getCachedElementLayerPuppetMesh(
           )
           .join(';')}`
       : '';
-  const fullKey = `${cacheKey}${cutSig}`;
+  const fullKey = computeLayerContentSignature(
+    cacheKey,
+    layerEls,
+    (url) => bitmapCache.has(url),
+    cutSig
+  );
   const bSig = getLayerBitmapReadinessSig(layerEls);
-  let frameMap = frameRigMeshCache.get(elements);
-  const existing = frameMap?.get(fullKey);
+  const existing = frameRigMeshCache.get(fullKey);
   if (
     existing &&
     bSig !== null &&
@@ -268,7 +329,10 @@ function getCachedElementLayerPuppetMesh(
   src.width = width;
   src.height = height;
   const sCtx = src.getContext('2d', { willReadFrequently: true });
-  if (!sCtx) return null;
+  if (!sCtx) {
+    releaseCanvasBackingStore(src);
+    return null;
+  }
   sCtx.imageSmoothingEnabled = true;
   sCtx.imageSmoothingQuality = 'high';
   renderOrderedLayerElements(
@@ -289,14 +353,13 @@ function getCachedElementLayerPuppetMesh(
     showInvisibleStrokes,
     cutLines
   );
-  if (!mesh) return null;
+  if (!mesh) {
+    releaseCanvasBackingStore(src);
+    return null;
+  }
 
   if (bSig !== null) {
-    if (!frameMap) {
-      frameMap = new Map();
-      frameRigMeshCache.set(elements, frameMap);
-    }
-    frameMap.set(fullKey, { bitmapSig: bSig, width, height, mesh });
+    frameRigMeshCache.set(fullKey, { bitmapSig: bSig, width, height, mesh });
   }
   return mesh;
 }
@@ -989,6 +1052,57 @@ function getTexturedBrushStamp(
 
 export function registerBitmapCanvas(key: string, canvas: HTMLCanvasElement) {
   bitmapCache.set(key, canvas);
+  const prefix = `${key}::`;
+  for (const cacheKey of Array.from(bitmapDownscaleCache.keys())) {
+    if (cacheKey.startsWith(prefix)) {
+      bitmapDownscaleCache.delete(cacheKey);
+    }
+  }
+}
+
+function getHighQualityScaledBitmap(
+  sourceKey: string,
+  source: HTMLCanvasElement,
+  targetW: number,
+  targetH: number
+): HTMLCanvasElement {
+  const safeTargetW = Math.max(1, Math.round(targetW));
+  const safeTargetH = Math.max(1, Math.round(targetH));
+  if (source.width <= safeTargetW * 2 && source.height <= safeTargetH * 2) {
+    return source;
+  }
+
+  const cacheKey = `${sourceKey}::${safeTargetW}x${safeTargetH}`;
+  const hit = bitmapDownscaleCache.get(cacheKey);
+  if (hit) return hit;
+
+  let current = source;
+  let curW = source.width;
+  let curH = source.height;
+
+  while (curW * 0.5 > safeTargetW || curH * 0.5 > safeTargetH) {
+    const nextW = Math.max(safeTargetW, Math.round(curW * 0.5));
+    const nextH = Math.max(safeTargetH, Math.round(curH * 0.5));
+    if (nextW === curW && nextH === curH) break;
+    const step = document.createElement('canvas');
+    step.width = nextW;
+    step.height = nextH;
+    const sCtx = step.getContext('2d');
+    if (!sCtx) return source;
+    sCtx.imageSmoothingEnabled = true;
+    sCtx.imageSmoothingQuality = 'high';
+    sCtx.drawImage(current, 0, 0, nextW, nextH);
+    current = step;
+    curW = nextW;
+    curH = nextH;
+  }
+
+  if (bitmapDownscaleCache.size >= 64) {
+    const oldestKey = bitmapDownscaleCache.keys().next().value;
+    if (oldestKey) bitmapDownscaleCache.delete(oldestKey);
+  }
+  bitmapDownscaleCache.set(cacheKey, current);
+  return current;
 }
 
 export function registerCustomBrushCanvas(id: string, canvas: HTMLCanvasElement) {
@@ -997,7 +1111,13 @@ export function registerCustomBrushCanvas(id: string, canvas: HTMLCanvasElement)
 }
 
 export function getCachedBitmap(key?: string): HTMLCanvasElement | undefined {
-  return key ? bitmapCache.get(key) : undefined;
+  if (!key) return undefined;
+  const existing = bitmapCache.get(key);
+  if (existing) {
+    bitmapCache.delete(key);
+    bitmapCache.set(key, existing);
+  }
+  return existing;
 }
 
 export function hydrateBitmaps(urls: string[], onLoaded: () => void) {
@@ -1005,13 +1125,16 @@ export function hydrateBitmaps(urls: string[], onLoaded: () => void) {
     if (!url || bitmapCache.has(url) || loadingUrls.has(url)) continue;
     loadingUrls.add(url);
     const img = new Image();
+    if (/^https?:\/\//i.test(url)) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       const c = document.createElement('canvas');
       c.width = img.naturalWidth || 1;
       c.height = img.naturalHeight || 1;
       const ctx = c.getContext('2d');
       if (ctx) ctx.drawImage(img, 0, 0);
-      bitmapCache.set(url, c);
+      setBoundedBitmapCache(url, c);
       loadingUrls.delete(url);
       onLoaded();
     };
@@ -1025,25 +1148,31 @@ export function hydrateBitmaps(urls: string[], onLoaded: () => void) {
 async function preloadBitmapsAsync(urls: string[]): Promise<void> {
   const unique = Array.from(new Set(urls.filter((u) => Boolean(u) && !bitmapCache.has(u))));
   if (unique.length === 0) return;
-  await Promise.all(
-    unique.map(
-      (url) =>
-        new Promise<void>((resolve) => {
-          const img = new Image();
-          img.onload = () => {
-            const c = document.createElement('canvas');
-            c.width = img.naturalWidth || 1;
-            c.height = img.naturalHeight || 1;
-            const ctx = c.getContext('2d');
-            if (ctx) ctx.drawImage(img, 0, 0);
-            bitmapCache.set(url, c);
-            resolve();
-          };
-          img.onerror = () => resolve();
-          img.src = url;
-        })
-    )
-  );
+  const batches = chunkArray(unique, 12);
+  for (const batch of batches) {
+    await Promise.all(
+      batch.map(
+        (url) =>
+          new Promise<void>((resolve) => {
+            const img = new Image();
+            if (/^https?:\/\//i.test(url)) {
+              img.crossOrigin = 'anonymous';
+            }
+            img.onload = () => {
+              const c = document.createElement('canvas');
+              c.width = img.naturalWidth || 1;
+              c.height = img.naturalHeight || 1;
+              const ctx = c.getContext('2d');
+              if (ctx) ctx.drawImage(img, 0, 0);
+              setBoundedBitmapCache(url, c);
+              resolve();
+            };
+            img.onerror = () => resolve();
+            img.src = url;
+          })
+      )
+    );
+  }
 }
 
 export function screenToCanvas(
@@ -4413,18 +4542,15 @@ export function drawElement(
 
   if (el.type === 'fill' || el.type === 'bitmap') {
     const cached = el.dataUrl ? bitmapCache.get(el.dataUrl) : undefined;
-    if (cached) {
+    if (cached && el.dataUrl) {
+      const drawW = el.width ?? cached.width;
+      const drawH = el.height ?? cached.height;
+      const renderSrc = getHighQualityScaledBitmap(el.dataUrl, cached, drawW, drawH);
       ctx.save();
       ctx.globalAlpha = el.opacity;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(
-        cached,
-        el.x,
-        el.y,
-        el.width ?? cached.width,
-        el.height ?? cached.height
-      );
+      ctx.drawImage(renderSrc, el.x, el.y, drawW, drawH);
       ctx.restore();
     }
     return;
@@ -4839,6 +4965,35 @@ function drawGradientSmoothStroke(ctx: CanvasRenderingContext2D, el: CanvasEleme
   ctx.restore();
 }
 
+let subLayerColorScratch: HTMLCanvasElement | null = null;
+let subLayerLineScratch: HTMLCanvasElement | null = null;
+let subLayerScratchBusy = false;
+
+function getSubLayerScratchCanvas(
+  kind: 'color' | 'line',
+  width: number,
+  height: number,
+  isolated: boolean
+): HTMLCanvasElement {
+  if (isolated) {
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    return c;
+  }
+  let c = kind === 'color' ? subLayerColorScratch : subLayerLineScratch;
+  if (!c) {
+    c = document.createElement('canvas');
+    if (kind === 'color') subLayerColorScratch = c;
+    else subLayerLineScratch = c;
+  }
+  if (c.width !== width || c.height !== height) {
+    c.width = width;
+    c.height = height;
+  }
+  return c;
+}
+
 export function renderOrderedLayerElements(
   targetCtx: CanvasRenderingContext2D,
   width: number,
@@ -4846,7 +5001,9 @@ export function renderOrderedLayerElements(
   layer: Pick<LayerMeta, 'id' | 'lineArtVisible' | 'colorArtVisible'>,
   layerElements: CanvasElement[],
   showInvisibleStrokes = false,
-  timeSec = 0
+  timeSec = 0,
+  originX = 0,
+  originY = 0
 ) {
   const showLine = layer.lineArtVisible !== false;
   const showColor = layer.colorArtVisible !== false;
@@ -4862,50 +5019,67 @@ export function renderOrderedLayerElements(
     return;
   }
 
-  const colorCanvas = document.createElement('canvas');
-  colorCanvas.width = width;
-  colorCanvas.height = height;
-  const colorCtx = colorCanvas.getContext('2d');
+  const useIsolated = subLayerScratchBusy;
+  if (!useIsolated) subLayerScratchBusy = true;
+  const colorCanvas = getSubLayerScratchCanvas('color', width, height, useIsolated);
+  const lineCanvas = getSubLayerScratchCanvas('line', width, height, useIsolated);
 
-  const lineCanvas = document.createElement('canvas');
-  lineCanvas.width = width;
-  lineCanvas.height = height;
-  const lineCtx = lineCanvas.getContext('2d');
+  try {
+    const colorCtx = colorCanvas.getContext('2d');
+    const lineCtx = lineCanvas.getContext('2d');
 
-  if (!colorCtx || !lineCtx) {
-    for (const el of filtered) {
-      drawElement(targetCtx, el, showInvisibleStrokes, false, timeSec);
+    if (!colorCtx || !lineCtx) {
+      for (const el of filtered) {
+        drawElement(targetCtx, el, showInvisibleStrokes, false, timeSec);
+      }
+      return;
     }
-    return;
-  }
 
-  colorCtx.imageSmoothingEnabled = true;
-  colorCtx.imageSmoothingQuality = 'high';
-  lineCtx.imageSmoothingEnabled = true;
-  lineCtx.imageSmoothingQuality = 'high';
+    colorCtx.setTransform(1, 0, 0, 1, 0, 0);
+    colorCtx.clearRect(0, 0, width, height);
+    lineCtx.setTransform(1, 0, 0, 1, 0, 0);
+    lineCtx.clearRect(0, 0, width, height);
 
-  for (let i = 0; i < filtered.length; i++) {
-    const el = filtered[i];
-    const effSub = resolveElementEffectiveSubLayer(el);
-    if (effSub === 'all') {
-      if (el.isEraser || el.type === 'erase-mask') {
+    colorCtx.imageSmoothingEnabled = true;
+    colorCtx.imageSmoothingQuality = 'high';
+    lineCtx.imageSmoothingEnabled = true;
+    lineCtx.imageSmoothingQuality = 'high';
+    if (originX !== 0 || originY !== 0) {
+      colorCtx.translate(-originX, -originY);
+      lineCtx.translate(-originX, -originY);
+    }
+
+    for (let i = 0; i < filtered.length; i++) {
+      const el = filtered[i];
+      const effSub = resolveElementEffectiveSubLayer(el);
+      if (effSub === 'all') {
+        if (el.isEraser || el.type === 'erase-mask') {
+          if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false, timeSec);
+          if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
+        } else {
+          if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
+        }
+      } else if (effSub === 'color-art') {
         if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false, timeSec);
-        if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
       } else {
         if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
       }
-    } else if (effSub === 'color-art') {
-      if (showColor) drawElement(colorCtx, el, showInvisibleStrokes, false, timeSec);
+    }
+
+    if (showColor) targetCtx.drawImage(colorCanvas, originX, originY);
+    if (showLine) targetCtx.drawImage(lineCanvas, originX, originY);
+  } finally {
+    if (useIsolated) {
+      releaseCanvasBackingStore(colorCanvas);
+      releaseCanvasBackingStore(lineCanvas);
     } else {
-      if (showLine) drawElement(lineCtx, el, showInvisibleStrokes, false, timeSec);
+      subLayerScratchBusy = false;
     }
   }
-
-  if (showColor) targetCtx.drawImage(colorCanvas, 0, 0);
-  if (showLine) targetCtx.drawImage(lineCanvas, 0, 0);
 }
 
 let layerScratchCanvas: HTMLCanvasElement | null = null;
+let expandedLayerScratchCanvas: HTMLCanvasElement | null = null;
 
 function getScratchCanvas(width: number, height: number): HTMLCanvasElement {
   if (!layerScratchCanvas) {
@@ -4916,6 +5090,17 @@ function getScratchCanvas(width: number, height: number): HTMLCanvasElement {
     layerScratchCanvas.height = height;
   }
   return layerScratchCanvas;
+}
+
+function getExpandedScratchCanvas(width: number, height: number): HTMLCanvasElement {
+  if (!expandedLayerScratchCanvas) {
+    expandedLayerScratchCanvas = document.createElement('canvas');
+  }
+  if (expandedLayerScratchCanvas.width !== width || expandedLayerScratchCanvas.height !== height) {
+    expandedLayerScratchCanvas.width = width;
+    expandedLayerScratchCanvas.height = height;
+  }
+  return expandedLayerScratchCanvas;
 }
 
 export type MoveObjectHandle =
@@ -4944,7 +5129,8 @@ export function getMoveObjectWorldGeometry(
   canvasWidth: number,
   canvasHeight: number,
   evalTransform: { offsetX: number; offsetY: number; rotation: number; scale: number; scaleX?: number; scaleY?: number },
-  customPivot?: Point
+  customPivot?: Point,
+  parentMatrix?: AttachmentAffine2D | null
 ): MoveObjectWorldGeometry {
   const cx = customPivot ? customPivot.x : canvasWidth / 2;
   const cy = customPivot ? customPivot.y : canvasHeight / 2;
@@ -4953,14 +5139,16 @@ export function getMoveObjectWorldGeometry(
   const rad = ((evalTransform.rotation || 0) * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
+  const useParent = Boolean(parentMatrix && !isAttachmentMatrixIdentity(parentMatrix));
 
   const mapPt = (px: number, py: number): Point => {
     const lx = (px - cx) * sx;
     const ly = (py - cy) * sy;
-    return {
+    const localPt = {
       x: cx + evalTransform.offsetX + lx * cos - ly * sin,
       y: cy + evalTransform.offsetY + lx * sin + ly * cos,
     };
+    return useParent && parentMatrix ? applyAffine(parentMatrix, localPt.x, localPt.y) : localPt;
   };
 
   const corners: [Point, Point, Point, Point] = [
@@ -4981,7 +5169,11 @@ export function getMoveObjectWorldGeometry(
     x: (corners[0].x + corners[1].x + corners[2].x + corners[3].x) / 4,
     y: (corners[0].y + corners[1].y + corners[2].y + corners[3].y) / 4,
   };
-  const pivot = { x: cx + evalTransform.offsetX, y: cy + evalTransform.offsetY };
+  const localPivot = { x: cx + evalTransform.offsetX, y: cy + evalTransform.offsetY };
+  const pivot =
+    useParent && parentMatrix
+      ? applyAffine(parentMatrix, localPivot.x, localPivot.y)
+      : localPivot;
 
   const topMid = edgeMidpoints[0];
   const botMid = edgeMidpoints[2];
@@ -5325,7 +5517,10 @@ export function renderSingleFrameLayers(
   frameRigBones?: BoneNode[] | null,
   frameRigLayerIds?: string[] | null,
   frameLiveEffectsByLayer?: Record<string, LayerEffectsConfig | null> | null,
-  frameRigCutLinesByLayer?: Record<string, MeshCutLine[]> | null
+  frameRigCutLinesByLayer?: Record<string, MeshCutLine[]> | null,
+  allFrames?: Frame[] | null,
+  currentFrameIndex?: number,
+  frameTransformDeltas?: Record<string, FrameTransformDeltaEntry> | null
 ) {
   const scratch = getScratchCanvas(width, height);
   const sCtx = scratch.getContext('2d');
@@ -5340,6 +5535,49 @@ export function renderSingleFrameLayers(
           ...frameRigBones.map((b) => b.layerId).filter((id): id is string => Boolean(id)),
         ])
       : null;
+
+  const activeRigContext: LayerRigContext | null = (() => {
+    if (puppetOverride && puppetOverride.bones && hasMovedBones(puppetOverride.bones)) {
+      const ids = new Set<string>();
+      if (puppetOverride.meshes) {
+        for (const m of puppetOverride.meshes) ids.add(m.layerId);
+      }
+      if (puppetOverride.mesh) ids.add(puppetOverride.mesh.layerId);
+      if (ids.size > 0) {
+        const cuts: Record<string, MeshCutLine[]> = { ...(frameRigCutLinesByLayer || {}) };
+        if (puppetOverride.meshes) {
+          for (const m of puppetOverride.meshes) {
+            if (m.cutLines && m.cutLines.length > 0) cuts[m.layerId] = m.cutLines;
+          }
+        }
+        if (puppetOverride.mesh?.cutLines && puppetOverride.mesh.cutLines.length > 0) {
+          cuts[puppetOverride.mesh.layerId] = puppetOverride.mesh.cutLines;
+        }
+        return {
+          bones: puppetOverride.bones,
+          deformedLayerIds: ids,
+          cutLinesByLayer: cuts,
+          falloffPad: puppetOverride.falloffPad ?? 12,
+          falloffPower: puppetOverride.falloffPower ?? 2.8,
+        };
+      }
+    }
+    if (
+      frameRigBones &&
+      frameRigBones.length > 0 &&
+      hasMovedBones(frameRigBones) &&
+      activeFrameRigLayerIds
+    ) {
+      return {
+        bones: frameRigBones,
+        deformedLayerIds: activeFrameRigLayerIds,
+        cutLinesByLayer: frameRigCutLinesByLayer ?? null,
+        falloffPad: 12,
+        falloffPower: 2.8,
+      };
+    }
+    return null;
+  })();
 
   const filterLayerElements = (layer: LayerMeta, list: CanvasElement[]) =>
     filterLayerElementsBySubLayerVisibility(layer, list);
@@ -5399,6 +5637,46 @@ export function renderSingleFrameLayers(
       renderEnvelopeDeformerPreview(sCtx, envelopeDeformerOverride);
     } else if (transformOverride && transformOverride.layerId === layer.id) {
       isDeformModal = true;
+      if (!transformOverride.hadSelection && !tintColor && (!compositorNodes || compositorNodes.length === 0)) {
+        const mpPrefix =
+          multiplaneCamera && multiplaneCamera.enabled
+            ? computeMultiplaneLayerTransform(layer.zDepth ?? 0, multiplaneCamera)
+            : null;
+        const parentMat = computeLayerParentTransformMatrix({
+          layerId: layer.id,
+          layers,
+          elements,
+          width,
+          height,
+          framePegPoses,
+          liveTimeSec,
+          allFrames,
+          currentFrameIndex,
+          evaluateLiveTransform: evaluateLayerLiveTransform,
+          transformOverride,
+          frameTransformDeltas,
+          multiplanePrefix: mpPrefix,
+          rigContext: activeRigContext,
+        });
+        targetCtx.save();
+        targetCtx.globalAlpha = layer.opacity * extraAlpha;
+        if (layer.blendMode && layer.blendMode !== 'source-over') {
+          targetCtx.globalCompositeOperation = layer.blendMode;
+        }
+        if (!isAttachmentMatrixIdentity(parentMat)) {
+          targetCtx.transform(
+            parentMat[0],
+            parentMat[1],
+            parentMat[2],
+            parentMat[3],
+            parentMat[4],
+            parentMat[5]
+          );
+        }
+        renderTransformPreview(targetCtx, transformOverride);
+        targetCtx.restore();
+        continue;
+      }
       sCtx.clearRect(0, 0, width, height);
       if (transformOverride.hadSelection && transformOverride.selection) {
         const layerEls = elements.filter((el) => el.layerId === layer.id);
@@ -5474,7 +5752,15 @@ export function renderSingleFrameLayers(
       sCtx.clearRect(0, 0, width, height);
       sCtx.drawImage(modernLayerOverride.canvas, 0, 0);
     } else {
-      const layerEls = filterLayerElements(layer, elements);
+      const effectiveLayerRes = getEffectiveLayerElementsForFrame(
+        layer,
+        elements,
+        allFrames,
+        currentFrameIndex
+      );
+      const sourceElementsForLayer = effectiveLayerRes.elements;
+      const isHeldFromOtherFrame = effectiveLayerRes.isHeldFromOtherFrame;
+      const layerEls = filterLayerElements(layer, sourceElementsForLayer);
       const ephemEls = ephemeralElements
         ? filterLayerElements(layer, ephemeralElements)
         : [];
@@ -5517,6 +5803,124 @@ export function renderSingleFrameLayers(
               activeFrameRigLayerIds.has(layer.id) &&
               layerEls.length > 0
           );
+
+        const hasAnyTransformForExpand =
+          !isDeformModal &&
+          !shouldRenderFrameRig &&
+          !tintColor &&
+          (!compositorNodes || compositorNodes.length === 0) &&
+          (Boolean(layer.attachment?.enabled && layer.attachment.targetLayerId) ||
+            Boolean(multiplaneCamera?.enabled) ||
+            hasAnyActiveLayerTransform(layer.liveTransform) ||
+            getLayerWorldPegInfo(layer.id, layers, elements, width, height, framePegPoses)
+              .hasTransform);
+
+        if (hasAnyTransformForExpand) {
+          const mpPrefix =
+            multiplaneCamera && multiplaneCamera.enabled
+              ? computeMultiplaneLayerTransform(layer.zDepth ?? 0, multiplaneCamera)
+              : null;
+          const layerRenderMat = computeLayerRenderTransformMatrix({
+            layerId: layer.id,
+            layers,
+            elements,
+            width,
+            height,
+            framePegPoses,
+            liveTimeSec,
+            allFrames,
+            currentFrameIndex,
+            evaluateLiveTransform: evaluateLayerLiveTransform,
+            transformOverride,
+            frameTransformDeltas,
+            multiplanePrefix: mpPrefix,
+            rigContext: activeRigContext,
+          });
+          const sb = computeLayerScratchBounds(width, height, layerRenderMat);
+          if (sb.isExpanded) {
+            const expCanvas = getExpandedScratchCanvas(sb.width, sb.height);
+            const expCtx = expCanvas.getContext('2d');
+            if (expCtx) {
+              expCtx.setTransform(1, 0, 0, 1, 0, 0);
+              expCtx.clearRect(0, 0, sb.width, sb.height);
+              expCtx.imageSmoothingEnabled = true;
+              expCtx.imageSmoothingQuality = 'high';
+              expCtx.save();
+              expCtx.translate(-sb.x, -sb.y);
+              const combineSub =
+                !layer.alphaLock &&
+                ephemEls.length > 0 &&
+                (needsIsolatedSubLayerCompositing(layerEls) ||
+                  needsIsolatedSubLayerCompositing(ephemEls));
+              if (combineSub) {
+                renderOrderedLayerElements(
+                  expCtx,
+                  sb.width,
+                  sb.height,
+                  layer,
+                  [...layerEls, ...ephemEls],
+                  showInvisibleStrokes,
+                  liveTimeSec,
+                  sb.x,
+                  sb.y
+                );
+              } else {
+                renderOrderedLayerElements(
+                  expCtx,
+                  sb.width,
+                  sb.height,
+                  layer,
+                  layerEls,
+                  showInvisibleStrokes,
+                  liveTimeSec,
+                  sb.x,
+                  sb.y
+                );
+                for (const el of ephemEls) {
+                  if (layer.alphaLock && layerEls.length > 0 && !el.isInvisibleStroke) {
+                    const { compositeOperation, preserveComposite } = resolveAlphaLockDrawParams(
+                      el,
+                      true
+                    );
+                    expCtx.save();
+                    expCtx.globalCompositeOperation = compositeOperation;
+                    drawElement(expCtx, el, showInvisibleStrokes, preserveComposite, liveTimeSec);
+                    expCtx.restore();
+                  } else {
+                    drawElement(expCtx, el, showInvisibleStrokes, false, liveTimeSec);
+                  }
+                }
+              }
+              expCtx.restore();
+
+              targetCtx.save();
+              targetCtx.globalAlpha = layer.opacity * extraAlpha;
+              if (layer.blendMode && layer.blendMode !== 'source-over') {
+                targetCtx.globalCompositeOperation = layer.blendMode;
+              }
+              if (multiplaneCamera && multiplaneCamera.enabled) {
+                const mp = computeMultiplaneLayerTransform(layer.zDepth ?? 0, multiplaneCamera);
+                if (mp.dofBlurPx > 0.4 && liveFast !== true) {
+                  targetCtx.filter = `blur(${mp.dofBlurPx.toFixed(1)}px)`;
+                } else if (mp.dofBlurPx > 0.6) {
+                  targetCtx.filter = `blur(${Math.min(8, mp.dofBlurPx).toFixed(1)}px)`;
+                }
+              }
+              targetCtx.transform(
+                layerRenderMat[0],
+                layerRenderMat[1],
+                layerRenderMat[2],
+                layerRenderMat[3],
+                layerRenderMat[4],
+                layerRenderMat[5]
+              );
+              targetCtx.drawImage(expCanvas, sb.x, sb.y);
+              targetCtx.filter = 'none';
+              targetCtx.restore();
+              continue;
+            }
+          }
+        }
 
         const canRenderCombinedSubLayers =
           !shouldRenderFrameRig &&
@@ -5562,11 +5966,16 @@ export function renderSingleFrameLayers(
             }
           } else {
             const hasAnimatedEls = layerEls.some((el) => Boolean(el.animatedColor));
-            const bSig = hasAnimatedEls ? null : getLayerBitmapReadinessSig(layerEls);
-            let frameLayerMap = hasAnimatedEls ? undefined : committedLayerCache.get(elements);
-            const cached = frameLayerMap?.get(cacheKey);
+            const skipLayerCache = hasAnimatedEls || isHeldFromOtherFrame;
+            const bSig = skipLayerCache ? null : getLayerBitmapReadinessSig(layerEls);
+            const layerContentKey =
+              !skipLayerCache && bSig !== null
+                ? computeLayerContentSignature(cacheKey, layerEls, (u) => bitmapCache.has(u))
+                : '';
+            const cached =
+              !skipLayerCache && bSig !== null ? committedLayerCache.get(layerContentKey) : undefined;
             if (
-              !hasAnimatedEls &&
+              !skipLayerCache &&
               cached &&
               bSig !== null &&
               cached.bitmapSig === bSig &&
@@ -5584,23 +5993,21 @@ export function renderSingleFrameLayers(
                 showInvisibleStrokes,
                 liveTimeSec
               );
-              if (!hasAnimatedEls && bSig !== null && layerEls.length > 0) {
+              if (!skipLayerCache && bSig !== null && layerEls.length > 0) {
                 const cCanvas = document.createElement('canvas');
                 cCanvas.width = width;
                 cCanvas.height = height;
                 const cCtx = cCanvas.getContext('2d');
                 if (cCtx) {
                   cCtx.drawImage(scratch, 0, 0);
-                  if (!frameLayerMap) {
-                    frameLayerMap = new Map();
-                    committedLayerCache.set(elements, frameLayerMap);
-                  }
-                  frameLayerMap.set(cacheKey, {
+                  committedLayerCache.set(layerContentKey, {
                     bitmapSig: bSig,
                     width,
                     height,
                     canvas: cCanvas,
                   });
+                } else {
+                  releaseCanvasBackingStore(cCanvas);
                 }
               }
             }
@@ -5658,7 +6065,34 @@ export function renderSingleFrameLayers(
       }
     }
 
-    if (!isDeformModal) {
+    if (layer.attachment?.enabled && layer.attachment.targetLayerId) {
+      const resolvedFrameDeltas =
+        frameTransformDeltas ??
+        (allFrames && typeof currentFrameIndex === 'number'
+          ? allFrames[currentFrameIndex]?.frameTransformDeltaByLayer
+          : null);
+      const attachInfo = computeLayerAttachmentMatrix(
+        layer,
+        layers,
+        elements,
+        width,
+        height,
+        framePegPoses,
+        liveTimeSec,
+        allFrames,
+        currentFrameIndex ?? 0,
+        evaluateLayerLiveTransform,
+        transformOverride,
+        resolvedFrameDeltas,
+        activeRigContext
+      );
+      if (attachInfo.hasTransform) {
+        const am = attachInfo.matrix;
+        targetCtx.transform(am[0], am[1], am[2], am[3], am[4], am[5]);
+      }
+    }
+
+    {
       const pegInfo = getLayerWorldPegInfo(
         layer.id,
         layers,
@@ -5742,6 +6176,9 @@ export interface RenderOptions {
     activeLayerId: string;
     mode: 'transform' | 'pivot';
     activeHandle?: 'move' | 'rotate' | 'pivot' | null;
+  } | null;
+  pinOverlay?: {
+    activeLayerId: string;
   } | null;
   meshWarpSession?: MeshWarpSession | null;
   activeMeshVertex?: number | null;
@@ -5875,6 +6312,7 @@ export interface RenderOptions {
     amplitudeX: number;
     amplitudeY: number;
     activeHandle?: MoveObjectHandle;
+    parentMatrix?: AttachmentAffine2D | null;
   } | null;
   modernLayerOverride?: { layerId: string; canvas: HTMLCanvasElement } | null;
   shiftTraceSession?: ShiftTraceSession | null;
@@ -6024,7 +6462,10 @@ export function renderCompositeCanvas(
             prevFrame.rigBones,
             prevFrame.rigLayerIds,
             prevFrame.liveEffectsByLayer,
-            prevFrame.rigCutLinesByLayer
+            prevFrame.rigCutLinesByLayer,
+            opts.frames,
+            idx,
+            prevFrame.frameTransformDeltaByLayer
           );
         }
       }
@@ -6068,7 +6509,10 @@ export function renderCompositeCanvas(
             nextFrame.rigBones,
             nextFrame.rigLayerIds,
             nextFrame.liveEffectsByLayer,
-            nextFrame.rigCutLinesByLayer
+            nextFrame.rigCutLinesByLayer,
+            opts.frames,
+            idx,
+            nextFrame.frameTransformDeltaByLayer
           );
         }
       }
@@ -6201,6 +6645,52 @@ export function renderCompositeCanvas(
         }
       : null;
 
+  const compositeRigContext: LayerRigContext | null = (() => {
+    if (puppetOverride && puppetOverride.bones && hasMovedBones(puppetOverride.bones)) {
+      const ids = new Set<string>();
+      if (puppetOverride.meshes) {
+        for (const m of puppetOverride.meshes) ids.add(m.layerId);
+      }
+      if (puppetOverride.mesh) ids.add(puppetOverride.mesh.layerId);
+      if (ids.size > 0) {
+        const cuts: Record<string, MeshCutLine[]> = {
+          ...(currentFrame?.rigCutLinesByLayer || {}),
+        };
+        if (puppetOverride.meshes) {
+          for (const m of puppetOverride.meshes) {
+            if (m.cutLines && m.cutLines.length > 0) cuts[m.layerId] = m.cutLines;
+          }
+        }
+        if (puppetOverride.mesh?.cutLines && puppetOverride.mesh.cutLines.length > 0) {
+          cuts[puppetOverride.mesh.layerId] = puppetOverride.mesh.cutLines;
+        }
+        return {
+          bones: puppetOverride.bones,
+          deformedLayerIds: ids,
+          cutLinesByLayer: cuts,
+          falloffPad: puppetOverride.falloffPad ?? 12,
+          falloffPower: puppetOverride.falloffPower ?? 2.8,
+        };
+      }
+    }
+    if (currentFrame?.rigBones && currentFrame.rigBones.length > 0 && hasMovedBones(currentFrame.rigBones)) {
+      const ids = new Set<string>([
+        ...(currentFrame.rigLayerIds || []),
+        ...currentFrame.rigBones.map((b) => b.layerId).filter((id): id is string => Boolean(id)),
+      ]);
+      if (ids.size > 0) {
+        return {
+          bones: currentFrame.rigBones,
+          deformedLayerIds: ids,
+          cutLinesByLayer: currentFrame.rigCutLinesByLayer ?? null,
+          falloffPad: 12,
+          falloffPower: 2.8,
+        };
+      }
+    }
+    return null;
+  })();
+
   renderSingleFrameLayers(
     ctx,
     width,
@@ -6234,7 +6724,10 @@ export function renderCompositeCanvas(
     currentFrame?.rigBones,
     currentFrame?.rigLayerIds,
     currentFrame?.liveEffectsByLayer,
-    currentFrame?.rigCutLinesByLayer
+    currentFrame?.rigCutLinesByLayer,
+    opts.frames,
+    opts.currentFrameIndex,
+    currentFrame?.frameTransformDeltaByLayer
   );
 
   if (opts.morphPreviewElements && opts.morphPreviewElements.length > 0) {
@@ -6257,12 +6750,23 @@ export function renderCompositeCanvas(
     const cy = height / 2;
     const lw = Math.max(2, width / 420);
     const hr = Math.max(8, width / 92);
-    const geom = getMoveObjectWorldGeometry(b, width, height, mo.evalTransform, mo.customPivot);
+    const geom = getMoveObjectWorldGeometry(
+      b,
+      width,
+      height,
+      mo.evalTransform,
+      mo.customPivot,
+      mo.parentMatrix
+    );
 
     ctx.save();
     // Optional loop trajectory hint around rest center
     if (mo.loopEnabled && mo.loopMode !== 'none') {
       ctx.save();
+      if (mo.parentMatrix && !isAttachmentMatrixIdentity(mo.parentMatrix)) {
+        const pm = mo.parentMatrix;
+        ctx.transform(pm[0], pm[1], pm[2], pm[3], pm[4], pm[5]);
+      }
       ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
       ctx.lineWidth = lw * 0.85;
       ctx.setLineDash([6, 6]);
@@ -6371,48 +6875,90 @@ export function renderCompositeCanvas(
     ctx.restore();
   }
 
+  const drawWithParentMat = (layerId: string, fn: () => void) => {
+    const lObj = opts.layers.find((l) => l.id === layerId);
+    const mpPrefix =
+      lObj && opts.multiplaneCamera?.enabled
+        ? computeMultiplaneLayerTransform(lObj.zDepth ?? 0, opts.multiplaneCamera)
+        : null;
+    const parentMat = computeLayerParentTransformMatrix({
+      layerId,
+      layers: opts.layers,
+      elements: currentElements,
+      width,
+      height,
+      framePegPoses: currentFrame?.pegPoses,
+      liveTimeSec: opts.liveTimeSec ?? 0,
+      allFrames: opts.frames,
+      currentFrameIndex: opts.currentFrameIndex,
+      evaluateLiveTransform: evaluateLayerLiveTransform,
+      transformOverride: opts.transformSession,
+      frameTransformDeltas: currentFrame?.frameTransformDeltaByLayer,
+      multiplanePrefix: mpPrefix,
+      rigContext: compositeRigContext,
+    });
+    if (isAttachmentMatrixIdentity(parentMat)) {
+      fn();
+      return;
+    }
+    ctx.save();
+    ctx.transform(parentMat[0], parentMat[1], parentMat[2], parentMat[3], parentMat[4], parentMat[5]);
+    fn();
+    ctx.restore();
+  };
+
   // Mesh Warp Overlay (N×N deformable grid)
   if (opts.meshWarpSession) {
-    drawMeshWarpOverlay(
-      ctx,
-      opts.meshWarpSession,
-      width,
-      opts.activeMeshVertex ?? null,
-      opts.meshPushCursor ?? null
-    );
+    drawWithParentMat(opts.meshWarpSession.layerId, () => {
+      drawMeshWarpOverlay(
+        ctx,
+        opts.meshWarpSession!,
+        width,
+        opts.activeMeshVertex ?? null,
+        opts.meshPushCursor ?? null
+      );
+    });
   }
 
   // Transform Overlay (Free / Perspective / Warp)
   if (opts.transformSession) {
-    drawTransformOverlay(
-      ctx,
-      opts.transformSession,
-      width,
-      opts.activeTransformHandle ?? null
-    );
+    drawWithParentMat(opts.transformSession.layerId, () => {
+      drawTransformOverlay(
+        ctx,
+        opts.transformSession!,
+        width,
+        opts.activeTransformHandle ?? null
+      );
+    });
   }
 
   // 3D Rotation Interpreted to 2D Overlay
   if (opts.rotate3D2DSession) {
-    drawRotate3D2DOverlay(ctx, opts.rotate3D2DSession, width);
+    drawWithParentMat(opts.rotate3D2DSession.layerId, () => {
+      drawRotate3D2DOverlay(ctx, opts.rotate3D2DSession!, width);
+    });
   }
 
   if (opts.curveDeformerSession) {
-    drawCurveDeformerOverlay(
-      ctx,
-      opts.curveDeformerSession,
-      width,
-      opts.activeCurveHandle ?? null
-    );
+    drawWithParentMat(opts.curveDeformerSession.layerId, () => {
+      drawCurveDeformerOverlay(
+        ctx,
+        opts.curveDeformerSession!,
+        width,
+        opts.activeCurveHandle ?? null
+      );
+    });
   }
 
   if (opts.envelopeDeformerSession) {
-    drawEnvelopeDeformerOverlay(
-      ctx,
-      opts.envelopeDeformerSession,
-      width,
-      opts.activeEnvelopeHandle ?? null
-    );
+    drawWithParentMat(opts.envelopeDeformerSession.layerId, () => {
+      drawEnvelopeDeformerOverlay(
+        ctx,
+        opts.envelopeDeformerSession!,
+        width,
+        opts.activeEnvelopeHandle ?? null
+      );
+    });
   }
 
   if (opts.pencilEditorTarget) {
@@ -6621,14 +7167,138 @@ export function renderCompositeCanvas(
     ctx.restore();
   }
 
+  if (opts.pinOverlay && currentFrame) {
+    const activeLayer = opts.layers.find((l) => l.id === opts.pinOverlay!.activeLayerId);
+    if (activeLayer?.attachment?.enabled && activeLayer.attachment.targetLayerId) {
+      const targetLayer = opts.layers.find((l) => l.id === activeLayer.attachment!.targetLayerId);
+      const attachInfo = computeLayerAttachmentMatrix(
+        activeLayer,
+        opts.layers,
+        currentFrame.elements,
+        width,
+        height,
+        currentFrame.pegPoses,
+        opts.liveTimeSec ?? 0,
+        opts.frames,
+        opts.currentFrameIndex,
+        evaluateLayerLiveTransform,
+        opts.transformSession,
+        currentFrame.frameTransformDeltaByLayer,
+        compositeRigContext
+      );
+      const effChild = getEffectiveLayerElementsForFrame(
+        activeLayer,
+        currentFrame.elements,
+        opts.frames,
+        opts.currentFrameIndex
+      );
+      const childEls = getLayerVisibleElements(effChild.elements, activeLayer.id);
+      const childBounds = computeLayerElementsBounds(width, height, childEls);
+      const childCenterLocal = childBounds
+        ? { x: childBounds.x + childBounds.width / 2, y: childBounds.y + childBounds.height / 2 }
+        : attachInfo.childAnchorRef;
+      const childCenterWorld = applyAffine2DPoint(
+        attachInfo.matrix,
+        childCenterLocal.x,
+        childCenterLocal.y
+      );
+      const targetPt = attachInfo.targetAnchorWorld;
+      const lw = Math.max(2, width / 420);
+      const hr = Math.max(8, width / 96);
+
+      ctx.save();
+      // Dashed link line between target anchor and pinned layer center
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+      ctx.lineWidth = lw;
+      ctx.setLineDash([lw * 3.5, lw * 2.5]);
+      ctx.beginPath();
+      ctx.moveTo(targetPt.x, targetPt.y);
+      ctx.lineTo(childCenterWorld.x, childCenterWorld.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Target anchor crosshair
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = lw;
+      ctx.beginPath();
+      ctx.arc(targetPt.x, targetPt.y, hr * 0.95, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(targetPt.x - hr * 1.45, targetPt.y);
+      ctx.lineTo(targetPt.x + hr * 1.45, targetPt.y);
+      ctx.moveTo(targetPt.x, targetPt.y - hr * 1.45);
+      ctx.lineTo(targetPt.x, targetPt.y + hr * 1.45);
+      ctx.stroke();
+
+      // Pinned child center ring
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = lw * 1.05;
+      ctx.beginPath();
+      ctx.arc(childCenterWorld.x, childCenterWorld.y, hr * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Compact label near target anchor
+      const label = targetLayer ? `Fijada → ${targetLayer.name}` : 'Fijada';
+      const fontSize = Math.max(12, Math.round(width / 72));
+      ctx.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+      const tw = ctx.measureText(label).width;
+      const lx = Math.min(width - tw - 16, Math.max(8, targetPt.x + hr * 1.3));
+      const ly = Math.max(fontSize + 10, targetPt.y - hr * 1.2);
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.85)';
+      ctx.fillRect(lx - 6, ly - fontSize - 2, tw + 12, fontSize + 10);
+      ctx.fillStyle = '#67e8f9';
+      ctx.fillText(label, lx, ly + 1);
+
+      ctx.restore();
+    }
+  }
+
   if (opts.floatingPasteId && currentFrame) {
     const pasted = currentFrame.elements.find((e) => e.id === opts.floatingPasteId);
     if (pasted) {
+      const pastedLayer = opts.layers.find((l) => l.id === pasted.layerId);
+      const mpPrefix =
+        pastedLayer && opts.multiplaneCamera?.enabled
+          ? computeMultiplaneLayerTransform(pastedLayer.zDepth ?? 0, opts.multiplaneCamera)
+          : null;
+      const layerM = computeLayerRenderTransformMatrix({
+        layerId: pasted.layerId,
+        layers: opts.layers,
+        elements: currentElements,
+        width,
+        height,
+        framePegPoses: currentFrame.pegPoses,
+        liveTimeSec: opts.liveTimeSec ?? 0,
+        allFrames: opts.frames,
+        currentFrameIndex: opts.currentFrameIndex,
+        evaluateLiveTransform: evaluateLayerLiveTransform,
+        frameTransformDeltas: currentFrame.frameTransformDeltaByLayer,
+        multiplanePrefix: mpPrefix,
+        rigContext: compositeRigContext,
+      });
+      const corners = computeLayerElementWorldRectCorners(
+        {
+          x: pasted.x,
+          y: pasted.y,
+          width: pasted.width || 100,
+          height: pasted.height || 100,
+        },
+        layerM
+      );
       ctx.save();
       ctx.strokeStyle = '#2563eb';
       ctx.lineWidth = Math.max(2, Math.round(width / 350));
       ctx.setLineDash([10, 6]);
-      ctx.strokeRect(pasted.x, pasted.y, pasted.width || 100, pasted.height || 100);
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x, corners[0].y);
+      ctx.lineTo(corners[1].x, corners[1].y);
+      ctx.lineTo(corners[2].x, corners[2].y);
+      ctx.lineTo(corners[3].x, corners[3].y);
+      ctx.closePath();
+      ctx.stroke();
       ctx.restore();
     }
   }
@@ -8000,9 +8670,9 @@ function resolveVideoBitrate(width: number, height: number, fps: number): number
   return fps >= 50 ? 5_000_000 : 3_200_000;
 }
 
-function yieldFrameLoop(): Promise<void> {
+function yieldFrameLoop(stepIdx = 0): Promise<void> {
   return new Promise((resolve) => {
-    setTimeout(resolve, 0);
+    setTimeout(resolve, stepIdx % 8 === 0 ? 4 : 0);
   });
 }
 
@@ -8149,14 +8819,22 @@ export async function exportAnimationWebM(
 
   report(0, 0, null, 'preparing');
 
-  // Preload all project bitmaps & custom dynamic background image before encoding frame 0
-  const assetUrls: string[] = [];
-  for (const frame of project.frames) {
-    for (const el of frame.elements) {
-      if (el.dataUrl) assetUrls.push(el.dataUrl);
-    }
+  // Preload project bitmaps in bounded chunks; if >96 unique bitmaps exist, preload first batch and stream ahead during export
+  const uniqueAssetUrls = Array.from(
+    new Set(
+      project.frames.flatMap((frame) =>
+        frame.elements.map((el) => el.dataUrl).filter((u): u is string => Boolean(u))
+      )
+    )
+  );
+  if (uniqueAssetUrls.length <= 96) {
+    await preloadBitmapsAsync(uniqueAssetUrls);
+  } else {
+    const initialSlice = project.frames
+      .slice(0, 24)
+      .flatMap((f) => f.elements.map((el) => el.dataUrl).filter((u): u is string => Boolean(u)));
+    await preloadBitmapsAsync(initialSlice);
   }
-  await preloadBitmapsAsync(assetUrls);
 
   if (
     project.dynamicBackground?.enabled &&
@@ -8172,7 +8850,10 @@ export async function exportAnimationWebM(
   canvas.width = outW;
   canvas.height = outH;
   const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) return false;
+  if (!ctx) {
+    releaseCanvasBackingStore(canvas);
+    return false;
+  }
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
@@ -8293,6 +8974,7 @@ export async function exportAnimationWebM(
     const keyInterval = Math.max(15, exportFps);
 
     try {
+      let lastPreloadedChunkIdx = -1;
       for (let k = 0; k < totalSteps; k++) {
         if (options?.signal?.aborted || encoderFatalError) {
           try {
@@ -8301,12 +8983,38 @@ export async function exportAnimationWebM(
           } catch {
             // ignore
           }
-          if (options?.signal?.aborted) return false;
+          if (options?.signal?.aborted) {
+            releaseCanvasBackingStore(canvas);
+            return false;
+          }
           throw encoderFatalError || new Error('Video encoder error');
         }
 
-        // Prevent encoder queue buildup on 1080p 60fps exports
+        if (uniqueAssetUrls.length > 96) {
+          const tSec = k / exportFps;
+          const frameIdx = findFrameIndexAtTime(timing, tSec % loopDurationSec);
+          const chunkIdx = Math.floor(frameIdx / 16);
+          if (chunkIdx !== lastPreloadedChunkIdx) {
+            lastPreloadedChunkIdx = chunkIdx;
+            const startF = chunkIdx * 16;
+            const batchUrls = project.frames
+              .slice(startF, startF + 24)
+              .flatMap((f) =>
+                f.elements.map((el) => el.dataUrl).filter((u): u is string => Boolean(u))
+              );
+            if (batchUrls.length > 0) {
+              await preloadBitmapsAsync(batchUrls);
+            }
+          }
+        }
+
+        // Prevent encoder queue buildup on 1080p 60fps exports with fatal-error & timeout guard
+        const queueWaitStart = performance.now();
         while (videoEncoder.encodeQueueSize > 6) {
+          if (encoderFatalError) throw encoderFatalError;
+          if (performance.now() - queueWaitStart > 12000) {
+            throw new Error('Video encoder queue stalled');
+          }
           await new Promise((r) => setTimeout(r, 8));
           if (options?.signal?.aborted) {
             try {
@@ -8315,6 +9023,7 @@ export async function exportAnimationWebM(
             } catch {
               // ignore
             }
+            releaseCanvasBackingStore(canvas);
             return false;
           }
         }
@@ -8336,8 +9045,8 @@ export async function exportAnimationWebM(
             : null;
         report((done / totalSteps) * (opusSupported ? 90 : 95), done, eta, 'rendering');
 
-        // Yield every frame so spinner, progress bar, and cancel remain responsive
-        await yieldFrameLoop();
+        // Yield cleanly so spinner, progress bar, GC, and cancel remain responsive
+        await yieldFrameLoop(k);
       }
 
       if (audioEncoder && audioBuffer) {
@@ -8377,21 +9086,32 @@ export async function exportAnimationWebM(
       const safeName = project.name.toLowerCase().replace(/[^a-z0-9]+/gi, '_');
       triggerDownload(url, `${safeName}_${resolutionPreset}_${exportFps}fps.webm`);
       setTimeout(() => URL.revokeObjectURL(url), 5000);
+      releaseCanvasBackingStore(canvas);
       return true;
     } catch {
+      try {
+        if (videoEncoder.state !== 'closed') videoEncoder.close();
+        if (audioEncoder && audioEncoder.state !== 'closed') audioEncoder.close();
+      } catch {
+        // ignore
+      }
       // Fall through to high-bitrate MediaRecorder fallback if WebCodecs fails at runtime
     }
   }
 
   // FALLBACK ENGINE: High-Bitrate Drift-Compensated MediaRecorder
   if (typeof MediaRecorder === 'undefined') {
+    releaseCanvasBackingStore(canvas);
     return false;
   }
 
   const supportsManualStream =
     typeof (canvas as unknown as { captureStream: (fps?: number) => MediaStream }).captureStream ===
     'function';
-  if (!supportsManualStream) return false;
+  if (!supportsManualStream) {
+    releaseCanvasBackingStore(canvas);
+    return false;
+  }
 
   const videoStream = canvas.captureStream(0);
   const videoTrack = videoStream.getVideoTracks()[0] as MediaStreamTrack & {
@@ -8476,6 +9196,7 @@ export async function exportAnimationWebM(
       if (audioCtx) {
         audioCtx.close().catch(() => {});
       }
+      releaseCanvasBackingStore(canvas);
       if (aborted) {
         resolve(false);
         return;
@@ -8515,7 +9236,7 @@ export async function exportAnimationWebM(
 
       if (idx < totalSteps) {
         const nextDeadlineMs = startWall + idx * frameIntervalMs;
-        const waitMs = Math.max(0, Math.round(nextDeadlineMs - performance.now()));
+        const waitMs = Math.max(4, Math.round(nextDeadlineMs - performance.now()));
         setTimeout(drawNext, waitMs);
       } else {
         report(98, totalSteps, 1, 'finalizing');
@@ -8545,15 +9266,21 @@ function stampCustomBrush(
 export function clearAllBitmapCaches(): number {
   const total =
     bitmapCache.size +
+    bitmapDownscaleCache.size +
     softStampCache.size +
     tintedCustomBrushCache.size +
     tintedGrainTileCache.size +
-    texturedStampCache.size;
+    texturedStampCache.size +
+    committedLayerCache.size +
+    frameRigMeshCache.size;
   bitmapCache.clear();
+  bitmapDownscaleCache.clear();
   softStampCache.clear();
   tintedCustomBrushCache.clear();
   tintedGrainTileCache.clear();
   texturedStampCache.clear();
+  committedLayerCache.clear();
+  frameRigMeshCache.clear();
   return total;
 }
 

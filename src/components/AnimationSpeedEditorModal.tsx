@@ -533,8 +533,8 @@ export const AnimationSpeedEditorModal: React.FC<AnimationSpeedEditorModalProps>
                   className="w-full studio-slider"
                   aria-label="Deslizador de FPS base"
                 />
-                <div className="grid grid-cols-4 gap-1">
-                  {[8, 12, 24, 30].map((presetFps) => (
+                <div className="grid grid-cols-5 gap-1">
+                  {[8, 12, 24, 30, 60].map((presetFps) => (
                     <button
                       key={presetFps}
                       type="button"

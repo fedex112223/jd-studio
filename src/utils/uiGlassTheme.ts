@@ -1,4 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import {
+  buildFrostedLiquidCssVars,
+  computeFrostedLiquidTokens,
+  computeLiquidGlassOptics,
+} from './liquidGlassPure';
 
 export type UnlockableThemeId =
   | 'zelda-hyrule'
@@ -86,6 +91,9 @@ export type UiGlassMode =
   | 'newyear2027'
   | 'frutiger-aero'
   | 'win7-aero'
+  | 'aqua-gloss-nature'
+  | 'vampyre-darth'
+  | 'cinema'
   | UnlockableThemeId;
 
 export const UI_GLASS_STORAGE_KEY = 'jdstudio_ui_glass_mode_v1';
@@ -203,6 +211,9 @@ const VALID_MODES: readonly UiGlassMode[] = [
   'newyear2027',
   'frutiger-aero',
   'win7-aero',
+  'aqua-gloss-nature',
+  'vampyre-darth',
+  'cinema',
   ...UNLOCKABLE_THEME_IDS,
 ];
 
@@ -228,6 +239,9 @@ export function isSignatureUiTheme(mode: UiGlassMode): boolean {
     mode === 'newyear2027' ||
     mode === 'frutiger-aero' ||
     mode === 'win7-aero' ||
+    mode === 'aqua-gloss-nature' ||
+    mode === 'vampyre-darth' ||
+    mode === 'cinema' ||
     isUnlockableThemeId(mode)
   );
 }
@@ -1163,8 +1177,12 @@ export const BASE_UI_GLASS_MODES: UiGlassModeMeta[] = [
   {
     id: 'frosted',
     label: 'Cristal Translúcido',
-    shortLabel: 'Translúcido',
-    description: 'Vidrio transparente con difuminado regulable y halo luminoso en bordes',
+    shortLabel: 'Cristal',
+    description:
+      'Vidrio translúcido con refracción en los bordes, desenfoque ajustable e íconos que se fusionan al desplegarse.',
+    accentHex: '#7dd3fc',
+    secondaryHex: '#f472b6',
+    isNew: true,
   },
   {
     id: 'liquid',
@@ -1230,6 +1248,33 @@ export const BASE_UI_GLASS_MODES: UiGlassModeMeta[] = [
     description: 'UI oficial de Windows 7 Aero con fondo Aurora, cristal translúcido, barra clásica e íconos recreados',
     accentHex: '#15a8e6',
     secondaryHex: '#1fd99a',
+    isNew: true,
+  },
+  {
+    id: 'aqua-gloss-nature',
+    label: 'Aqua Gloss Nature',
+    shortLabel: 'Nature',
+    description: 'Cristal botánico con doble bisel cromado, orbes de rocío lima y esmeralda y shader acuático universal',
+    accentHex: '#2f9e44',
+    secondaryHex: '#d8f17c',
+    isNew: true,
+  },
+  {
+    id: 'vampyre-darth',
+    label: 'Vampyre darth',
+    shortLabel: 'Vampyre',
+    description: 'Gótico medieval vampírico nocturno con libros antiguos, murciélagos, velas encendidas y sangre falsa escurriendo de los botones',
+    accentHex: '#9b0f22',
+    secondaryHex: '#d4a359',
+    isNew: true,
+  },
+  {
+    id: 'cinema',
+    label: 'Cinema',
+    shortLabel: 'Cinema',
+    description: 'Gran cine clásico con telón de terciopelo, proyectores, cintas de película, palomitas, gaseosa y botones estilo boleto vintage iluminado',
+    accentHex: '#b91c2c',
+    secondaryHex: '#f6c453',
     isNew: true,
   },
 ];
@@ -1617,7 +1662,11 @@ export function getStoredUiGlassBlur(): number {
   return DEFAULT_UI_GLASS_BLUR;
 }
 
-function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
+function computeGlassTokens(
+  mode: UiGlassMode,
+  colorHex: string,
+  blurPx: number = DEFAULT_UI_GLASS_BLUR
+) {
   const norm = normalizeHex(colorHex);
   const { r: rawR, g: rawG, b: rawB } = hexToRgb(norm);
   // Keep bright user picks readable underneath crisp light UI typography
@@ -2334,16 +2383,13 @@ function computeGlassTokens(mode: UiGlassMode, colorHex: string) {
     };
   }
   if (mode === 'frosted') {
-    const fScale = lum > 0.48 ? 0.42 : 0.78;
-    const fr = clampByte(rawR * fScale);
-    const fg = clampByte(rawG * fScale);
-    const fb = clampByte(rawB * fScale);
+    const tokens = computeFrostedLiquidTokens(norm, blurPx);
     return {
-      bg: `rgba(${fr}, ${fg}, ${fb}, 0.62)`,
-      subtleBg: `rgba(${clampByte(fr * 0.8)}, ${clampByte(fg * 0.8)}, ${clampByte(fb * 0.8)}, 0.54)`,
-      chipBg: `rgba(${clampByte(fr + 20)}, ${clampByte(fg + 20)}, ${clampByte(fb + 20)}, 0.72)`,
-      activeBg: `rgba(${clampByte(fr + 48)}, ${clampByte(fg + 48)}, ${clampByte(fb + 48)}, 0.84)`,
-      border: `rgba(${borderR}, ${borderG}, ${borderB}, 0.34)`,
+      bg: tokens.bg,
+      subtleBg: tokens.subtleBg,
+      chipBg: tokens.chipBg,
+      activeBg: tokens.activeBg,
+      border: tokens.border,
     };
   }
   if (mode === 'liquid') {
@@ -2416,6 +2462,30 @@ function computeBlurFilterStrings(mode: UiGlassMode, blurPx: number): { main: st
       subtle: `blur(${wsub}px) saturate(124%)`,
     };
   }
+  if (mode === 'aqua-gloss-nature') {
+    const nb = Math.max(8, Math.round(b * 0.9));
+    const nsub = Math.max(6, Math.round(b * 0.65));
+    return {
+      main: `blur(${nb}px) saturate(158%) brightness(1.05)`,
+      subtle: `blur(${nsub}px) saturate(142%) brightness(1.03)`,
+    };
+  }
+  if (mode === 'vampyre-darth') {
+    const vb = Math.max(6, Math.round(b * 0.8));
+    const vsub = Math.max(4, Math.round(b * 0.56));
+    return {
+      main: `blur(${vb}px) saturate(138%) contrast(1.12) brightness(0.92)`,
+      subtle: `blur(${vsub}px) saturate(126%) contrast(1.08) brightness(0.94)`,
+    };
+  }
+  if (mode === 'cinema') {
+    const cb = Math.max(6, Math.round(b * 0.82));
+    const csub = Math.max(4, Math.round(b * 0.55));
+    return {
+      main: `blur(${cb}px) saturate(142%) contrast(1.08) brightness(0.96)`,
+      subtle: `blur(${csub}px) saturate(128%) contrast(1.05) brightness(0.96)`,
+    };
+  }
   if (mode === 'newyear2027' || isUnlockableThemeId(mode)) {
     const nb = Math.max(0, Math.round(b * 0.72));
     const nsub = Math.max(0, Math.round(b * 0.5));
@@ -2425,9 +2495,11 @@ function computeBlurFilterStrings(mode: UiGlassMode, blurPx: number): { main: st
     };
   }
   if (mode === 'frosted') {
+    const optics = computeLiquidGlassOptics(b);
+    const contrastStr = (optics.contrastPct / 100).toFixed(2);
     return {
-      main: `blur(${b}px) saturate(132%) brightness(1.02)`,
-      subtle: `blur(${sub}px) saturate(125%)`,
+      main: `blur(${optics.blurPx}px) saturate(${optics.saturationPct}%) contrast(${contrastStr}) brightness(1.03)`,
+      subtle: `blur(${sub}px) saturate(${Math.max(128, optics.saturationPct - 16)}%) brightness(1.02)`,
     };
   }
   if (mode === 'liquid') {
@@ -2451,7 +2523,7 @@ export function getGlassModePreviewStyle(
 ): React.CSSProperties {
   const norm = normalizeHex(colorHex);
   const isDefault = norm === DEFAULT_UI_GLASS_COLOR;
-  const tokens = isDefault ? null : computeGlassTokens(mode, norm);
+  const tokens = isDefault ? null : computeGlassTokens(mode, norm, blurPx);
   const blurFilters = computeBlurFilterStrings(mode, blurPx);
 
   if (mode === 'flat') {
@@ -2550,6 +2622,45 @@ export function getGlassModePreviewStyle(
       boxShadow:
         'inset 0 1px 0 rgba(255,255,255,0.94), inset 0 0 0 1px rgba(255,255,255,0.52), 0 4px 14px rgba(4, 42, 92, 0.45)',
       borderColor: 'rgba(32, 78, 130, 0.88)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'aqua-gloss-nature') {
+    return {
+      backgroundColor: '#1f4f22',
+      backgroundImage:
+        'radial-gradient(circle at 26% 24%, rgba(242, 250, 198, 0.92) 0%, rgba(186, 224, 96, 0.56) 28%, transparent 56%), radial-gradient(circle at 76% 72%, rgba(20, 128, 52, 0.92) 0%, rgba(10, 74, 28, 0.88) 44%, transparent 72%), linear-gradient(155deg, #2d4c24 0%, #5b7c36 52%, #b8c948 100%)',
+      boxShadow:
+        'inset 0 1.5px 1px rgba(255, 255, 255, 0.92), inset 0 0 0 2px rgba(236, 255, 240, 0.46), 0 4px 16px rgba(22, 86, 36, 0.42)',
+      borderColor: 'rgba(232, 255, 232, 0.88)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'vampyre-darth') {
+    const VAMPYRE_PREVIEW_SVG = encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><circle cx="48" cy="24" r="14" fill="#9b0f22" fill-opacity="0.58"/><circle cx="48" cy="24" r="10" fill="#dc2626" fill-opacity="0.34"/><path d="M0 0 H96 V8 Q90 22 86 10 Q80 28 76 9 Q70 16 66 7 Q58 24 54 8 Q46 18 42 7 Q34 30 30 9 Q22 19 18 7 Q10 24 6 8 Q2 14 0 8 Z" fill="#8b0a1a"/><path d="M18 32 Q24 26 28 31 Q32 26 38 32 Q32 31 28 36 Q24 31 18 32 Z" fill="#090508"/><path d="M62 20 Q67 15 70 19 Q73 15 78 20 Q73 19 70 23 Q67 19 62 20 Z" fill="#090508"/><rect x="10" y="50" width="22" height="10" rx="1" fill="#2a1218" stroke="#b98a4a" stroke-width="0.9"/><rect x="74" y="42" width="6" height="18" fill="#efe2c8"/><path d="M77 35 Q80 39 77 42 Q74 39 77 35 Z" fill="#fbbf24"/></svg>`
+    );
+    return {
+      backgroundColor: '#09050a',
+      backgroundImage: `url("data:image/svg+xml,${VAMPYRE_PREVIEW_SVG}"), radial-gradient(circle at 50% 34%, rgba(155, 15, 34, 0.42) 0%, rgba(40, 8, 22, 0.88) 54%, #070408 100%)`,
+      backgroundSize: 'cover',
+      boxShadow:
+        'inset 0 1px 0 rgba(238, 198, 134, 0.52), 0 0 16px rgba(155, 15, 34, 0.48), 0 4px 14px rgba(0, 0, 0, 0.72)',
+      borderColor: 'rgba(186, 138, 74, 0.72)',
+      backdropFilter: blurFilters.main,
+    };
+  }
+  if (mode === 'cinema') {
+    const CINEMA_PREVIEW_SVG = encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="64" viewBox="0 0 96 64"><polygon points="0,8 96,42 96,64 0,18" fill="#fde68a" fill-opacity="0.18"/><path d="M0 0 H18 Q12 32 16 64 H0 Z" fill="#7f1d1d"/><path d="M96 0 H78 Q84 32 80 64 H96 Z" fill="#7f1d1d"/><path d="M0 0 H96 V10 Q84 16 72 10 Q60 16 48 10 Q36 16 24 10 Q12 16 0 10 Z" fill="#991b1b" stroke="#f6c453" stroke-width="0.9"/><rect x="26" y="24" width="44" height="22" rx="3" fill="#2c0b12" stroke="#f6c453" stroke-width="1.2" stroke-dasharray="2 2"/><circle cx="26" cy="35" r="3" fill="#0d0306"/><circle cx="70" cy="35" r="3" fill="#0d0306"/><circle cx="38" cy="24" r="1.4" fill="#fde047"/><circle cx="48" cy="24" r="1.4" fill="#fde047"/><circle cx="58" cy="24" r="1.4" fill="#fde047"/><rect x="10" y="46" width="12" height="15" rx="1" fill="#dc2626"/><rect x="13" y="46" width="2.5" height="15" fill="#fff7ed"/><rect x="18" y="46" width="2.5" height="15" fill="#fff7ed"/><circle cx="13" cy="45" r="2.6" fill="#fef08a"/><circle cx="16.5" cy="43.5" r="2.8" fill="#fde047"/><circle cx="20" cy="45" r="2.4" fill="#fef08a"/><rect x="75" y="43" width="11" height="18" rx="1.5" fill="#ef4444"/><rect x="78" y="43" width="2.5" height="18" fill="#fff7ed"/><path d="M81 43 L84 35" stroke="#fde047" stroke-width="1.4"/></svg>`
+    );
+    return {
+      backgroundColor: '#160409',
+      backgroundImage: `url("data:image/svg+xml,${CINEMA_PREVIEW_SVG}"), radial-gradient(circle at 50% 34%, rgba(246, 196, 83, 0.28) 0%, rgba(127, 29, 29, 0.65) 54%, #100307 100%)`,
+      backgroundSize: 'cover',
+      boxShadow:
+        'inset 0 1px 0 rgba(254, 240, 138, 0.65), 0 0 16px rgba(246, 196, 83, 0.34), 0 4px 14px rgba(0, 0, 0, 0.72)',
+      borderColor: 'rgba(246, 196, 83, 0.78)',
       backdropFilter: blurFilters.main,
     };
   }
@@ -3286,13 +3397,20 @@ export function getGlassModePreviewStyle(
     };
   }
   if (mode === 'frosted') {
+    const optics = computeLiquidGlassOptics(blurPx);
+    const frostedTokens = computeFrostedLiquidTokens(norm, blurPx);
     return {
-      backgroundColor: tokens ? tokens.bg : 'rgba(18, 20, 26, 0.62)',
+      backgroundColor: frostedTokens.bg,
       backgroundImage:
-        'linear-gradient(145deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.04) 100%)',
-      boxShadow:
-        'inset 0 0 14px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.42)',
-      borderColor: tokens ? tokens.border : 'rgba(255,255,255,0.32)',
+        'linear-gradient(140deg, rgba(255,255,255,0.42) 0%, rgba(125,211,252,0.16) 24%, rgba(15,18,28,0.18) 54%, rgba(244,114,182,0.18) 82%, rgba(255,255,255,0.28) 100%)',
+      boxShadow: [
+        `inset 0 1.5px 0 rgba(255,255,255,${optics.specularAlpha})`,
+        `inset 0 -1.5px 0 rgba(255,255,255,${optics.innerBounceAlpha})`,
+        'inset 0 0 0 1px rgba(6,10,18,0.52)',
+        `inset 2px 1.5px 5px rgba(56,189,248,${optics.chromaOpacity})`,
+        `inset -2px -1.5px 5px rgba(244,114,182,${optics.chromaOpacity})`,
+      ].join(', '),
+      borderColor: 'rgba(255,255,255,0.56)',
       backdropFilter: blurFilters.main,
     };
   }
@@ -3353,6 +3471,26 @@ const HOME_BACKDROP_ORB_OVERRIDES: Partial<Record<UiGlassMode, HomeBackdropOrbs>
     topLeft: 'radial-gradient(circle, rgba(59,225,255,0.44) 0%, rgba(12,162,230,0.16) 48%, transparent 74%)',
     midRight: 'radial-gradient(circle, rgba(31,217,154,0.36) 0%, rgba(14,165,233,0.16) 48%, transparent 74%)',
     bottomLeft: 'radial-gradient(circle, rgba(3,49,122,0.4) 0%, transparent 70%)',
+  },
+  'aqua-gloss-nature': {
+    topLeft: 'radial-gradient(circle, rgba(212,240,126,0.42) 0%, rgba(92,158,64,0.18) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(28,136,58,0.42) 0%, rgba(146,214,102,0.16) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(196,218,74,0.40) 0%, transparent 72%)',
+  },
+  'vampyre-darth': {
+    topLeft: 'radial-gradient(circle, rgba(155,15,34,0.42) 0%, rgba(74,5,13,0.22) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(88,28,135,0.28) 0%, rgba(139,10,26,0.18) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(212,163,89,0.24) 0%, rgba(120,8,22,0.18) 48%, transparent 72%)',
+  },
+  cinema: {
+    topLeft: 'radial-gradient(circle, rgba(246,196,83,0.34) 0%, rgba(185,28,44,0.22) 48%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(220,38,38,0.28) 0%, rgba(246,196,83,0.16) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(246,196,83,0.26) 0%, rgba(127,29,29,0.22) 48%, transparent 72%)',
+  },
+  frosted: {
+    topLeft: 'radial-gradient(circle, rgba(248,250,252,0.32) 0%, rgba(125,211,252,0.14) 44%, transparent 74%)',
+    midRight: 'radial-gradient(circle, rgba(56,189,248,0.24) 0%, rgba(244,114,182,0.14) 48%, transparent 74%)',
+    bottomLeft: 'radial-gradient(circle, rgba(244,114,182,0.2) 0%, rgba(226,232,240,0.12) 48%, transparent 72%)',
   },
 };
 
@@ -3535,20 +3673,49 @@ export function applyUiGlassModeToDom(
   root.dataset.uiGlass = mode;
   document.body.classList.add('studio-matte-ui');
 
+  const resolvedBlur = normalizeBlur(blurPx ?? getStoredUiGlassBlur());
   const normColor = normalizeHex(colorHex ?? getStoredUiGlassColor());
-  if (normColor === DEFAULT_UI_GLASS_COLOR || isSignatureUiTheme(mode)) {
-    root.style.removeProperty('--glass-bg');
-    root.style.removeProperty('--glass-subtle-bg');
-    root.style.removeProperty('--glass-chip-bg');
-    root.style.removeProperty('--glass-active-bg');
-    root.style.removeProperty('--glass-border');
+
+  if (mode === 'frosted') {
+    const liquidVars = buildFrostedLiquidCssVars(normColor, resolvedBlur);
+    Object.entries(liquidVars).forEach(([k, v]) => {
+      root.style.setProperty(k, v);
+    });
+    root.style.setProperty('--glass-bg', liquidVars['--glass-frosted-bg']);
+    root.style.setProperty('--glass-subtle-bg', liquidVars['--glass-frosted-subtle-bg']);
+    root.style.setProperty('--glass-chip-bg', liquidVars['--glass-frosted-chip-bg']);
+    root.style.setProperty('--glass-active-bg', liquidVars['--glass-frosted-active-bg']);
+    root.style.setProperty('--glass-border', liquidVars['--glass-frosted-border']);
   } else {
-    const tokens = computeGlassTokens(mode, normColor);
-    root.style.setProperty('--glass-bg', tokens.bg);
-    root.style.setProperty('--glass-subtle-bg', tokens.subtleBg);
-    root.style.setProperty('--glass-chip-bg', tokens.chipBg);
-    root.style.setProperty('--glass-active-bg', tokens.activeBg);
-    root.style.setProperty('--glass-border', tokens.border);
+    root.style.removeProperty('--glass-blur-px');
+    root.style.removeProperty('--liquid-edge-blur');
+    root.style.removeProperty('--liquid-refract-scale');
+    root.style.removeProperty('--liquid-goo-std');
+    root.style.removeProperty('--liquid-chroma-spread');
+    root.style.removeProperty('--liquid-chroma-opacity');
+    root.style.removeProperty('--liquid-specular-alpha');
+    root.style.removeProperty('--liquid-inner-bounce-alpha');
+    root.style.removeProperty('--liquid-backdrop-filter');
+    root.style.removeProperty('--glass-frosted-bg');
+    root.style.removeProperty('--glass-frosted-subtle-bg');
+    root.style.removeProperty('--glass-frosted-chip-bg');
+    root.style.removeProperty('--glass-frosted-active-bg');
+    root.style.removeProperty('--glass-frosted-border');
+
+    if (normColor === DEFAULT_UI_GLASS_COLOR || isSignatureUiTheme(mode)) {
+      root.style.removeProperty('--glass-bg');
+      root.style.removeProperty('--glass-subtle-bg');
+      root.style.removeProperty('--glass-chip-bg');
+      root.style.removeProperty('--glass-active-bg');
+      root.style.removeProperty('--glass-border');
+    } else {
+      const tokens = computeGlassTokens(mode, normColor, resolvedBlur);
+      root.style.setProperty('--glass-bg', tokens.bg);
+      root.style.setProperty('--glass-subtle-bg', tokens.subtleBg);
+      root.style.setProperty('--glass-chip-bg', tokens.chipBg);
+      root.style.setProperty('--glass-active-bg', tokens.activeBg);
+      root.style.setProperty('--glass-border', tokens.border);
+    }
   }
 
   if (mode === 'custom-image') {
@@ -3570,11 +3737,10 @@ export function applyUiGlassModeToDom(
     root.style.removeProperty('--custom-bg-size');
   }
 
-  const resolvedBlur = normalizeBlur(blurPx ?? getStoredUiGlassBlur());
   if (isFlatUiGlassMode(mode)) {
     root.style.setProperty('--glass-blur', 'none');
     root.style.setProperty('--glass-subtle-blur', 'none');
-  } else {
+  } else if (mode !== 'frosted') {
     const filters = computeBlurFilterStrings(mode, resolvedBlur);
     root.style.setProperty('--glass-blur', filters.main);
     root.style.setProperty('--glass-subtle-blur', filters.subtle);

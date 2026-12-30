@@ -103,15 +103,51 @@ export function captureLayerArtwork(
   }
   if (layerEls.length === 0) return null;
 
+  let elMinX = 0;
+  let elMinY = 0;
+  let elMaxX = w;
+  let elMaxY = h;
+  const maxOutPad = Math.max(w, h);
+  for (const el of layerEls) {
+    const padStroke = (el.strokeWidth || 0) + 12;
+    if (el.points && el.points.length > 0) {
+      for (const p of el.points) {
+        if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        if (p.x - padStroke < elMinX) elMinX = p.x - padStroke;
+        if (p.y - padStroke < elMinY) elMinY = p.y - padStroke;
+        if (p.x + padStroke > elMaxX) elMaxX = p.x + padStroke;
+        if (p.y + padStroke > elMaxY) elMaxY = p.y + padStroke;
+      }
+    } else if (typeof el.x === 'number' && typeof el.y === 'number') {
+      const ew = el.width || 0;
+      const eh = el.height || 0;
+      const x0 = Math.min(el.x, el.x + ew) - padStroke;
+      const y0 = Math.min(el.y, el.y + eh) - padStroke;
+      const x1 = Math.max(el.x, el.x + ew) + padStroke;
+      const y1 = Math.max(el.y, el.y + eh) + padStroke;
+      if (x0 < elMinX) elMinX = x0;
+      if (y0 < elMinY) elMinY = y0;
+      if (x1 > elMaxX) elMaxX = x1;
+      if (y1 > elMaxY) elMaxY = y1;
+    }
+  }
+  const ox = selection ? 0 : Math.max(-maxOutPad, Math.floor(elMinX));
+  const oy = selection ? 0 : Math.max(-maxOutPad, Math.floor(elMinY));
+  const fullW = selection ? w : Math.min(w + maxOutPad * 2, Math.max(w, Math.ceil(elMaxX) - ox));
+  const fullH = selection ? h : Math.min(h + maxOutPad * 2, Math.max(h, Math.ceil(elMaxY) - oy));
+
   const fullCanvas = document.createElement('canvas');
-  fullCanvas.width = w;
-  fullCanvas.height = h;
+  fullCanvas.width = fullW;
+  fullCanvas.height = fullH;
   const fCtx = fullCanvas.getContext('2d');
   if (!fCtx) return null;
 
+  fCtx.save();
+  fCtx.translate(-ox, -oy);
   for (const el of layerEls) {
     drawElement(fCtx, el);
   }
+  fCtx.restore();
 
   if (selection) {
     const b = selection.bounds;
@@ -156,15 +192,15 @@ export function captureLayerArtwork(
     };
   }
 
-  const data = fCtx.getImageData(0, 0, w, h).data;
-  let minX = w;
-  let minY = h;
+  const data = fCtx.getImageData(0, 0, fullW, fullH).data;
+  let minX = fullW;
+  let minY = fullH;
   let maxX = -1;
   let maxY = -1;
 
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (data[(y * w + x) * 4 + 3] > 6) {
+  for (let y = 0; y < fullH; y++) {
+    for (let x = 0; x < fullW; x++) {
+      if (data[(y * fullW + x) * 4 + 3] > 6) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -178,8 +214,8 @@ export function captureLayerArtwork(
   const pad = 6;
   minX = Math.max(0, minX - pad);
   minY = Math.max(0, minY - pad);
-  maxX = Math.min(w - 1, maxX + pad);
-  maxY = Math.min(h - 1, maxY + pad);
+  maxX = Math.min(fullW - 1, maxX + pad);
+  maxY = Math.min(fullH - 1, maxY + pad);
 
   const bw = Math.max(8, maxX - minX + 1);
   const bh = Math.max(8, maxY - minY + 1);
@@ -194,7 +230,7 @@ export function captureLayerArtwork(
   return {
     canvas: crop,
     layerId: targetLayerId,
-    bounds: { x: minX, y: minY, width: bw, height: bh },
+    bounds: { x: ox + minX, y: oy + minY, width: bw, height: bh },
     hadSelection: false,
   };
 }
@@ -548,20 +584,120 @@ export function renderTransformPreview(ctx: CanvasRenderingContext2D, session: T
   }
 }
 
+export function cropCanvasToContentBounds(
+  sourceCanvas: HTMLCanvasElement,
+  pad = 6,
+  originX = 0,
+  originY = 0
+): {
+  canvas: HTMLCanvasElement;
+  bounds: { x: number; y: number; width: number; height: number };
+} {
+  const w = sourceCanvas.width;
+  const h = sourceCanvas.height;
+  const ctx = sourceCanvas.getContext('2d');
+  if (!ctx || w <= 0 || h <= 0) {
+    return {
+      canvas: sourceCanvas,
+      bounds: { x: originX, y: originY, width: Math.max(1, w), height: Math.max(1, h) },
+    };
+  }
+  const data = ctx.getImageData(0, 0, w, h).data;
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[(y * w + x) * 4 + 3] > 6) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return {
+      canvas: sourceCanvas,
+      bounds: { x: originX, y: originY, width: w, height: h },
+    };
+  }
+
+  minX = Math.max(0, minX - pad);
+  minY = Math.max(0, minY - pad);
+  maxX = Math.min(w - 1, maxX + pad);
+  maxY = Math.min(h - 1, maxY + pad);
+
+  const bw = Math.max(8, maxX - minX + 1);
+  const bh = Math.max(8, maxY - minY + 1);
+
+  const crop = document.createElement('canvas');
+  crop.width = bw;
+  crop.height = bh;
+  const cCtx = crop.getContext('2d');
+  if (!cCtx) {
+    return {
+      canvas: sourceCanvas,
+      bounds: { x: originX, y: originY, width: w, height: h },
+    };
+  }
+  cCtx.drawImage(sourceCanvas, minX, minY, bw, bh, 0, 0, bw, bh);
+  return {
+    canvas: crop,
+    bounds: { x: originX + minX, y: originY + minY, width: bw, height: bh },
+  };
+}
+
 export function bakeTransformSession(
   project: Project,
   session: TransformSession
-): { dataUrl: string; canvas: HTMLCanvasElement } {
+): {
+  dataUrl: string;
+  canvas: HTMLCanvasElement;
+  bounds: { x: number; y: number; width: number; height: number };
+} {
+  const pts = session.mode === 'warp' ? session.warpPoints : session.corners;
+  let minX = 0;
+  let minY = 0;
+  let maxX = project.width;
+  let maxY = project.height;
+  for (const p of pts) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const margin = session.mode === 'warp' ? 48 : 16;
+  const maxOutPad = Math.max(project.width, project.height);
+  const ox = Math.max(-maxOutPad, Math.floor(minX) - margin);
+  const oy = Math.max(-maxOutPad, Math.floor(minY) - margin);
+  const outW = Math.min(
+    project.width + maxOutPad * 2,
+    Math.max(project.width, Math.ceil(maxX) + margin - ox)
+  );
+  const outH = Math.min(
+    project.height + maxOutPad * 2,
+    Math.max(project.height, Math.ceil(maxY) + margin - oy)
+  );
+
   const out = document.createElement('canvas');
-  out.width = project.width;
-  out.height = project.height;
+  out.width = outW;
+  out.height = outH;
   const ctx = out.getContext('2d');
   if (ctx) {
+    ctx.save();
+    ctx.translate(-ox, -oy);
     renderTransformPreview(ctx, session);
+    ctx.restore();
   }
-  const dataUrl = out.toDataURL('image/png');
-  registerBitmapCanvas(dataUrl, out);
-  return { dataUrl, canvas: out };
+  const cropped = cropCanvasToContentBounds(out, 6, ox, oy);
+  const dataUrl = cropped.canvas.toDataURL('image/png');
+  registerBitmapCanvas(dataUrl, cropped.canvas);
+  return { dataUrl, canvas: cropped.canvas, bounds: cropped.bounds };
 }
 
 export function getQuadCenter(corners: [Point, Point, Point, Point]): Point {

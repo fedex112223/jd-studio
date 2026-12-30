@@ -7,6 +7,8 @@ import {
   getThemeParticleShapes,
 } from '../utils/themeAmbientEffects';
 import { ThemeMiscellaneousOrnaments } from './ThemeMiscellaneousOrnaments';
+import { VampyreDarthOverlay } from './VampyreDarthOverlay';
+import { CinemaOverlay } from './CinemaOverlay';
 import {
   Win7FolderIcon,
   Win7GlobeIcon,
@@ -91,6 +93,12 @@ const THEME_EDGE_AURA: Partial<Record<UiGlassMode, string>> = {
     'radial-gradient(circle at 14% 14%, rgba(165,243,252,0.22), transparent 40%), radial-gradient(circle at 86% 86%, rgba(74,222,128,0.16), transparent 40%)',
   'win7-aero':
     'radial-gradient(circle at 14% 14%, rgba(59,225,255,0.22), transparent 42%), radial-gradient(circle at 88% 84%, rgba(31,217,154,0.2), transparent 40%)',
+  'aqua-gloss-nature':
+    'radial-gradient(circle at 14% 12%, rgba(232,255,180,0.22), transparent 42%), radial-gradient(circle at 86% 88%, rgba(34,197,94,0.24), transparent 44%)',
+  'vampyre-darth':
+    'radial-gradient(circle at 50% 8%, rgba(185,20,40,0.26), transparent 42%), radial-gradient(circle at 10% 92%, rgba(245,158,11,0.18), transparent 36%), radial-gradient(circle at 90% 92%, rgba(155,15,34,0.24), transparent 38%)',
+  cinema:
+    'radial-gradient(circle at 12% 10%, rgba(246,196,83,0.26), transparent 40%), radial-gradient(circle at 88% 12%, rgba(220,38,38,0.24), transparent 38%), radial-gradient(circle at 50% 96%, rgba(246,196,83,0.2), transparent 40%)',
   'zelda-hyrule': 'radial-gradient(circle at 92% 14%, rgba(250,204,21,0.14), transparent 34%)',
   'cyberpunk-edgerunners': 'radial-gradient(circle at 8% 88%, rgba(6,182,212,0.16), transparent 36%)',
   'jjk-infinity': 'radial-gradient(circle at 88% 18%, rgba(168,85,247,0.16), transparent 36%)',
@@ -440,6 +448,75 @@ function drawAmbientParticle(ctx: CanvasRenderingContext2D, p: AmbientParticle) 
       ctx.closePath();
       ctx.fillStyle = p.color;
       ctx.fill();
+      break;
+    }
+    case 'blood': {
+      const r = Math.max(2.6, p.r * 1.15);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.9);
+      ctx.bezierCurveTo(r * 1.1, -r * 0.3, r * 1.25, r * 1.1, 0, r * 1.25);
+      ctx.bezierCurveTo(-r * 1.25, r * 1.1, -r * 1.1, -r * 0.3, 0, -r * 1.9);
+      ctx.closePath();
+      const grad = ctx.createRadialGradient(-r * 0.25, r * 0.1, 0, 0, r * 0.2, r * 1.5);
+      grad.addColorStop(0, '#ff4d6d');
+      grad.addColorStop(0.42, p.color);
+      grad.addColorStop(1, '#3c030a');
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,220,225,0.68)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.28, r * 0.18, r * 0.22, r * 0.36, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'bat': {
+      const s = Math.max(5.5, p.r * 2.2);
+      const flap = Math.sin(p.phase * 4.5 + p.rot * 2) * s * 0.34;
+      ctx.fillStyle = '#090408';
+      ctx.strokeStyle = 'rgba(185,20,40,0.45)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 0.22);
+      ctx.quadraticCurveTo(-s * 0.6, -s * 0.72 + flap, -s * 1.15, -s * 0.18 + flap);
+      ctx.quadraticCurveTo(-s * 0.62, s * 0.16, -s * 0.28, s * 0.32);
+      ctx.lineTo(0, s * 0.12);
+      ctx.lineTo(s * 0.28, s * 0.32);
+      ctx.quadraticCurveTo(s * 0.62, s * 0.16, s * 1.15, -s * 0.18 + flap);
+      ctx.quadraticCurveTo(s * 0.6, -s * 0.72 + flap, 0, -s * 0.22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'popcorn': {
+      const r = Math.max(2.8, p.r * 1.15);
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.arc(-r * 0.45, -r * 0.1, r * 0.68, 0, Math.PI * 2);
+      ctx.arc(r * 0.42, -r * 0.15, r * 0.62, 0, Math.PI * 2);
+      ctx.arc(0, -r * 0.55, r * 0.66, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(0, r * 0.25, r * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+    case 'filmframe': {
+      const w = Math.max(9, p.r * 3.1);
+      const h = w * 0.66;
+      ctx.fillStyle = 'rgba(20, 8, 12, 0.85)';
+      ctx.strokeStyle = 'rgba(246, 196, 83, 0.72)';
+      ctx.lineWidth = 0.8;
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+      ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+      ctx.fillStyle = 'rgba(246, 196, 83, 0.6)';
+      for (let k = -1; k <= 1; k++) {
+        ctx.fillRect(k * (w * 0.3) - 1, -h * 0.44, 2, 1.5);
+        ctx.fillRect(k * (w * 0.3) - 1, h * 0.44 - 1.5, 2, 1.5);
+      }
+      ctx.fillStyle = 'rgba(185, 28, 44, 0.45)';
+      ctx.fillRect(-w * 0.34, -h * 0.2, w * 0.68, h * 0.4);
       break;
     }
     case 'diamond': {
@@ -1066,6 +1143,10 @@ export const SeasonalThemeOverlay: React.FC<SeasonalThemeOverlayProps> = ({
       )}
 
       <ThemeMiscellaneousOrnaments glassMode={glassMode} inStudio={inStudio} />
+
+      {glassMode === 'vampyre-darth' && <VampyreDarthOverlay inStudio={inStudio} />}
+
+      {glassMode === 'cinema' && <CinemaOverlay inStudio={inStudio} />}
 
       {isChristmas && !inStudio && (
         <>

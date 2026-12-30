@@ -24,7 +24,11 @@ export type AmbientParticleShape =
   | 'runecircle'
   | 'glitchbar'
   | 'ring'
-  | 'cross';
+  | 'cross'
+  | 'blood'
+  | 'bat'
+  | 'popcorn'
+  | 'filmframe';
 
 export type AmbientBurstKind =
   | 'donut-sprinkles'
@@ -196,6 +200,45 @@ export const AMBIENT_THEME_PRESETS: Partial<Record<UiGlassMode, AmbientEffectPre
       'linear-gradient(90deg, rgba(56,189,248,0.78) 0%, rgba(255,255,255,0.94) 50%, rgba(31,217,154,0.78) 100%)',
     bottomRimGradient:
       'linear-gradient(90deg, rgba(29,78,216,0.72) 0%, rgba(125,211,252,0.9) 50%, rgba(29,78,216,0.72) 100%)',
+  },
+  'aqua-gloss-nature': {
+    colors: ['#f8ffe5', '#dcf586', '#86efac', '#ffffff', '#34d399'],
+    shape: 'bubble',
+    shapes: ['bubble', 'bubble', 'orb'],
+    direction: 'up',
+    speed: 0.34,
+    count: 26,
+    glow: 12,
+    rimGradient:
+      'linear-gradient(90deg, rgba(232,255,212,0.92) 0%, rgba(255,255,255,0.96) 48%, rgba(110,231,183,0.88) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(21,128,61,0.78) 0%, rgba(190,242,100,0.9) 50%, rgba(22,163,74,0.8) 100%)',
+  },
+  'vampyre-darth': {
+    colors: ['#9b0f22', '#c8102e', '#650614', '#f59e0b', '#d4a359'],
+    shape: 'blood',
+    shapes: ['blood', 'blood', 'blood', 'ember', 'bat'],
+    direction: 'down',
+    speed: 0.42,
+    count: 28,
+    glow: 10,
+    rimGradient:
+      'linear-gradient(90deg, rgba(74,5,13,0.92) 0%, rgba(185,20,40,0.92) 32%, rgba(212,163,89,0.78) 50%, rgba(155,15,34,0.92) 72%, rgba(56,4,12,0.95) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(212,163,89,0.52) 0%, rgba(139,10,26,0.82) 50%, rgba(212,163,89,0.52) 100%)',
+  },
+  cinema: {
+    colors: ['#fde68a', '#f6c453', '#fff7ed', '#ef4444', '#fbbf24'],
+    shape: 'orb',
+    shapes: ['orb', 'star', 'popcorn', 'filmframe'],
+    direction: 'drift',
+    speed: 0.28,
+    count: 28,
+    glow: 11,
+    rimGradient:
+      'linear-gradient(90deg, rgba(127,29,29,0.92) 0%, rgba(246,196,83,0.95) 25%, rgba(254,240,138,0.98) 50%, rgba(246,196,83,0.95) 75%, rgba(127,29,29,0.92) 100%)',
+    bottomRimGradient:
+      'linear-gradient(90deg, rgba(246,196,83,0.6) 0%, rgba(185,28,44,0.88) 50%, rgba(246,196,83,0.6) 100%)',
   },
   'zelda-hyrule': {
     colors: ['#fde047', '#34d399', '#fef08a', '#10b981'],

@@ -1,6 +1,9 @@
 node_modules
 dist
+dev-dist
+android
 server.js
+.playwright-cli
 .git
 .env
 .env.local

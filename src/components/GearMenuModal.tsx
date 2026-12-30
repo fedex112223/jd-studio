@@ -14,7 +14,7 @@ import {
   SwatchBook, ListChecks, MessageSquarePlus, Sparkle, Repeat,
   ShieldAlert, Award, Moon, CircleDot,
   Rotate3d, Lock, Unlock, Upload, CopyPlus, Sliders, Shield, Route, Loader2,
-  Triangle, ArrowUpRight, Cloud, Gauge, Keyboard
+  Triangle, ArrowUpRight, Cloud, Gauge, Keyboard, Radio
 } from 'lucide-react';
 import { clampGlobalSpeedMultiplier } from '../utils/speedTiming';
 import {
@@ -49,6 +49,7 @@ import { useUnlockedThemes } from '../utils/themeTokens';
 import { RedeemThemeTokenBox } from './RedeemThemeTokenBox';
 import { UnlockedFontsShowcase } from './UnlockedFontsShowcase';
 import { CustomThemeImageControl } from './CustomThemeImageControl';
+import { LiquidGlassAquaticPreview } from './LiquidGlassAquaticPreview';
 import { BrushStrokePreview } from './BrushStrokePreview';
 import {
   EditableNumericBadge,
@@ -224,6 +225,7 @@ interface GearMenuModalProps {
   onToggleLayerLocked?: (id: string) => void;
   onToggleLayerAlphaLock?: (id: string) => void;
   onChangeLayerBlendMode?: (id: string, mode: LayerBlendMode) => void;
+  onOpenLayerPin?: (layerId: string) => void;
   // Project, Canvas & Interaction Settings
   onRenameProject?: (name: string) => void;
   onResizeCanvas?: (width: number, height: number) => void;
@@ -394,6 +396,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
   onToggleLayerLocked,
   onToggleLayerAlphaLock,
   onChangeLayerBlendMode,
+  onOpenLayerPin,
   onRenameProject,
   onResizeCanvas,
   onUpdateGridConfig,
@@ -667,7 +670,9 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
     { id: 'stabilizer', label: 'Estabilizador', icon: SlidersHorizontal, highlight: true },
     { id: 'canvas-rotation-safe', label: 'Giro y Márgenes', icon: Compass, highlight: true },
     { id: 'pegs', label: 'Capas Pegs', icon: Orbit, highlight: true },
+    { id: 'layer-pin', label: 'Fijación', icon: Pin, highlight: true },
     { id: 'inverse-kinematics', label: 'Cinemática IK', icon: Bone, highlight: true },
+    { id: 'live-rig-capture', label: 'Rig en Vivo', icon: Radio, highlight: true },
     { id: 'mesh-liquify', label: 'Malla y Licuar', icon: Grid3x3, highlight: true },
     { id: 'audio-scrub', label: 'Fregado Audio', icon: Volume2, highlight: true },
     { id: 'auto-lipsync', label: 'Lip-Sync Auto', icon: MessageSquarePlus, highlight: true },
@@ -984,6 +989,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {[
                     { id: 'bone-puppet', label: 'Bone Puppet', desc: 'Huesos y malla adaptada', icon: Bone },
+                    { id: 'live-rig-capture', label: 'Captura Rig en Vivo', desc: 'Graba cadena en tiempo real', icon: Radio },
                     { id: 'mesh-scissor', label: 'Tijera de Malla', desc: 'Divide la malla en 2 partes', icon: Scissors },
                     { id: 'inverse-kinematics', label: 'Cinemática IK', desc: 'Cadenas articulares', icon: Sliders },
                     { id: 'bone-deformer', label: 'Deformador Huesos', desc: 'Flexión de extremidades', icon: SlidersHorizontal },
@@ -1963,6 +1969,8 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                 )}
 
                 <UnlockedFontsShowcase />
+
+                {glassMode === 'frosted' && <LiquidGlassAquaticPreview blurPx={glassBlur} compact />}
 
                 {/* Blur slider */}
                 <div className="pt-3 border-t border-white/10 space-y-2">
@@ -3009,6 +3017,47 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                               MOV VIVO
                             </span>
                           )}
+                          {(() => {
+                            const att = layer.attachment?.enabled ? layer.attachment : null;
+                            const targetLayer = att
+                              ? project.layers.find((tl) => tl.id === att.targetLayerId)
+                              : null;
+                            if (targetLayer) {
+                              return (
+                                <button
+                                  type="button"
+                                  data-testid={`layer-pin-badge-${layer.id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenLayerPin?.(layer.id);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 shrink-0 flex items-center gap-1"
+                                  title={`Fijada a ${targetLayer.name} (toca para editar fijación)`}
+                                >
+                                  <Pin className="w-2.5 h-2.5" />
+                                  <span className="max-w-[92px] truncate">Fijada → {targetLayer.name}</span>
+                                </button>
+                              );
+                            }
+                            if (onOpenLayerPin && project.layers.length > 1) {
+                              return (
+                                <button
+                                  type="button"
+                                  data-testid={`layer-pin-btn-${layer.id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenLayerPin(layer.id);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-cyan-500/20 border border-neutral-700 hover:border-cyan-400/60 text-[10px] font-semibold text-neutral-300 hover:text-cyan-200 shrink-0 flex items-center gap-1"
+                                  title="Fijar esta capa al movimiento de otra capa"
+                                >
+                                  <Pin className="w-2.5 h-2.5" />
+                                  <span>Fijar</span>
+                                </button>
+                              );
+                            }
+                            return null;
+                          })()}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           {onToggleLayerAlphaLock && (
@@ -3267,7 +3316,7 @@ export const GearMenuModal: React.FC<GearMenuModalProps> = ({
                     <span className="text-[11px] font-mono tabular-nums text-neutral-300">{project.fps} FPS</span>
                   </div>
                   <div className="flex gap-1 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
-                    {[8, 12, 24, 30].map((val) => (
+                    {[8, 12, 24, 30, 60].map((val) => (
                       <button
                         key={val}
                         onClick={() => onChangeFps(val)}

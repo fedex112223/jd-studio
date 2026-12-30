@@ -14,6 +14,7 @@ import {
   Scissors,
   Shield,
   Waypoints,
+  Radio,
 } from 'lucide-react';
 import { Project, ToolType } from '../types/animation';
 import {
@@ -321,7 +322,18 @@ export const RiggingProModal: React.FC<RiggingProModalProps> = ({
                 </button>
               </div>
 
-
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleChainMode?.(true);
+                  onSelectTool('live-rig-capture');
+                  onClose();
+                }}
+                className="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-lg transition-colors"
+              >
+                <Radio className="w-4 h-4" />
+                <span>Abrir Captura Rig en Vivo (Graba Movimiento en Cadena Frame a Frame)</span>
+              </button>
             </div>
           )}
 

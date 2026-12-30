@@ -14,9 +14,11 @@ import { AccessOnboardingGate } from './components/AccessOnboardingGate';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SeasonalThemeOverlay } from './components/SeasonalThemeOverlay';
 import { CreatorThemePanels } from './components/CreatorThemePanels';
+import { LiquidGlassFiltersOverlay } from './components/LiquidGlassFiltersOverlay';
+import { GlobalLiquidGlassWebGL } from './components/GlobalLiquidGlassWebGL';
 import { usePwaAutoFullscreen, usePWAInstall } from './hooks/usePWAInstall';
 import { useFirebaseAuthState } from './utils/firebaseClient';
-import { useUiGlassMode } from './utils/uiGlassTheme';
+import { useUiGlassBlur, useUiGlassColor, useUiGlassMode } from './utils/uiGlassTheme';
 import { isCreatorUser } from './utils/themeTokens';
 import { useMyPublicProfile } from './utils/userProfileApi';
 import {
@@ -101,6 +103,8 @@ function loadInitialFoldersFast(): ProjectFolder[] {
 
 export default function App() {
   const [glassMode] = useUiGlassMode();
+  const [glassColor] = useUiGlassColor();
+  const [glassBlur] = useUiGlassBlur();
   const { user, authReady, emailVerified } = useFirebaseAuthState();
   const {
     isInstalled,
@@ -807,6 +811,8 @@ export default function App() {
           onActiveFrameChange={handleActiveFrameChange}
         />
         <CreatorThemePanels />
+        <LiquidGlassFiltersOverlay glassMode={glassMode} blurPx={glassBlur} />
+        <GlobalLiquidGlassWebGL glassMode={glassMode} glassColor={glassColor} blurPx={glassBlur} />
         <OfflineIndicator />
       </>
     );
@@ -824,6 +830,8 @@ export default function App() {
           onSaveProjectCopy={handleSaveProjectCopy}
         />
         <CreatorThemePanels />
+        <LiquidGlassFiltersOverlay glassMode={glassMode} blurPx={glassBlur} />
+        <GlobalLiquidGlassWebGL glassMode={glassMode} glassColor={glassColor} blurPx={glassBlur} />
         <OfflineIndicator />
       </>
     );
@@ -855,6 +863,8 @@ export default function App() {
         }}
       />
       <CreatorThemePanels />
+      <LiquidGlassFiltersOverlay glassMode={glassMode} blurPx={glassBlur} />
+      <GlobalLiquidGlassWebGL glassMode={glassMode} glassColor={glassColor} blurPx={glassBlur} />
       <SeasonalThemeOverlay glassMode={glassMode} />
       <OfflineIndicator />
     </>

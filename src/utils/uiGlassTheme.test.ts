@@ -83,13 +83,22 @@ test('UNLOCKABLE_THEME_IDS has 71 unique entries including both 25-theme expansi
     assert.equal(isSignatureUiTheme(id), true, `${id} should be signature theme`);
   }
 
-  assert.equal(UI_GLASS_MODES.length, 83);
+  assert.equal(UI_GLASS_MODES.length, 86);
   assert.equal(isValidUiGlassMode('frutiger-aero'), true, 'frutiger-aero should be valid UI glass mode');
   assert.equal(isSignatureUiTheme('frutiger-aero'), true, 'frutiger-aero should be signature theme');
   assert.equal(isUnlockableThemeId('frutiger-aero'), false, 'frutiger-aero must be free and public');
   assert.equal(isValidUiGlassMode('win7-aero'), true, 'win7-aero should be valid UI glass mode');
   assert.equal(isSignatureUiTheme('win7-aero'), true, 'win7-aero should be signature theme');
   assert.equal(isUnlockableThemeId('win7-aero'), false, 'win7-aero must be free and public');
+  assert.equal(isValidUiGlassMode('aqua-gloss-nature'), true, 'aqua-gloss-nature should be valid UI glass mode');
+  assert.equal(isSignatureUiTheme('aqua-gloss-nature'), true, 'aqua-gloss-nature should be signature theme');
+  assert.equal(isUnlockableThemeId('aqua-gloss-nature'), false, 'aqua-gloss-nature must be free and public');
+  assert.equal(isValidUiGlassMode('vampyre-darth'), true, 'vampyre-darth should be valid UI glass mode');
+  assert.equal(isSignatureUiTheme('vampyre-darth'), true, 'vampyre-darth should be signature theme');
+  assert.equal(isUnlockableThemeId('vampyre-darth'), false, 'vampyre-darth must be free and public');
+  assert.equal(isValidUiGlassMode('cinema'), true, 'cinema should be valid UI glass mode');
+  assert.equal(isSignatureUiTheme('cinema'), true, 'cinema should be signature theme');
+  assert.equal(isUnlockableThemeId('cinema'), false, 'cinema must be free and public');
 });
 
 test('CREATOR_TOP_THEMES matches UNLOCKABLE_THEME_IDS 1:1 with valid codes, colors and metadata', () => {

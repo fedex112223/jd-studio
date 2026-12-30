@@ -319,6 +319,7 @@ export const GuideVisualPreview: React.FC<GuideVisualPreviewProps> = ({
           </g>
         );
       case 'bone-puppet':
+      case 'live-rig-capture':
       case 'body-motion':
       case 'ref-3d':
         return (

@@ -119,7 +119,9 @@ export type ToolType =
   | 'stabilizer'
   | 'canvas-rotation-safe'
   | 'pegs'
+  | 'layer-pin'
   | 'inverse-kinematics'
+  | 'live-rig-capture'
   | 'mesh-liquify'
   | 'audio-scrub'
   | 'auto-lipsync'
@@ -762,6 +764,13 @@ export interface CanvasElement {
   gradientMode?: 'along-stroke' | 'linear' | 'radial';
   gradientAngle?: number;
   animatedColor?: AnimatedColorConfig | null;
+  materialRefSpan?: number;
+  materialRefCx?: number;
+  materialRefCy?: number;
+  materialLastFittedX?: number;
+  materialLastFittedY?: number;
+  materialLastFittedWidth?: number;
+  materialLastFittedHeight?: number;
 }
 
 export type LayerObjectMotionMode =
@@ -825,6 +834,35 @@ export interface FramePegPose {
   scaleY: number;
 }
 
+export interface LayerAttachmentConfig {
+  enabled: boolean;
+  targetLayerId: string;
+  targetLocalX: number;
+  targetLocalY: number;
+  refTargetCenterX: number;
+  refTargetCenterY: number;
+  refWorldCenterX?: number;
+  refWorldCenterY?: number;
+  refTargetRotDeg?: number;
+  refTargetScaleX?: number;
+  refTargetScaleY?: number;
+  refAnchorWorldX?: number;
+  refAnchorWorldY?: number;
+  refAnchorRotDeg?: number;
+  refAnchorScaleX?: number;
+  refAnchorScaleY?: number;
+  refFrameIndex: number;
+  refLiveTimeSec?: number;
+  followPosition: boolean;
+  followRotation: boolean;
+  followScale: boolean;
+  preserveAspect?: boolean;
+  holdFromRefFrame?: boolean;
+  moveTogether?: boolean;
+  offsetX?: number;
+  offsetY?: number;
+}
+
 export interface LayerMeta {
   id: string;
   name: string;
@@ -839,6 +877,7 @@ export interface LayerMeta {
   liveEffects?: LayerEffectsConfig | null;
   liveTransform?: LayerLiveTransform | null;
   peg?: LayerPegTransform | null;
+  attachment?: LayerAttachmentConfig | null;
 }
 
 export interface DynamicColorSwatch {
@@ -911,6 +950,7 @@ export interface Frame {
   rigLayerIds?: string[];
   rigCutLinesByLayer?: Record<string, MeshCutLine[]>;
   liveEffectsByLayer?: Record<string, LayerEffectsConfig | null>;
+  frameTransformDeltaByLayer?: Record<string, { rotDeg: number; scale: number }>;
   /** Relative frame exposure units (1 = normal 1s, 2 = 2s hold, 0.5 = 2x faster). */
   exposure?: number;
 }

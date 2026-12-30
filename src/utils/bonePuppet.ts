@@ -8,6 +8,17 @@ import {
   Project,
 } from '../types/animation';
 import { drawElement, registerBitmapCanvas } from './canvasRenderer';
+import { getEffectiveLayerElementsForFrame } from './layerAttachment';
+import {
+  buildPrecisionMeshFromRgba,
+  computeAlphaDistanceField,
+  computeDeformedMeshVerticesCore,
+  computeMeshTopology,
+  findMeshRegionAtRestPointCore,
+  hasMovedBonesCore,
+} from './puppetMeshCore';
+
+export { computeAlphaDistanceField };
 
 export interface PuppetMeshData {
   sourceCanvas: HTMLCanvasElement;
@@ -29,15 +40,7 @@ export interface PuppetMeshData {
 }
 
 export function hasMovedBones(bones: BoneNode[]): boolean {
-  for (let i = 0; i < bones.length; i++) {
-    if (
-      Math.abs(bones[i].x - bones[i].restX) > 0.05 ||
-      Math.abs(bones[i].y - bones[i].restY) > 0.05
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return hasMovedBonesCore(bones);
 }
 
 export function findNearestBone(bones: BoneNode[], x: number, y: number): BoneNode | null {
@@ -52,21 +55,6 @@ export function findNearestBone(bones: BoneNode[], x: number, y: number): BoneNo
     }
   }
   return best;
-}
-
-function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
-  const vx = bx - ax;
-  const vy = by - ay;
-  const wx = px - ax;
-  const wy = py - ay;
-  const c1 = vx * wx + vy * wy;
-  if (c1 <= 0) return Math.hypot(px - ax, py - ay);
-  const c2 = vx * vx + vy * vy;
-  if (c2 <= c1) return Math.hypot(px - bx, py - by);
-  const t = c1 / c2;
-  const projX = ax + t * vx;
-  const projY = ay + t * vy;
-  return Math.hypot(px - projX, py - projY);
 }
 
 function segmentsIntersect2D(
@@ -109,335 +97,7 @@ export function renderBoundsHiResTexture(
   return hr;
 }
 
-function triangleHasInk(
-  imgData: Uint8ClampedArray,
-  w: number,
-  h: number,
-  p0: Point,
-  p1: Point,
-  p2: Point,
-  padPx = 3
-): boolean {
-  const minX = Math.max(0, Math.floor(Math.min(p0.x, p1.x, p2.x) - padPx));
-  const maxX = Math.min(w - 1, Math.ceil(Math.max(p0.x, p1.x, p2.x) + padPx));
-  const minY = Math.max(0, Math.floor(Math.min(p0.y, p1.y, p2.y) - padPx));
-  const maxY = Math.min(h - 1, Math.ceil(Math.max(p0.y, p1.y, p2.y) + padPx));
 
-  const area = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
-  const sign = area < 0 ? -1 : 1;
-  const absArea = Math.abs(area) || 1;
-  // Tolerance margin proportional to triangle edge lengths so pixels right near edge are kept
-  const avgScale = Math.sqrt(absArea);
-  const margin = padPx * avgScale;
-
-  for (let py = minY; py <= maxY; py++) {
-    const rowOff = py * w;
-    for (let px = minX; px <= maxX; px++) {
-      if (imgData[(rowOff + px) * 4 + 3] <= 1) continue;
-      const w0 = ((p2.x - p1.x) * (py - p1.y) - (p2.y - p1.y) * (px - p1.x)) * sign;
-      if (w0 < -margin) continue;
-      const w1 = ((p0.x - p2.x) * (py - p2.y) - (p0.y - p2.y) * (px - p2.x)) * sign;
-      if (w1 < -margin) continue;
-      const w2 = ((p1.x - p0.x) * (py - p0.y) - (p1.y - p0.y) * (px - p0.x)) * sign;
-      if (w2 < -margin) continue;
-      return true;
-    }
-  }
-  return false;
-}
-
-function pointNearInk(
-  imgData: Uint8ClampedArray,
-  w: number,
-  h: number,
-  x: number,
-  y: number,
-  radiusPx: number
-): boolean {
-  const cx = Math.round(x);
-  const cy = Math.round(y);
-  const r = Math.ceil(radiusPx);
-  const x0 = Math.max(0, cx - r);
-  const x1 = Math.min(w - 1, cx + r);
-  const y0 = Math.max(0, cy - r);
-  const y1 = Math.min(h - 1, cy + r);
-  const r2 = radiusPx * radiusPx;
-  for (let py = y0; py <= y1; py++) {
-    const dy = py - y;
-    const rowOff = py * w;
-    for (let px = x0; px <= x1; px++) {
-      const dx = px - x;
-      if (dx * dx + dy * dy <= r2 && imgData[(rowOff + px) * 4 + 3] > 2) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-interface MeshTopology {
-  triangleRegionIds: number[];
-  vertexRegionIds: number[];
-  regionCount: number;
-  contourEdges: [number, number][];
-}
-
-function computeMeshTopology(
-  vertexCount: number,
-  triangles: [number, number, number][],
-  restVertices?: Point[]
-): MeshTopology {
-  const triCount = triangles.length;
-  if (triCount === 0) {
-    return {
-      triangleRegionIds: [],
-      vertexRegionIds: new Array(vertexCount).fill(0),
-      regionCount: 1,
-      contourEdges: [],
-    };
-  }
-
-  // Track edge counts & vertex -> triangle adjacency
-  const edgeMap = new Map<string, { a: number; b: number; count: number }>();
-  const vertToTris: number[][] = Array.from({ length: vertexCount }, () => []);
-
-  for (let t = 0; t < triCount; t++) {
-    const [i0, i1, i2] = triangles[t];
-    vertToTris[i0].push(t);
-    vertToTris[i1].push(t);
-    vertToTris[i2].push(t);
-
-    const pairs: [number, number][] = [
-      [i0, i1],
-      [i1, i2],
-      [i2, i0],
-    ];
-    for (const [u, v] of pairs) {
-      const lo = Math.min(u, v);
-      const hi = Math.max(u, v);
-      const key = `${lo}:${hi}`;
-      const existing = edgeMap.get(key);
-      if (existing) {
-        existing.count += 1;
-      } else {
-        edgeMap.set(key, { a: u, b: v, count: 1 });
-      }
-    }
-  }
-
-  const contourEdges: [number, number][] = [];
-  for (const e of edgeMap.values()) {
-    if (e.count === 1) {
-      contourEdges.push([e.a, e.b]);
-    }
-  }
-
-  // Connected components BFS across shared vertices
-  const rawTriComp = new Int32Array(triCount).fill(-1);
-  const compSizes: { compId: number; count: number; centroidX: number; centroidY: number }[] = [];
-  let compCounter = 0;
-  const queue: number[] = [];
-
-  for (let t = 0; t < triCount; t++) {
-    if (rawTriComp[t] !== -1) continue;
-    const cid = compCounter++;
-    rawTriComp[t] = cid;
-    queue.length = 0;
-    queue.push(t);
-    let head = 0;
-    let count = 0;
-    let sumX = 0;
-    let sumY = 0;
-
-    while (head < queue.length) {
-      const cur = queue[head++];
-      count += 1;
-      const tri = triangles[cur];
-      if (restVertices) {
-        sumX += (restVertices[tri[0]].x + restVertices[tri[1]].x + restVertices[tri[2]].x) / 3;
-        sumY += (restVertices[tri[0]].y + restVertices[tri[1]].y + restVertices[tri[2]].y) / 3;
-      }
-      for (let k = 0; k < 3; k++) {
-        const vIdx = tri[k];
-        const neighbors = vertToTris[vIdx];
-        for (let n = 0; n < neighbors.length; n++) {
-          const nt = neighbors[n];
-          if (rawTriComp[nt] === -1) {
-            rawTriComp[nt] = cid;
-            queue.push(nt);
-          }
-        }
-      }
-    }
-    compSizes.push({
-      compId: cid,
-      count,
-      centroidX: count > 0 ? sumX / count : 0,
-      centroidY: count > 0 ? sumY / count : 0,
-    });
-  }
-
-  // Order largest component as region 0
-  compSizes.sort((a, b) => b.count - a.count || a.centroidY - b.centroidY || a.centroidX - b.centroidX);
-  const remap = new Int32Array(compCounter);
-  compSizes.forEach((c, sortedIdx) => {
-    remap[c.compId] = sortedIdx;
-  });
-
-  const triangleRegionIds = new Array<number>(triCount);
-  const vertexRegionIds = new Array<number>(vertexCount).fill(0);
-  for (let t = 0; t < triCount; t++) {
-    const reg = remap[rawTriComp[t]];
-    triangleRegionIds[t] = reg;
-    const [i0, i1, i2] = triangles[t];
-    vertexRegionIds[i0] = reg;
-    vertexRegionIds[i1] = reg;
-    vertexRegionIds[i2] = reg;
-  }
-
-  return {
-    triangleRegionIds,
-    vertexRegionIds,
-    regionCount: Math.max(1, compCounter),
-    contourEdges,
-  };
-}
-
-function detectEffectiveAlphaThreshold(
-  imgData: Uint8ClampedArray,
-  w: number,
-  h: number
-): number {
-  let hasSolid = false;
-  for (let i = 3; i < w * h * 4; i += 4) {
-    if (imgData[i] >= 12) {
-      hasSolid = true;
-      break;
-    }
-  }
-  return hasSolid ? 12 : 1;
-}
-
-/**
- * Pure two-pass chamfer (3-4-scaled) Euclidean distance field from inked pixels inside a sub-rect.
- * Distances are returned in canvas-pixel units on a compact grid (step >= 1) so even 4K layers run in ~1ms.
- */
-export function computeAlphaDistanceField(
-  imgData: Uint8ClampedArray,
-  w: number,
-  h: number,
-  minX: number,
-  minY: number,
-  bw: number,
-  bh: number,
-  alphaThreshold = 12
-): {
-  step: number;
-  gw: number;
-  gh: number;
-  dist: Float32Array;
-  sample: (x: number, y: number) => number;
-  edgeCrossesInk: (ax: number, ay: number, bx: number, by: number, padPx?: number) => boolean;
-} {
-  const maxDim = Math.max(bw, bh);
-  const step = Math.max(1, Math.ceil(maxDim / 180));
-  const gw = Math.max(2, Math.ceil(bw / step));
-  const gh = Math.max(2, Math.ceil(bh / step));
-  const INF = 1e6;
-  const dist = new Float32Array(gw * gh);
-
-  for (let gy = 0; gy < gh; gy++) {
-    const py0 = Math.max(0, Math.floor(minY + gy * step));
-    const py1 = Math.min(h - 1, Math.ceil(minY + (gy + 1) * step - 1));
-    for (let gx = 0; gx < gw; gx++) {
-      const px0 = Math.max(0, Math.floor(minX + gx * step));
-      const px1 = Math.min(w - 1, Math.ceil(minX + (gx + 1) * step - 1));
-      let hit = false;
-      for (let py = py0; py <= py1 && !hit; py++) {
-        const rowOff = py * w;
-        for (let px = px0; px <= px1; px++) {
-          if (imgData[(rowOff + px) * 4 + 3] > alphaThreshold) {
-            hit = true;
-            break;
-          }
-        }
-      }
-      dist[gy * gw + gx] = hit ? 0 : INF;
-    }
-  }
-
-  const dDiag = 1.41421356 * step;
-  // Forward pass
-  for (let gy = 0; gy < gh; gy++) {
-    const row = gy * gw;
-    for (let gx = 0; gx < gw; gx++) {
-      const idx = row + gx;
-      let d = dist[idx];
-      if (d === 0) continue;
-      if (gx > 0) d = Math.min(d, dist[idx - 1] + step);
-      if (gy > 0) {
-        const up = idx - gw;
-        d = Math.min(d, dist[up] + step);
-        if (gx > 0) d = Math.min(d, dist[up - 1] + dDiag);
-        if (gx < gw - 1) d = Math.min(d, dist[up + 1] + dDiag);
-      }
-      dist[idx] = d;
-    }
-  }
-  // Backward pass
-  for (let gy = gh - 1; gy >= 0; gy--) {
-    const row = gy * gw;
-    for (let gx = gw - 1; gx >= 0; gx--) {
-      const idx = row + gx;
-      let d = dist[idx];
-      if (d === 0) continue;
-      if (gx < gw - 1) d = Math.min(d, dist[idx + 1] + step);
-      if (gy < gh - 1) {
-        const dn = idx + gw;
-        d = Math.min(d, dist[dn] + step);
-        if (gx < gw - 1) d = Math.min(d, dist[dn + 1] + dDiag);
-        if (gx > 0) d = Math.min(d, dist[dn - 1] + dDiag);
-      }
-      dist[idx] = d;
-    }
-  }
-
-  const sample = (x: number, y: number): number => {
-    const fx = (x - minX) / step;
-    const fy = (y - minY) / step;
-    const x0 = Math.max(0, Math.min(gw - 1, Math.floor(fx)));
-    const y0 = Math.max(0, Math.min(gh - 1, Math.floor(fy)));
-    const x1 = Math.min(gw - 1, x0 + 1);
-    const y1 = Math.min(gh - 1, y0 + 1);
-    const tx = Math.max(0, Math.min(1, fx - x0));
-    const ty = Math.max(0, Math.min(1, fy - y0));
-    const d00 = dist[y0 * gw + x0];
-    const d10 = dist[y0 * gw + x1];
-    const d01 = dist[y1 * gw + x0];
-    const d11 = dist[y1 * gw + x1];
-    return (d00 * (1 - tx) + d10 * tx) * (1 - ty) + (d01 * (1 - tx) + d11 * tx) * ty;
-  };
-
-  const edgeCrossesInk = (
-    ax: number,
-    ay: number,
-    bx: number,
-    by: number,
-    padPx = 1.2
-  ): boolean => {
-    const len = Math.hypot(bx - ax, by - ay);
-    const samples = Math.max(2, Math.ceil(len / Math.max(1.5, step)));
-    for (let i = 0; i <= samples; i++) {
-      const t = i / samples;
-      const px = ax + (bx - ax) * t;
-      const py = ay + (by - ay) * t;
-      if (sample(px, py) <= padPx) return true;
-    }
-    return false;
-  };
-
-  return { step, gw, gh, dist, sample, edgeCrossesInk };
-}
 
 /**
  * Hit-tests a canvas point against a puppet mesh's actual triangulated geometry (optionally deformed by bones).
@@ -497,283 +157,18 @@ export function buildPuppetMeshFromCanvas(
   if (!sCtx) return null;
 
   const imgData = sCtx.getImageData(0, 0, w, h).data;
-  const alphaThreshold = detectEffectiveAlphaThreshold(imgData, w, h);
+  const geom = buildPrecisionMeshFromRgba(imgData, w, h, layerId);
+  if (!geom) return null;
 
-  let minX = w;
-  let minY = h;
-  let maxX = -1;
-  let maxY = -1;
-
-  for (let y = 0; y < h; y++) {
-    const rowOff = y * w;
-    for (let x = 0; x < w; x++) {
-      if (imgData[(rowOff + x) * 4 + 3] >= alphaThreshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-
-  if (maxX < minX || maxY < minY) return null;
-
-  const pad = 6;
-  minX = Math.max(0, minX - pad);
-  minY = Math.max(0, minY - pad);
-  maxX = Math.min(w - 1, maxX + pad);
-  maxY = Math.min(h - 1, maxY + pad);
-
-  const bw = Math.max(12, maxX - minX + 1);
-  const bh = Math.max(12, maxY - minY + 1);
-
-  // Higher-precision aspect-balanced mesh density so curves, fingers, faces, and limbs grip tightly
-  const aspect = Math.max(0.25, Math.min(4, bw / bh));
-  const cols = Math.max(22, Math.min(46, Math.round(34 * Math.sqrt(aspect))));
-  const rows = Math.max(22, Math.min(46, Math.round(34 / Math.sqrt(aspect))));
-  const stride = cols + 1;
-  const cellW = bw / cols;
-  const cellH = bh / rows;
-
-  const restVertices: { x: number; y: number }[] = [];
-  for (let r = 0; r <= rows; r++) {
-    for (let c = 0; c <= cols; c++) {
-      restVertices.push({
-        x: minX + (c / cols) * bw,
-        y: minY + (r / rows) * bh,
-      });
-    }
-  }
-
-  // Tighter triangle inclusion using adaptive ink halo margin so exterior dead space is pruned cleanly
-  const activeCells: boolean[] = new Array(cols * rows).fill(false);
-  const triangles: [number, number, number][] = [];
-  const triPad = Math.max(1.3, Math.min(2.2, Math.min(cellW, cellH) * 0.14));
-
-  for (let r = 0; r < rows; r++) {
-    const y0 = Math.max(0, Math.floor(minY + (r / rows) * bh) - 1);
-    const y1 = Math.min(h - 1, Math.ceil(minY + ((r + 1) / rows) * bh) + 1);
-    for (let c = 0; c < cols; c++) {
-      const x0 = Math.max(0, Math.floor(minX + (c / cols) * bw) - 1);
-      const x1 = Math.min(w - 1, Math.ceil(minX + ((c + 1) / cols) * bw) + 1);
-      let hasInk = false;
-      for (let py = y0; py <= y1 && !hasInk; py++) {
-        const rowOff = py * w;
-        for (let px = x0; px <= x1; px++) {
-          if (imgData[(rowOff + px) * 4 + 3] >= alphaThreshold) {
-            hasInk = true;
-            break;
-          }
-        }
-      }
-      activeCells[r * cols + c] = hasInk;
-      if (!hasInk) continue;
-
-      const i00 = r * stride + c;
-      const i10 = i00 + 1;
-      const i01 = i00 + stride;
-      const i11 = i01 + 1;
-
-      // Choose cell diagonal that aligns best with local silhouette contour (reduces sawtooth edges!)
-      const ink00 = pointNearInk(imgData, w, h, restVertices[i00].x, restVertices[i00].y, 2);
-      const ink10 = pointNearInk(imgData, w, h, restVertices[i10].x, restVertices[i10].y, 2);
-      const ink01 = pointNearInk(imgData, w, h, restVertices[i01].x, restVertices[i01].y, 2);
-      const ink11 = pointNearInk(imgData, w, h, restVertices[i11].x, restVertices[i11].y, 2);
-
-      let useMainDiag = (r + c) % 2 === 0;
-      if ((ink00 && ink11) && !(ink10 && ink01)) useMainDiag = true;
-      else if ((ink10 && ink01) && !(ink00 && ink11)) useMainDiag = false;
-      else if (ink00 !== ink11 && ink10 === ink01) useMainDiag = false;
-      else if (ink10 !== ink01 && ink00 === ink11) useMainDiag = true;
-
-      const candTris: [number, number, number][] = useMainDiag
-        ? [
-            [i00, i10, i11],
-            [i00, i11, i01],
-          ]
-        : [
-            [i00, i10, i01],
-            [i10, i11, i01],
-          ];
-
-      for (const tri of candTris) {
-        if (
-          triangleHasInk(
-            imgData,
-            w,
-            h,
-            restVertices[tri[0]],
-            restVertices[tri[1]],
-            restVertices[tri[2]],
-            triPad
-          )
-        ) {
-          triangles.push(tri);
-        }
-      }
-    }
-  }
-
-  // Fallback: if no triangles survived (ultra faint alpha), keep cell quads
-  if (triangles.length === 0) {
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (!activeCells[r * cols + c]) continue;
-        const i00 = r * stride + c;
-        const i10 = i00 + 1;
-        const i01 = i00 + stride;
-        const i11 = i01 + 1;
-        triangles.push([i00, i10, i11], [i00, i11, i01]);
-      }
-    }
-  }
-
-  // Build exact distance field for precision multi-pass silhouette shrink-wrap
-  const sdf = computeAlphaDistanceField(
-    imgData,
-    w,
-    h,
-    minX,
-    minY,
-    bw,
-    bh,
-    Math.max(1, alphaThreshold - 2)
-  );
-
-  const initialTopo = computeMeshTopology(restVertices.length, triangles, restVertices);
-  const boundaryVertSet = new Set<number>();
-  const contourEdgeNeighbors = new Map<number, number[]>();
-  for (const [a, b] of initialTopo.contourEdges) {
-    boundaryVertSet.add(a);
-    boundaryVertSet.add(b);
-    if (!contourEdgeNeighbors.has(a)) contourEdgeNeighbors.set(a, []);
-    if (!contourEdgeNeighbors.has(b)) contourEdgeNeighbors.set(b, []);
-    contourEdgeNeighbors.get(a)!.push(b);
-    contourEdgeNeighbors.get(b)!.push(a);
-  }
-
-  const vertTris = new Map<number, number[]>();
-  const origTriAreas = new Float32Array(triangles.length);
-  for (let t = 0; t < triangles.length; t++) {
-    const tri = triangles[t];
-    const [a, b, c] = tri;
-    origTriAreas[t] =
-      (restVertices[b].x - restVertices[a].x) * (restVertices[c].y - restVertices[a].y) -
-      (restVertices[b].y - restVertices[a].y) * (restVertices[c].x - restVertices[a].x);
-    for (let k = 0; k < 3; k++) {
-      const v = tri[k];
-      if (!vertTris.has(v)) vertTris.set(v, []);
-      vertTris.get(v)!.push(t);
-    }
-  }
-
-  const safeHalo = Math.max(1.5, Math.min(2.6, Math.min(cellW, cellH) * 0.16));
-  const maxStepPerPass = Math.min(cellW, cellH) * 0.55;
-  const gradEps = Math.max(1, sdf.step);
-
-  const isVertexMoveSafe = (vIdx: number, candX: number, candY: number): boolean => {
-    const incTris = vertTris.get(vIdx) || [];
-    for (const tIdx of incTris) {
-      const [a, b, c] = triangles[tIdx];
-      const pa = a === vIdx ? { x: candX, y: candY } : restVertices[a];
-      const pb = b === vIdx ? { x: candX, y: candY } : restVertices[b];
-      const pc = c === vIdx ? { x: candX, y: candY } : restVertices[c];
-      const newArea = (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x);
-      if (origTriAreas[tIdx] * newArea <= 0 || Math.abs(newArea) < Math.abs(origTriAreas[tIdx]) * 0.18) {
-        return false;
-      }
-    }
-    // Guarantee no silhouette boundary edge cuts through actual object ink
-    const cNbs = contourEdgeNeighbors.get(vIdx) || [];
-    for (const nbIdx of cNbs) {
-      const nb = restVertices[nbIdx];
-      if (sdf.edgeCrossesInk(candX, candY, nb.x, nb.y, Math.max(0.8, safeHalo * 0.55))) {
-        return false;
-      }
-    }
-    return true;
-  };
-
-  // 3 passes of SDF gradient shrink-wrap so the mesh hugs tight curves, fingers, & corners seamlessly
-  for (let pass = 0; pass < 3; pass++) {
-    for (const vIdx of boundaryVertSet) {
-      const v = restVertices[vIdx];
-      const d = sdf.sample(v.x, v.y);
-      if (d <= safeHalo + 0.35) continue;
-
-      // Central difference gradient points away from ink; negate to march directly toward nearest contour
-      const gx = sdf.sample(v.x + gradEps, v.y) - sdf.sample(v.x - gradEps, v.y);
-      const gy = sdf.sample(v.x, v.y + gradEps) - sdf.sample(v.x, v.y - gradEps);
-      const gLen = Math.hypot(gx, gy);
-      if (gLen < 1e-4) continue;
-
-      const dirX = -gx / gLen;
-      const dirY = -gy / gLen;
-      const targetTravel = Math.min(maxStepPerPass, Math.max(0, d - safeHalo));
-      if (targetTravel < 0.5) continue;
-
-      // Binary/stepped backoff for sharpest safe snap distance
-      let moved = false;
-      for (const frac of [1, 0.72, 0.48, 0.28]) {
-        const travel = targetTravel * frac;
-        const candX = Math.max(minX, Math.min(maxX, v.x + dirX * travel));
-        const candY = Math.max(minY, Math.min(maxY, v.y + dirY * travel));
-        if (sdf.sample(candX, candY) < safeHalo) continue;
-        if (isVertexMoveSafe(vIdx, candX, candY)) {
-          restVertices[vIdx] = { x: candX, y: candY };
-          moved = true;
-          break;
-        }
-      }
-      if (!moved) continue;
-    }
-  }
-
-  // Gentle contour fairing pass to eliminate jagged stair-stepping along curved silhouettes
-  const smoothedUpdates = new Map<number, Point>();
-  for (const vIdx of boundaryVertSet) {
-    const cNbs = contourEdgeNeighbors.get(vIdx);
-    if (!cNbs || cNbs.length !== 2) continue;
-    const v = restVertices[vIdx];
-    const pA = restVertices[cNbs[0]];
-    const pB = restVertices[cNbs[1]];
-    const midX = (pA.x + pB.x) * 0.5;
-    const midY = (pA.y + pB.y) * 0.5;
-    const candX = v.x + (midX - v.x) * 0.32;
-    const candY = v.y + (midY - v.y) * 0.32;
-    if (sdf.sample(candX, candY) < safeHalo) continue;
-    if (isVertexMoveSafe(vIdx, candX, candY)) {
-      smoothedUpdates.set(vIdx, { x: candX, y: candY });
-    }
-  }
-  for (const [vIdx, pt] of smoothedUpdates) {
-    restVertices[vIdx] = pt;
-  }
-
-  const bounds = { x: minX, y: minY, width: bw, height: bh };
   const hiResCanvas = orderedEls
-    ? renderBoundsHiResTexture(orderedEls, bounds, showInvisibleStrokes)
+    ? renderBoundsHiResTexture(orderedEls, geom.bounds, showInvisibleStrokes)
     : undefined;
 
-  const finalTopo = computeMeshTopology(restVertices.length, triangles, restVertices);
-
   let mesh: PuppetMeshData = {
+    ...geom,
     sourceCanvas,
     hiResCanvas,
-    hiResRect: hiResCanvas ? bounds : undefined,
-    layerId,
-    bounds,
-    cols,
-    rows,
-    restVertices,
-    activeCells,
-    triangles,
-    triangleRegionIds: finalTopo.triangleRegionIds,
-    vertexRegionIds: finalTopo.vertexRegionIds,
-    regionCount: finalTopo.regionCount,
-    contourEdges: finalTopo.contourEdges,
-    cutSeamEdges: [],
-    cutLines: [],
+    hiResRect: hiResCanvas ? geom.bounds : undefined,
   };
 
   if (existingCutLines && existingCutLines.length > 0) {
@@ -802,7 +197,10 @@ export function captureExactLayerPuppetMesh(
   const layerMeta = project.layers.find((l) => l.id === layerId);
   const showLine = layerMeta?.lineArtVisible !== false;
   const showColor = layerMeta?.colorArtVisible !== false;
-  const rawEls = frame.elements.filter((el) => {
+  const effectiveSource = layerMeta
+    ? getEffectiveLayerElementsForFrame(layerMeta, frame.elements, project.frames, frameIndex).elements
+    : frame.elements;
+  const rawEls = effectiveSource.filter((el) => {
     if (el.layerId !== layerId) return false;
     if (el.subLayer === 'color-art') return showColor;
     if (el.subLayer === 'line-art') return showLine;
@@ -888,20 +286,7 @@ export function captureMultiLayerPuppetMeshes(
 // ============================================================================
 
 export function findMeshRegionAtRestPoint(mesh: PuppetMeshData, x: number, y: number): number {
-  if ((mesh.regionCount || 1) <= 1 || mesh.restVertices.length === 0) return 0;
-  let bestIdx = 0;
-  let bestDistSq = Infinity;
-  for (let i = 0; i < mesh.restVertices.length; i++) {
-    const rv = mesh.restVertices[i];
-    const dx = rv.x - x;
-    const dy = rv.y - y;
-    const d2 = dx * dx + dy * dy;
-    if (d2 < bestDistSq) {
-      bestDistSq = d2;
-      bestIdx = i;
-    }
-  }
-  return mesh.vertexRegionIds[bestIdx] ?? 0;
+  return findMeshRegionAtRestPointCore(mesh, x, y);
 }
 
 function getEffectiveMeshTriangles(mesh: PuppetMeshData): [number, number, number][] {
@@ -924,159 +309,10 @@ function getEffectiveMeshTriangles(mesh: PuppetMeshData): [number, number, numbe
 export function computeDeformedMeshVertices(
   mesh: PuppetMeshData,
   bones: BoneNode[],
-  falloffPad = 22,
-  falloffPower = 2.2
+  falloffPad = 12,
+  falloffPower = 2.8
 ): { x: number; y: number }[] {
-  const verts = mesh.restVertices;
-  if (bones.length === 0 || !hasMovedBones(bones)) {
-    return verts.map((v) => ({ x: v.x, y: v.y }));
-  }
-
-  const regionCount = Math.max(1, mesh.regionCount || 1);
-  const boneMap = new Map<string, BoneNode>();
-  const boneRegionMap = new Map<string, number>();
-
-  for (const b of bones) {
-    boneMap.set(b.id, b);
-    const reg =
-      typeof b.regionId === 'number' && b.regionId >= 0 && b.regionId < regionCount
-        ? b.regionId
-        : findMeshRegionAtRestPoint(mesh, b.restX, b.restY);
-    boneRegionMap.set(b.id, reg);
-  }
-
-  const hasOwnLayerBones = bones.some((b) => b.layerId === mesh.layerId);
-  const bonesByRegion = new Map<number, BoneNode[]>();
-  for (const b of bones) {
-    const r = boneRegionMap.get(b.id) ?? 0;
-    if (!bonesByRegion.has(r)) bonesByRegion.set(r, []);
-    bonesByRegion.get(r)!.push(b);
-  }
-
-  interface SegTransform {
-    parent: BoneNode;
-    child: BoneNode;
-    rCos: number;
-    rSin: number;
-    cCos: number;
-    cSin: number;
-    stretch: number;
-    perpScale: number;
-    layerWeight: number;
-  }
-
-  const segsByRegion = new Map<number, SegTransform[]>();
-  for (const b of bones) {
-    if (!b.parentId) continue;
-    const p = boneMap.get(b.parentId);
-    if (!p) continue;
-    const pReg = boneRegionMap.get(p.id) ?? 0;
-    const cReg = boneRegionMap.get(b.id) ?? 0;
-    // Never bridge segments across two scissor-separated parts!
-    if (regionCount > 1 && pReg !== cReg) continue;
-
-    const rdx = b.restX - p.restX;
-    const rdy = b.restY - p.restY;
-    const rAngle = Math.atan2(rdy, rdx);
-    const rLen = Math.hypot(rdx, rdy) || 1;
-
-    const cdx = b.x - p.x;
-    const cdy = b.y - p.y;
-    const cLen = Math.hypot(cdx, cdy) || 1;
-    const cAngle = Math.atan2(cdy, cdx);
-
-    const stretch = Math.max(0.84, Math.min(1.2, cLen / rLen));
-    const perpScale = 1 + (stretch - 1) * 0.35;
-
-    let layerWeight = 1;
-    if (hasOwnLayerBones) {
-      const pMatch = p.layerId === mesh.layerId;
-      const cMatch = b.layerId === mesh.layerId;
-      if (pMatch && cMatch) layerWeight = 4.0;
-      else if (pMatch || cMatch) layerWeight = 1.5;
-      else layerWeight = 0.08;
-    }
-
-    const seg: SegTransform = {
-      parent: p,
-      child: b,
-      rCos: Math.cos(-rAngle),
-      rSin: Math.sin(-rAngle),
-      cCos: Math.cos(cAngle),
-      cSin: Math.sin(cAngle),
-      stretch,
-      perpScale,
-      layerWeight,
-    };
-
-    if (!segsByRegion.has(cReg)) segsByRegion.set(cReg, []);
-    segsByRegion.get(cReg)!.push(seg);
-  }
-
-  const deformed = new Array<{ x: number; y: number }>(verts.length);
-
-  for (let i = 0; i < verts.length; i++) {
-    const v = verts[i];
-    const vReg = regionCount > 1 ? (mesh.vertexRegionIds[i] ?? 0) : 0;
-    const regSegs = segsByRegion.get(vReg);
-
-    if (regSegs && regSegs.length > 0) {
-      let sumX = 0;
-      let sumY = 0;
-      let totalW = 0;
-      for (let sIdx = 0; sIdx < regSegs.length; sIdx++) {
-        const s = regSegs[sIdx];
-        const d = distToSegment(
-          v.x,
-          v.y,
-          s.parent.restX,
-          s.parent.restY,
-          s.child.restX,
-          s.child.restY
-        );
-        const w = s.layerWeight / Math.pow(d + falloffPad, falloffPower);
-
-        const vx = v.x - s.parent.restX;
-        const vy = v.y - s.parent.restY;
-        const lx = (vx * s.rCos - vy * s.rSin) * s.stretch;
-        const ly = (vx * s.rSin + vy * s.rCos) * s.perpScale;
-        const tx = s.parent.x + (lx * s.cCos - ly * s.cSin);
-        const ty = s.parent.y + (lx * s.cSin + ly * s.cCos);
-
-        sumX += tx * w;
-        sumY += ty * w;
-        totalW += w;
-      }
-      deformed[i] = { x: sumX / (totalW || 1), y: sumY / (totalW || 1) };
-      continue;
-    }
-
-    // No segments in this region: check point bones in this region (supports split single-pin dragging!)
-    const regBones = bonesByRegion.get(vReg);
-    if (!regBones || regBones.length === 0) {
-      deformed[i] = { x: v.x, y: v.y };
-    } else if (regBones.length === 1) {
-      const b = regBones[0];
-      deformed[i] = {
-        x: v.x + (b.x - b.restX),
-        y: v.y + (b.y - b.restY),
-      };
-    } else {
-      let sumX = 0;
-      let sumY = 0;
-      let totalW = 0;
-      for (const b of regBones) {
-        const d = Math.hypot(v.x - b.restX, v.y - b.restY);
-        const w = 1 / Math.pow(d + falloffPad, falloffPower);
-        sumX += (v.x + (b.x - b.restX)) * w;
-        sumY += (v.y + (b.y - b.restY)) * w;
-        totalW += w;
-      }
-      deformed[i] = { x: sumX / (totalW || 1), y: sumY / (totalW || 1) };
-    }
-  }
-
-  return deformed;
+  return computeDeformedMeshVerticesCore(mesh, bones, falloffPad, falloffPower);
 }
 
 /**
@@ -1724,9 +960,11 @@ function renderMeshWebGL(
     triIndices[t * 3 + 2] = tris[t][2];
   }
 
-  const outScale = Math.min(2, Math.max(1, 2048 / Math.max(rw, rh)));
-  const gw = Math.max(2, Math.round(rw * outScale));
-  const gh = Math.max(2, Math.round(rh * outScale));
+  const safeRw = Math.max(2, Math.round(rw));
+  const safeRh = Math.max(2, Math.round(rh));
+  const outScale = Math.min(2, 2048 / Math.max(safeRw, safeRh));
+  const gw = Math.max(2, Math.min(2048, Math.round(safeRw * outScale)));
+  const gh = Math.max(2, Math.min(2048, Math.round(safeRh * outScale)));
   if (canvas.width !== gw || canvas.height !== gh) {
     canvas.width = gw;
     canvas.height = gh;
@@ -1771,6 +1009,8 @@ function renderMeshWebGL(
   return true;
 }
 
+let softwareMeshScratchCanvas: HTMLCanvasElement | null = null;
+
 function renderMeshSoftwareFallback(
   ctx: CanvasRenderingContext2D,
   mesh: PuppetMeshData,
@@ -1782,18 +1022,25 @@ function renderMeshSoftwareFallback(
   rw: number,
   rh: number
 ) {
+  const safeRw = Math.max(2, Math.min(4096, Math.round(rw)));
+  const safeRh = Math.max(2, Math.min(4096, Math.round(rh)));
   const tCtx = texImg.getContext('2d', { willReadFrequently: true });
   if (!tCtx) return;
   const tw = texImg.width;
   const th = texImg.height;
   const texData = tCtx.getImageData(0, 0, tw, th).data;
 
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = rw;
-  outCanvas.height = rh;
+  if (!softwareMeshScratchCanvas) {
+    softwareMeshScratchCanvas = document.createElement('canvas');
+  }
+  const outCanvas = softwareMeshScratchCanvas;
+  if (outCanvas.width !== safeRw || outCanvas.height !== safeRh) {
+    outCanvas.width = safeRw;
+    outCanvas.height = safeRh;
+  }
   const oCtx = outCanvas.getContext('2d');
   if (!oCtx) return;
-  const outImg = oCtx.createImageData(rw, rh);
+  const outImg = oCtx.createImageData(safeRw, safeRh);
   const outData = outImg.data;
 
   const rasterTri = (i0: number, i1: number, i2: number) => {
@@ -1817,9 +1064,9 @@ function renderMeshSoftwareFallback(
     area *= sign;
 
     const xMin = Math.max(0, Math.floor(Math.min(d0.x, d1.x, d2.x) - minX));
-    const xMax = Math.min(rw - 1, Math.ceil(Math.max(d0.x, d1.x, d2.x) - minX));
+    const xMax = Math.min(safeRw - 1, Math.ceil(Math.max(d0.x, d1.x, d2.x) - minX));
     const yMin = Math.max(0, Math.floor(Math.min(d0.y, d1.y, d2.y) - minY));
-    const yMax = Math.min(rh - 1, Math.ceil(Math.max(d0.y, d1.y, d2.y) - minY));
+    const yMax = Math.min(safeRh - 1, Math.ceil(Math.max(d0.y, d1.y, d2.y) - minY));
 
     for (let py = yMin; py <= yMax; py++) {
       const wy = minY + py + 0.5;
@@ -1864,7 +1111,7 @@ function renderMeshSoftwareFallback(
         const srcG = (texData[p00 + 1] * a00 + texData[p10 + 1] * a10 + texData[p01 + 1] * a01 + texData[p11 + 1] * a11) / (srcA * 255);
         const srcB = (texData[p00 + 2] * a00 + texData[p10 + 2] * a10 + texData[p01 + 2] * a01 + texData[p11 + 2] * a11) / (srcA * 255);
 
-        const o = (py * rw + px) * 4;
+        const o = (py * safeRw + px) * 4;
         const dstA = outData[o + 3] / 255;
         const outA = srcA + dstA * (1 - srcA);
         if (outA > 0) {
@@ -1883,15 +1130,15 @@ function renderMeshSoftwareFallback(
   }
 
   oCtx.putImageData(outImg, 0, 0);
-  ctx.drawImage(outCanvas, minX, minY);
+  ctx.drawImage(outCanvas, 0, 0, safeRw, safeRh, minX, minY, rw, rh);
 }
 
 export function renderDeformedPuppet(
   ctx: CanvasRenderingContext2D,
   mesh: PuppetMeshData,
   bones: BoneNode[],
-  falloffPad = 22,
-  falloffPower = 2.2
+  falloffPad = 12,
+  falloffPower = 2.8
 ) {
   if (bones.length === 0 || !hasMovedBones(bones)) {
     ctx.drawImage(mesh.sourceCanvas, 0, 0);
@@ -1948,8 +1195,8 @@ export function bakePuppetToCanvas(
   project: Project,
   mesh: PuppetMeshData,
   bones: BoneNode[],
-  falloffPad = 22,
-  falloffPower = 2.2
+  falloffPad = 12,
+  falloffPower = 2.8
 ): { dataUrl: string; canvas: HTMLCanvasElement } {
   const out = document.createElement('canvas');
   out.width = project.width;
@@ -1981,6 +1228,11 @@ export function solveBoneIK(
   const target = boneMap.get(targetBoneId);
   if (!target) return bones;
 
+  const childCount = new Map<string, number>();
+  for (const b of bones) {
+    if (b.parentId) childCount.set(b.parentId, (childCount.get(b.parentId) || 0) + 1);
+  }
+
   const chainReversed: BoneNode[] = [target];
   let curr: BoneNode = target;
   const visited = new Set<string>([target.id]);
@@ -1991,6 +1243,11 @@ export function solveBoneIK(
     visited.add(p.id);
     chainReversed.push(p);
     curr = p;
+    // Stop at multi-limb hubs (e.g., chest, hip) once we have at least 1 bone segment (or 2 for legs),
+    // so bending an arm/head doesn't yank opposite limbs or hair across the body!
+    if ((childCount.get(curr.id) || 0) >= 2 && chainReversed.length >= 2) {
+      break;
+    }
   }
   const chain = chainReversed.reverse();
 
@@ -2101,8 +1358,8 @@ export function drawBoneMeshOverlay(
   meshes: PuppetMeshData[],
   bones: BoneNode[],
   canvasWidth: number,
-  falloffPad = 22,
-  falloffPower = 2.2
+  falloffPad = 12,
+  falloffPower = 2.8
 ) {
   if (meshes.length === 0) return;
   const scaleFactor = Math.max(1, canvasWidth / 850);
@@ -2120,7 +1377,7 @@ export function drawBoneMeshOverlay(
 
     ctx.save();
 
-    // 1. Subtle region tint + interior wireframe per region
+    // 1. Subtle region tint + crisp fine interior wireframe per region
     for (let r = 0; r < regCount; r++) {
       const style = REGION_MESH_PALETTE[r % REGION_MESH_PALETTE.length];
 
@@ -2138,12 +1395,12 @@ export function drawBoneMeshOverlay(
       }
       ctx.fillStyle = style.fill;
       ctx.fill();
-      ctx.lineWidth = 0.95 * scaleFactor;
+      ctx.lineWidth = 0.65 * scaleFactor;
       ctx.strokeStyle = style.wire;
       ctx.stroke();
     }
 
-    // 2. Crisp silhouette contour edges around adapted object shape
+    // 2. Millimetric silhouette contour edges around adapted object shape & detected gaps
     if (mesh.contourEdges.length > 0) {
       for (let r = 0; r < regCount; r++) {
         const style = REGION_MESH_PALETTE[r % REGION_MESH_PALETTE.length];
@@ -2159,15 +1416,15 @@ export function drawBoneMeshOverlay(
           contourVerts.add(a);
           contourVerts.add(b);
         }
-        ctx.lineWidth = 2.0 * scaleFactor;
+        ctx.lineWidth = 1.65 * scaleFactor;
         ctx.lineCap = 'round';
         ctx.strokeStyle = style.edge;
         ctx.stroke();
 
-        // Subtle contour grip nodes so artists can see precision snapping around the 2D silhouette
-        if (contourVerts.size <= 320) {
+        // Subtle contour anchor micro-dots
+        if (contourVerts.size <= 560) {
           ctx.beginPath();
-          const dotR = 1.65 * scaleFactor;
+          const dotR = 1.15 * scaleFactor;
           for (const vIdx of contourVerts) {
             const pv = verts[vIdx];
             if (!pv) continue;
@@ -2175,7 +1432,7 @@ export function drawBoneMeshOverlay(
             ctx.arc(pv.x, pv.y, dotR, 0, Math.PI * 2);
           }
           ctx.fillStyle = style.edge;
-          ctx.globalAlpha = 0.85;
+          ctx.globalAlpha = 0.78;
           ctx.fill();
           ctx.globalAlpha = 1;
         }

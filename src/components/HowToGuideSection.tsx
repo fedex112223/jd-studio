@@ -214,7 +214,7 @@ export const HowToGuideSection: React.FC<HowToGuideSectionProps> = ({ onOpenCrea
         className="bg-neutral-900 border border-neutral-800 rounded-2xl p-4 sm:p-5 space-y-4"
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
+          <div className="flex items-center flex-wrap gap-2">
             {filterTabs.map((tab) => {
               const active = selectedCategory === tab.id;
               return (
